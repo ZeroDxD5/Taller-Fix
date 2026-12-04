@@ -1,13 +1,22 @@
 package com.example
 
+import com.example.comparator.ComparatorFilterSorter
+import com.example.comparator.TiendaNubeParser
 import com.example.data.PatternAndPhotoSerializer
 import com.example.data.ReceptionCheckSerializer
+import com.example.data.SupplierRepository
 import com.example.model.CheckItemKey
 import com.example.model.CheckStatus
+import com.example.model.ComparatorFilterOption
+import com.example.model.ComparatorSortOption
+import com.example.model.ComparedPartResult
+import com.example.model.FrameVariantTag
 import com.example.model.OrderCodeGenerator
 import com.example.model.OrderStatus
+import com.example.model.PartQualityTag
 import com.example.model.RepairOrder
 import com.example.model.SparePart
+import com.example.model.SupplierProvider
 import com.example.model.WARRANTY_CONDITIONS_TEXT
 import com.example.notifications.DeliveryAlertNotifier
 import com.example.notifications.DeliveryAlertScheduler
@@ -358,5 +367,159 @@ class TallerFixUnitTest {
         val counts = TallerSummaryWidgetProvider.computeWidgetCounts(orders, nowMillis)
         assertEquals(2, counts.pendingCount)
         assertEquals(2, counts.dueTodayCount)
+    }
+
+    @Test
+    fun tiendaNubeParser_parsesArgentinePriceFormatsAccurately() {
+        assertEquals(32500.0, TiendaNubeParser.parseArgentinePrice("$32.500")!!, 0.001)
+        assertEquals(130254.0, TiendaNubeParser.parseArgentinePrice("$130.254,00")!!, 0.001)
+        assertEquals(4590.5, TiendaNubeParser.parseArgentinePrice("$4.590,50")!!, 0.001)
+        assertEquals(0.0, TiendaNubeParser.parseArgentinePrice("$0,00")!!, 0.001)
+        assertEquals(1250000.0, TiendaNubeParser.parseArgentinePrice("$1.250.000")!!, 0.001)
+    }
+
+    @Test
+    fun tiendaNubeParser_extractsCardsIgnoresCrossedAndZeroPricesDetectsTagsAndStock() {
+        val sampleHtml = """
+            <html>
+              <body>
+                <div class="js-item-product">
+                  <a class="item-link" href="/productos/modulo-samsung-a20s-original-con-marco/">
+                    <img data-src="//cdn.mitiendanube.com/img1.jpg" />
+                  </a>
+                  <div class="js-item-name">Modulo Samsung A20s Original SVC Con Marco</div>
+                  <div class="item-price-container">
+                    <span class="js-compare-price-display">$45.000,00</span>
+                    <span class="js-price-display">$32.500,00</span>
+                    <div class="js-max-installments-container">6 cuotas de $5.416</div>
+                  </div>
+                </div>
+                <div class="js-item-product">
+                  <a class="item-link" href="/productos/modulo-samsung-a20s-incell-sin-marco/"></a>
+                  <div class="js-item-name">Pantalla Samsung A20s Incell Sin Marco</div>
+                  <div class="item-price">
+                    <span>$0,00</span>
+                    <span>$18.900</span>
+                  </div>
+                  <span class="label-out-of-stock">Sin stock</span>
+                </div>
+                <div class="js-item-product">
+                  <a class="item-link" href="/productos/modulo-a54-soft-oled/"></a>
+                  <div class="js-item-name">Modulo A54 Soft OLED c/ marco</div>
+                  <div class="item-price">
+                    <span>$145.000</span>
+                    <span>$130.254,00</span>
+                  </div>
+                </div>
+              </body>
+            </html>
+        """.trimIndent()
+
+        val supplier = SupplierProvider(
+            id = 1L,
+            name = "World Cell",
+            searchUrlTemplate = "https://www.worldcell.com.ar/search/?q={QUERY}"
+        )
+
+        val results = TiendaNubeParser.parseSearchHtml(
+            html = sampleHtml,
+            searchUrl = "https://www.worldcell.com.ar/search/?q=Samsung+A20s",
+            supplier = supplier
+        )
+
+        assertEquals(3, results.size)
+
+        val first = results[0]
+        assertEquals(32500.0, first.price!!, 0.001)
+        assertTrue(first.inStock)
+        assertTrue(PartQualityTag.ORIGINAL_SVC in first.qualityTags)
+        assertEquals(FrameVariantTag.CON_MARCO, first.frameTag)
+        assertEquals(
+            "https://www.worldcell.com.ar/productos/modulo-samsung-a20s-original-con-marco/",
+            first.productUrl
+        )
+
+        val second = results[1]
+        assertEquals(18900.0, second.price!!, 0.001)
+        assertFalse(second.inStock)
+        assertTrue(PartQualityTag.INCELL in second.qualityTags)
+        assertEquals(FrameVariantTag.SIN_MARCO, second.frameTag)
+
+        val third = results[2]
+        assertEquals(130254.0, third.price!!, 0.001)
+        assertTrue(PartQualityTag.SOFT_OLED in third.qualityTags)
+        assertEquals(FrameVariantTag.CON_MARCO, third.frameTag)
+    }
+
+    @Test
+    fun comparatorFilterSorter_filtersAndSortsCorrectly() {
+        val items = listOf(
+            ComparedPartResult(
+                id = "1",
+                supplierId = 1L,
+                supplierName = "World Cell",
+                title = "Modulo A20s Incell Sin Marco",
+                price = 18900.0,
+                inStock = false,
+                productUrl = "https://a.com/1",
+                qualityTags = listOf(PartQualityTag.INCELL),
+                frameTag = FrameVariantTag.SIN_MARCO
+            ),
+            ComparedPartResult(
+                id = "2",
+                supplierId = 2L,
+                supplierName = "Sara Cell",
+                title = "Modulo A20s Original Con Marco",
+                price = 32500.0,
+                inStock = true,
+                productUrl = "https://b.com/2",
+                qualityTags = listOf(PartQualityTag.ORIGINAL_SVC),
+                frameTag = FrameVariantTag.CON_MARCO
+            ),
+            ComparedPartResult(
+                id = "3",
+                supplierId = 3L,
+                supplierName = "Premium Cell",
+                title = "Modulo A20s OLED Con Marco",
+                price = 28000.0,
+                inStock = true,
+                productUrl = "https://c.com/3",
+                qualityTags = listOf(PartQualityTag.OLED),
+                frameTag = FrameVariantTag.CON_MARCO
+            )
+        )
+
+        val sortedLowestInStockOled = ComparatorFilterSorter.apply(
+            results = items,
+            sortOption = ComparatorSortOption.LOWEST_PRICE,
+            activeFilters = setOf(
+                ComparatorFilterOption.IN_STOCK_ONLY,
+                ComparatorFilterOption.CON_MARCO,
+                ComparatorFilterOption.OLED_OR_ORIGINAL
+            )
+        )
+        assertEquals(listOf("3", "2"), sortedLowestInStockOled.map { it.id })
+
+        val sortedBySupplier = ComparatorFilterSorter.apply(
+            results = items,
+            sortOption = ComparatorSortOption.BY_SUPPLIER,
+            activeFilters = emptySet()
+        )
+        assertEquals(listOf("3", "2", "1"), sortedBySupplier.map { it.id })
+    }
+
+    @Test
+    fun supplierRepository_normalizesUrlsAndBuildsEncodedSearchUrl() {
+        assertEquals(
+            "https://tienda.com.ar/search/?q={QUERY}",
+            SupplierRepository.normalizeSearchTemplate("tienda.com.ar")
+        )
+        assertEquals(
+            "https://www.worldcell.com.ar/search/?q=Modulo+Samsung+A20s",
+            TiendaNubeParser.buildSearchUrl(
+                "https://www.worldcell.com.ar/search/?q={QUERY}",
+                "Modulo Samsung A20s"
+            )
+        )
     }
 }

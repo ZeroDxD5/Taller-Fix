@@ -84,8 +84,10 @@ import androidx.compose.ui.unit.dp
 import com.example.model.CheckItemKey
 import com.example.model.CheckStatus
 import com.example.model.OrderCodeGenerator
+import com.example.model.PrefilledComparatorPart
 import com.example.model.SparePart
 import com.example.model.defaultReceptionCheck
+import java.util.Locale
 import com.example.ui.theme.CobaltContainer
 import com.example.ui.theme.CobaltPrimary
 import com.example.ui.theme.CrimsonRed
@@ -112,6 +114,8 @@ import java.io.File
 @Composable
 fun NewOrderScreen(
     spareParts: List<SparePart>,
+    prefilledPart: PrefilledComparatorPart? = null,
+    onConsumePrefilledPart: () -> Unit = {},
     generateUniqueCode: suspend () -> String,
     onSaveOrder: (
         orderCode: String,
@@ -144,15 +148,33 @@ fun NewOrderScreen(
 
     var clientName by remember { mutableStateOf("") }
     var clientPhone by remember { mutableStateOf("") }
-    var deviceModel by remember { mutableStateOf("") }
-    var reportedIssue by remember { mutableStateOf("") }
+    var deviceModel by remember { mutableStateOf(prefilledPart?.queryHint.orEmpty()) }
+    var reportedIssue by remember {
+        mutableStateOf(
+            prefilledPart?.description?.takeIf { it.isNotBlank() }?.let { "Repuesto: $it" }.orEmpty()
+        )
+    }
     var estimatedDeliveryMillis by remember {
         mutableLongStateOf(Formatters.defaultEstimatedDeliveryMillis(createdAtMillis))
     }
     var budgetText by remember { mutableStateOf("") }
-    var internalCostText by remember { mutableStateOf("") }
+    var internalCostText by remember {
+        mutableStateOf(
+            prefilledPart?.cost?.let { cost ->
+                if (cost % 1.0 == 0.0) cost.toLong().toString()
+                else String.format(Locale.US, "%.2f", cost)
+            }.orEmpty()
+        )
+    }
+    var comparatorPartNote by remember { mutableStateOf(prefilledPart?.description.orEmpty()) }
     var selectedSparePart by remember { mutableStateOf<SparePart?>(null) }
     var showSparePartPicker by remember { mutableStateOf(false) }
+
+    LaunchedEffect(prefilledPart) {
+        if (prefilledPart != null) {
+            onConsumePrefilledPart()
+        }
+    }
 
     var accessSectionExpanded by remember { mutableStateOf(false) }
     var unlockPinOrPassword by remember { mutableStateOf("") }
@@ -410,6 +432,32 @@ fun NewOrderScreen(
                             )
                         }
                         OrderCodeChip(orderCode = orderCode)
+                    }
+                }
+
+                if (comparatorPartNote.isNotBlank()) {
+                    Surface(
+                        color = EmeraldGreenContainer,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, EmeraldGreen.copy(alpha = 0.45f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = "Repuesto cotizado desde Comparador",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = OnEmeraldContainer
+                            )
+                            Text(
+                                text = comparatorPartNote,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = OnEmeraldContainer
+                            )
+                        }
                     }
                 }
 

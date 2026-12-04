@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.CompareArrows
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
@@ -42,9 +43,12 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.data.RepairOrderRepository
 import com.example.data.SparePartRepository
+import com.example.data.SupplierRepository
 import com.example.data.TallerFixDatabase
+import com.example.model.PrefilledComparatorPart
 import com.example.ui.BackupStatusDialog
 import com.example.ui.BackupUiState
+import com.example.ui.ComparatorScreen
 import com.example.ui.DashboardScreen
 import com.example.ui.InventoryScreen
 import com.example.ui.NewOrderScreen
@@ -68,6 +72,7 @@ import com.example.widget.TallerSummaryWidgetProvider
 
 const val ROUTE_DASHBOARD = "dashboard"
 const val ROUTE_INVENTORY = "inventory"
+const val ROUTE_COMPARATOR = "comparator"
 const val ROUTE_NEW_ORDER = "new_order"
 const val ROUTE_ORDER_DETAIL = "order_detail/{orderId}"
 
@@ -95,13 +100,18 @@ class MainActivity : ComponentActivity() {
 
         val database = TallerFixDatabase.getInstance(applicationContext)
         val sparePartRepository = SparePartRepository(database.sparePartDao())
+        val supplierRepository = SupplierRepository(database.supplierDao())
         val repository = RepairOrderRepository(
             dao = database.repairOrderDao(),
             sparePartDao = database.sparePartDao(),
             database = database,
             onOrdersChanged = { TallerSummaryWidgetProvider.refreshAllWidgets(applicationContext) }
         )
-        val viewModelFactory = TallerFixViewModel.Factory(repository, sparePartRepository)
+        val viewModelFactory = TallerFixViewModel.Factory(
+            repository = repository,
+            sparePartRepository = sparePartRepository,
+            supplierRepository = supplierRepository
+        )
         val updater = GitHubUpdater()
 
         setContent {
@@ -112,6 +122,7 @@ class MainActivity : ComponentActivity() {
 
                 val dashboardState by viewModel.dashboardUiState.collectAsStateWithLifecycle()
                 val inventoryState by viewModel.inventoryUiState.collectAsStateWithLifecycle()
+                val comparatorState by viewModel.comparatorUiState.collectAsStateWithLifecycle()
                 val allSpareParts by viewModel.allSpareParts.collectAsStateWithLifecycle()
                 val updateState by viewModel.updateState.collectAsStateWithLifecycle()
                 val backupState by viewModel.backupState.collectAsStateWithLifecycle()
@@ -126,6 +137,7 @@ class MainActivity : ComponentActivity() {
                 var showUpdateDialog by remember { mutableStateOf(false) }
                 var showSettingsDialog by remember { mutableStateOf(false) }
                 var recentlySavedOrderCode by remember { mutableStateOf<String?>(null) }
+                var pendingPrefilledPart by remember { mutableStateOf<PrefilledComparatorPart?>(null) }
 
                 val exportBackupLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.CreateDocument("application/json")
@@ -410,9 +422,67 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
+                    composable(ROUTE_COMPARATOR) {
+                        ComparatorScreen(
+                            uiState = comparatorState,
+                            onQueryChange = viewModel::onComparatorQueryChanged,
+                            onSearchSubmit = {
+                                viewModel.searchSparePartsAcrossSuppliers(context)
+                            },
+                            onSortSelect = viewModel::onComparatorSortSelected,
+                            onToggleFilter = viewModel::onComparatorFilterToggled,
+                            onToggleSupplierEnabled = viewModel::toggleSupplierEnabled,
+                            onAddSupplier = viewModel::addSupplier,
+                            onDeleteSupplier = viewModel::deleteSupplier,
+                            onRestoreDefaultSuppliers = viewModel::restoreDefaultSuppliers,
+                            onUseInNewOrder = { selectedPart ->
+                                pendingPrefilledPart = PrefilledComparatorPart(
+                                    description = "${selectedPart.title} (${selectedPart.supplierName})",
+                                    cost = selectedPart.price,
+                                    queryHint = comparatorState.lastSearchedQuery
+                                )
+                                navController.navigate(ROUTE_NEW_ORDER)
+                            },
+                            onAddResultToInventory = { name, model, stock, unitCost ->
+                                viewModel.saveSparePart(
+                                    id = 0L,
+                                    name = name,
+                                    compatibleModel = model,
+                                    stockQuantity = stock,
+                                    unitCost = unitCost
+                                )
+                            },
+                            onOpenUpdatesClick = {
+                                showUpdateDialog = true
+                                viewModel.checkForUpdates()
+                            },
+                            onOpenSettingsClick = {
+                                showSettingsDialog = true
+                            },
+                            bottomBar = {
+                                TallerFixBottomBar(
+                                    selectedRoute = ROUTE_COMPARATOR,
+                                    onNavigate = { targetRoute ->
+                                        if (targetRoute != ROUTE_COMPARATOR) {
+                                            navController.navigate(targetRoute) {
+                                                popUpTo(navController.graph.findStartDestination().id) {
+                                                    saveState = true
+                                                }
+                                                launchSingleTop = true
+                                                restoreState = true
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+                        )
+                    }
+
                     composable(ROUTE_NEW_ORDER) {
                         NewOrderScreen(
                             spareParts = allSpareParts,
+                            prefilledPart = pendingPrefilledPart,
+                            onConsumePrefilledPart = { pendingPrefilledPart = null },
                             generateUniqueCode = { viewModel.generateUniqueOrderCode() },
                             onSaveOrder = { orderCode, createdAt, clientName, clientPhone, deviceModel, reportedIssue, deliveryMillis, budget, partCost, receptionCheck, unlockPin, unlockPattern, photoPaths, sparePartId, sparePartName ->
                                 viewModel.createOrder(
@@ -541,6 +611,30 @@ private fun TallerFixBottomBar(
                 unselectedTextColor = InkSecondary
             ),
             modifier = Modifier.testTag("nav_inventory_tab")
+        )
+        NavigationBarItem(
+            selected = selectedRoute == ROUTE_COMPARATOR,
+            onClick = { onNavigate(ROUTE_COMPARATOR) },
+            icon = {
+                Icon(
+                    imageVector = Icons.Filled.CompareArrows,
+                    contentDescription = "Comparador"
+                )
+            },
+            label = {
+                Text(
+                    text = "Comparador",
+                    fontWeight = if (selectedRoute == ROUTE_COMPARATOR) FontWeight.Bold else FontWeight.Medium
+                )
+            },
+            colors = NavigationBarItemDefaults.colors(
+                selectedIconColor = CobaltPrimary,
+                selectedTextColor = CobaltPrimary,
+                indicatorColor = CobaltContainer,
+                unselectedIconColor = InkSecondary,
+                unselectedTextColor = InkSecondary
+            ),
+            modifier = Modifier.testTag("nav_comparator_tab")
         )
     }
 }

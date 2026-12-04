@@ -5,16 +5,24 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.comparator.ComparatorFilterSorter
+import com.example.comparator.SupplierSearchEngine
 import com.example.data.RepairOrderRepository
 import com.example.data.RestoreMode
 import com.example.data.RestoreSummary
 import com.example.data.SparePartRepository
+import com.example.data.SupplierRepository
 import com.example.model.CheckItemKey
 import com.example.model.CheckStatus
+import com.example.model.ComparatorFilterOption
+import com.example.model.ComparatorSortOption
+import com.example.model.ComparedPartResult
 import com.example.model.DashboardFilter
 import com.example.model.OrderStatus
 import com.example.model.RepairOrder
 import com.example.model.SparePart
+import com.example.model.SupplierProvider
+import com.example.model.SupplierSearchStatus
 import com.example.notifications.AlertPreferences
 import com.example.notifications.AlertSettings
 import com.example.notifications.DeliveryAlertNotifier
@@ -25,15 +33,17 @@ import com.example.updater.UpdateState
 import com.example.util.BackupManager
 import com.example.util.Formatters
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class DashboardUiState(
     val orders: List<RepairOrder> = emptyList(),
@@ -57,6 +67,20 @@ data class InventoryUiState(
     val searchQuery: String = ""
 )
 
+data class ComparatorUiState(
+    val query: String = "",
+    val lastSearchedQuery: String = "",
+    val suppliers: List<SupplierProvider> = emptyList(),
+    val rawResults: List<ComparedPartResult> = emptyList(),
+    val filteredResults: List<ComparedPartResult> = emptyList(),
+    val supplierStatuses: List<SupplierSearchStatus> = emptyList(),
+    val sortOption: ComparatorSortOption = ComparatorSortOption.LOWEST_PRICE,
+    val activeFilters: Set<ComparatorFilterOption> = emptySet(),
+    val isLoading: Boolean = false,
+    val hasSearched: Boolean = false,
+    val errorMessage: String? = null
+)
+
 sealed interface BackupUiState {
     data object Idle : BackupUiState
     data class Processing(val message: String) : BackupUiState
@@ -73,8 +97,16 @@ sealed interface BackupUiState {
 class TallerFixViewModel(
     private val repository: RepairOrderRepository,
     private val sparePartRepository: SparePartRepository,
+    private val supplierRepository: SupplierRepository? = null,
+    private val searchEngine: SupplierSearchEngine = SupplierSearchEngine(),
     private val updater: GitHubUpdater = GitHubUpdater()
 ) : ViewModel() {
+
+    init {
+        viewModelScope.launch {
+            supplierRepository?.ensureDefaultsSeeded()
+        }
+    }
 
     private val _searchQuery = MutableStateFlow("")
     private val _selectedFilter = MutableStateFlow(DashboardFilter.TODAS)
@@ -180,6 +212,133 @@ class TallerFixViewModel(
 
     private val _alertTestFeedback = MutableStateFlow<String?>(null)
     val alertTestFeedback: StateFlow<String?> = _alertTestFeedback.asStateFlow()
+
+    private val _comparatorInternal = MutableStateFlow(ComparatorUiState())
+    val comparatorUiState: StateFlow<ComparatorUiState> = combine(
+        supplierRepository?.allSuppliers ?: flowOf(emptyList()),
+        _comparatorInternal
+    ) { suppliers, internal ->
+        val sortedFiltered = ComparatorFilterSorter.apply(
+            results = internal.rawResults,
+            sortOption = internal.sortOption,
+            activeFilters = internal.activeFilters
+        )
+        internal.copy(
+            suppliers = suppliers,
+            filteredResults = sortedFiltered
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = ComparatorUiState()
+    )
+
+    fun onComparatorQueryChanged(query: String) {
+        _comparatorInternal.update { it.copy(query = query, errorMessage = null) }
+    }
+
+    fun onComparatorSortSelected(option: ComparatorSortOption) {
+        _comparatorInternal.update { it.copy(sortOption = option) }
+    }
+
+    fun onComparatorFilterToggled(filter: ComparatorFilterOption) {
+        _comparatorInternal.update { state ->
+            val updated = state.activeFilters.toMutableSet()
+            if (filter in updated) {
+                updated.remove(filter)
+            } else {
+                if (filter == ComparatorFilterOption.CON_MARCO) {
+                    updated.remove(ComparatorFilterOption.SIN_MARCO)
+                } else if (filter == ComparatorFilterOption.SIN_MARCO) {
+                    updated.remove(ComparatorFilterOption.CON_MARCO)
+                }
+                updated.add(filter)
+            }
+            state.copy(activeFilters = updated)
+        }
+    }
+
+    fun searchSparePartsAcrossSuppliers(context: Context) {
+        val trimmedQuery = _comparatorInternal.value.query.trim()
+        if (trimmedQuery.isBlank() || _comparatorInternal.value.isLoading) return
+
+        viewModelScope.launch {
+            _comparatorInternal.update {
+                it.copy(
+                    isLoading = true,
+                    errorMessage = null,
+                    lastSearchedQuery = trimmedQuery
+                )
+            }
+            val activeSuppliers = supplierRepository?.getEnabledSuppliersSnapshot().orEmpty()
+            if (activeSuppliers.isEmpty()) {
+                _comparatorInternal.update {
+                    it.copy(
+                        isLoading = false,
+                        hasSearched = true,
+                        rawResults = emptyList(),
+                        supplierStatuses = emptyList(),
+                        errorMessage = "Activa al menos una tienda en Proveedores para buscar."
+                    )
+                }
+                return@launch
+            }
+
+            runCatching {
+                searchEngine.searchAllSuppliers(
+                    suppliers = activeSuppliers,
+                    query = trimmedQuery,
+                    context = context.applicationContext
+                )
+            }.fold(
+                onSuccess = { aggregate ->
+                    _comparatorInternal.update {
+                        it.copy(
+                            isLoading = false,
+                            hasSearched = true,
+                            rawResults = aggregate.results,
+                            supplierStatuses = aggregate.statuses,
+                            errorMessage = null
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    _comparatorInternal.update {
+                        it.copy(
+                            isLoading = false,
+                            hasSearched = true,
+                            errorMessage = err.localizedMessage
+                                ?: "Error de red al consultar proveedores."
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun toggleSupplierEnabled(supplierId: Long, enabled: Boolean) {
+        viewModelScope.launch {
+            supplierRepository?.setSupplierEnabled(supplierId, enabled)
+        }
+    }
+
+    fun addSupplier(name: String, url: String) {
+        viewModelScope.launch {
+            supplierRepository?.addSupplier(name, url)
+        }
+    }
+
+    fun deleteSupplier(supplierId: Long) {
+        viewModelScope.launch {
+            supplierRepository?.deleteSupplier(supplierId)
+        }
+    }
+
+    fun restoreDefaultSuppliers() {
+        viewModelScope.launch {
+            supplierRepository?.restoreDefaultSuppliersIfMissing()
+        }
+    }
 
     fun loadAlertSettings(context: Context) {
         _alertSettings.value = AlertPreferences(context).getAlertSettings()
@@ -480,12 +639,13 @@ class TallerFixViewModel(
 
     class Factory(
         private val repository: RepairOrderRepository,
-        private val sparePartRepository: SparePartRepository
+        private val sparePartRepository: SparePartRepository,
+        private val supplierRepository: SupplierRepository? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             if (modelClass.isAssignableFrom(TallerFixViewModel::class.java)) {
-                return TallerFixViewModel(repository, sparePartRepository) as T
+                return TallerFixViewModel(repository, sparePartRepository, supplierRepository) as T
             }
             throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
         }

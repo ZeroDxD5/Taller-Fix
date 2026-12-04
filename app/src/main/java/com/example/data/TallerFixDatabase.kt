@@ -7,16 +7,18 @@ import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.example.model.DefaultSuppliers
 
 @Database(
-    entities = [RepairOrderEntity::class, SparePartEntity::class],
-    version = 2,
+    entities = [RepairOrderEntity::class, SparePartEntity::class, SupplierEntity::class],
+    version = 3,
     exportSchema = false
 )
 @TypeConverters(RepairOrderConverters::class)
 abstract class TallerFixDatabase : RoomDatabase() {
     abstract fun repairOrderDao(): RepairOrderDao
     abstract fun sparePartDao(): SparePartDao
+    abstract fun supplierDao(): SupplierDao
 
     companion object {
         @Volatile
@@ -54,6 +56,46 @@ abstract class TallerFixDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                createAndSeedSuppliersTable(db)
+            }
+        }
+
+        private fun createAndSeedSuppliersTable(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS supplier_providers (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    name TEXT NOT NULL,
+                    searchUrlTemplate TEXT NOT NULL,
+                    isEnabled INTEGER NOT NULL,
+                    isDefault INTEGER NOT NULL,
+                    createdAtMillis INTEGER NOT NULL
+                )
+                """.trimIndent()
+            )
+            val cursor = db.query("SELECT COUNT(*) FROM supplier_providers")
+            val count = cursor.use { if (it.moveToFirst()) it.getInt(0) else 0 }
+            if (count == 0) {
+                DefaultSuppliers.entries().forEach { supplier ->
+                    db.execSQL(
+                        """
+                        INSERT INTO supplier_providers (name, searchUrlTemplate, isEnabled, isDefault, createdAtMillis)
+                        VALUES (?, ?, ?, ?, ?)
+                        """.trimIndent(),
+                        arrayOf<Any>(
+                            supplier.name,
+                            supplier.searchUrlTemplate,
+                            if (supplier.isEnabled) 1 else 0,
+                            if (supplier.isDefault) 1 else 0,
+                            supplier.createdAtMillis
+                        )
+                    )
+                }
+            }
+        }
+
         fun getInstance(context: Context): TallerFixDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -61,7 +103,15 @@ abstract class TallerFixDatabase : RoomDatabase() {
                     TallerFixDatabase::class.java,
                     "tallerfix_database"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addCallback(
+                        object : Callback() {
+                            override fun onCreate(db: SupportSQLiteDatabase) {
+                                super.onCreate(db)
+                                createAndSeedSuppliersTable(db)
+                            }
+                        }
+                    )
                     .build()
                     .also { INSTANCE = it }
             }
