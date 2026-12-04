@@ -2,7 +2,6 @@ package com.example.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,14 +18,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SimCard
 import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material.icons.filled.SystemUpdate
@@ -39,6 +42,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -57,14 +61,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
+import com.example.data.RestoreMode
 import com.example.model.CheckItemKey
 import com.example.model.CheckStatus
 import com.example.model.OrderStatus
+import com.example.model.RepairOrder
 import com.example.model.WARRANTY_CONDITIONS_TEXT
-import com.example.updater.ReleaseInfo
-import com.example.updater.UpdateState
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.AmberWarningContainer
+import com.example.ui.theme.CobaltContainer
 import com.example.ui.theme.CobaltPrimary
 import com.example.ui.theme.CrimsonRed
 import com.example.ui.theme.CrimsonRedContainer
@@ -77,13 +82,17 @@ import com.example.ui.theme.InkPrimary
 import com.example.ui.theme.InkSecondary
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.OnAmberContainer
+import com.example.ui.theme.OnCobaltContainer
 import com.example.ui.theme.OnCrimsonContainer
 import com.example.ui.theme.OnEmeraldContainer
 import com.example.ui.theme.OnInfoBlueContainer
 import com.example.ui.theme.OnSlateNeutralContainer
 import com.example.ui.theme.SlateNeutral
 import com.example.ui.theme.SlateNeutralContainer
+import com.example.ui.theme.TechCyanSecondary
 import com.example.ui.theme.WorkshopSurface
+import com.example.updater.ReleaseInfo
+import com.example.updater.UpdateState
 import java.io.File
 
 @Composable
@@ -93,6 +102,8 @@ fun OrderStatusBadge(
 ) {
     val (containerColor, contentColor, borderColor) = when (status) {
         OrderStatus.RECIBIDO -> Triple(InfoBlueContainer, OnInfoBlueContainer, InfoBlue.copy(alpha = 0.35f))
+        OrderStatus.EN_DIAGNOSTICO -> Triple(CobaltContainer, OnCobaltContainer, CobaltPrimary.copy(alpha = 0.35f))
+        OrderStatus.ESPERANDO_REPUESTO -> Triple(CrimsonRedContainer, OnCrimsonContainer, CrimsonRed.copy(alpha = 0.35f))
         OrderStatus.EN_REPARACION -> Triple(AmberWarningContainer, OnAmberContainer, AmberWarning.copy(alpha = 0.4f))
         OrderStatus.LISTO_PARA_ENTREGAR -> Triple(EmeraldGreenContainer, OnEmeraldContainer, EmeraldGreen.copy(alpha = 0.4f))
         OrderStatus.ENTREGADO -> Triple(SlateNeutralContainer, OnSlateNeutralContainer, SlateNeutral.copy(alpha = 0.35f))
@@ -146,7 +157,6 @@ fun ReceptionCheckGrid(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Legend row
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -272,7 +282,6 @@ private fun ReceptionCheckItemCard(
                 }
             }
             Spacer(modifier = Modifier.height(8.dp))
-            // Solid colored pill with pure white text for crisp contrast
             Surface(
                 color = solidAccent,
                 shape = RoundedCornerShape(6.dp),
@@ -348,6 +357,389 @@ fun WarrantyConditionsCard(modifier: Modifier = Modifier) {
             }
         }
     }
+}
+
+@Composable
+fun SettingsDialog(
+    totalOrdersCount: Int,
+    onDismiss: () -> Unit,
+    onExportBackup: () -> Unit,
+    onRestoreBackup: () -> Unit,
+    onCheckUpdates: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = WorkshopSurface,
+        icon = {
+            Icon(
+                imageVector = Icons.Filled.Settings,
+                contentDescription = null,
+                tint = CobaltPrimary,
+                modifier = Modifier.size(30.dp)
+            )
+        },
+        title = {
+            Text(
+                text = "Ajustes y Respaldo",
+                style = MaterialTheme.typography.titleLarge,
+                color = InkPrimary
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = "Respalda o restaura todas tus órdenes locales ($totalOrdersCount guardadas) en formato JSON, o busca actualizaciones de la app.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = InkSecondary
+                )
+
+                Button(
+                    onClick = onExportBackup,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = CobaltPrimary,
+                        contentColor = Color.White
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("export_backup_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.CloudUpload,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Exportar respaldo (Backup)",
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                }
+
+                Button(
+                    onClick = onRestoreBackup,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = TechCyanSecondary,
+                        contentColor = Color.White
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("restore_backup_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.FileOpen,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Restaurar respaldo",
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                }
+
+                HorizontalDivider(color = InkOutline.copy(alpha = 0.6f))
+
+                OutlinedButton(
+                    onClick = onCheckUpdates,
+                    border = BorderStroke(1.dp, CobaltPrimary),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("settings_check_updates_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.SystemUpdate,
+                        contentDescription = null,
+                        tint = CobaltPrimary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Buscar actualizaciones (v${BuildConfig.VERSION_NAME})",
+                        fontWeight = FontWeight.SemiBold,
+                        color = CobaltPrimary
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cerrar", color = InkSecondary)
+            }
+        }
+    )
+}
+
+@Composable
+fun BackupStatusDialog(
+    backupState: BackupUiState,
+    onDismiss: () -> Unit,
+    onShareExportedFile: (android.net.Uri) -> Unit,
+    onConfirmRestore: (List<RepairOrder>, RestoreMode) -> Unit
+) {
+    if (backupState is BackupUiState.Idle) return
+
+    AlertDialog(
+        onDismissRequest = {
+            if (backupState !is BackupUiState.Processing) onDismiss()
+        },
+        containerColor = WorkshopSurface,
+        title = {
+            Text(
+                text = when (backupState) {
+                    is BackupUiState.Processing -> "Procesando respaldo"
+                    is BackupUiState.ExportSuccess -> "Respaldo exportado"
+                    is BackupUiState.RestoreConfirmPending -> "Restaurar respaldo JSON"
+                    is BackupUiState.RestoreSuccess -> "Restauración completada"
+                    is BackupUiState.Error -> "Error en respaldo"
+                    is BackupUiState.Idle -> ""
+                },
+                style = MaterialTheme.typography.titleLarge,
+                color = InkPrimary
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                when (backupState) {
+                    is BackupUiState.Processing -> {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(22.dp),
+                                color = CobaltPrimary,
+                                strokeWidth = 2.5.dp
+                            )
+                            Text(
+                                text = backupState.message,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = InkPrimary
+                            )
+                        }
+                    }
+
+                    is BackupUiState.ExportSuccess -> {
+                        Surface(
+                            color = EmeraldGreenContainer,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, EmeraldGreen.copy(alpha = 0.4f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.CheckCircle,
+                                    contentDescription = null,
+                                    tint = EmeraldGreen
+                                )
+                                Text(
+                                    text = "Se guardaron ${backupState.exportedCount} órdenes en el archivo JSON.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = OnEmeraldContainer
+                                )
+                            }
+                        }
+                        Text(
+                            text = "También puedes compartir este respaldo por WhatsApp o Google Drive ahora mismo.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = InkSecondary
+                        )
+                    }
+
+                    is BackupUiState.RestoreConfirmPending -> {
+                        Text(
+                            text = "Se encontraron ${backupState.orders.size} órdenes en el archivo seleccionado.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = InkPrimary
+                        )
+                        if (backupState.duplicateCount > 0) {
+                            Surface(
+                                color = AmberWarningContainer,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "${backupState.duplicateCount} código(s) de orden ya existen en tu historial actual.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = OnAmberContainer,
+                                    modifier = Modifier.padding(10.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = "¿Cómo deseas importar el respaldo?",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = InkSecondary
+                        )
+
+                        Button(
+                            onClick = {
+                                onConfirmRestore(
+                                    backupState.orders,
+                                    RestoreMode.MERGE_SKIP_DUPLICATES
+                                )
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = CobaltPrimary,
+                                contentColor = Color.White
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("restore_merge_button")
+                        ) {
+                            Text(
+                                text = "Fusionar (omitir duplicados)",
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                        }
+
+                        Button(
+                            onClick = {
+                                onConfirmRestore(
+                                    backupState.orders,
+                                    RestoreMode.REPLACE_ALL
+                                )
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = CrimsonRed,
+                                contentColor = Color.White
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("restore_replace_button")
+                        ) {
+                            Text(
+                                text = "Reemplazar historial completo",
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                        }
+                    }
+
+                    is BackupUiState.RestoreSuccess -> {
+                        val s = backupState.summary
+                        Surface(
+                            color = EmeraldGreenContainer,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, EmeraldGreen.copy(alpha = 0.4f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = if (s.mode == RestoreMode.REPLACE_ALL) {
+                                        "Historial reemplazado: ${s.importedCount} órdenes restauradas."
+                                    } else {
+                                        "Órdenes importadas: ${s.importedCount}"
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = OnEmeraldContainer
+                                )
+                                if (s.skippedDuplicatesCount > 0) {
+                                    Text(
+                                        text = "Duplicados omitidos: ${s.skippedDuplicatesCount}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = OnEmeraldContainer
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    is BackupUiState.Error -> {
+                        Surface(
+                            color = CrimsonRedContainer,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, CrimsonRed.copy(alpha = 0.4f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = backupState.message,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = OnCrimsonContainer,
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        }
+                    }
+
+                    is BackupUiState.Idle -> Unit
+                }
+            }
+        },
+        confirmButton = {
+            when (backupState) {
+                is BackupUiState.ExportSuccess -> {
+                    Button(
+                        onClick = { onShareExportedFile(backupState.fileUri) },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = EmeraldGreen,
+                            contentColor = Color.White
+                        )
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Share,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Compartir", color = Color.White)
+                    }
+                }
+
+                is BackupUiState.RestoreSuccess,
+                is BackupUiState.Error -> {
+                    Button(
+                        onClick = onDismiss,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = CobaltPrimary,
+                            contentColor = Color.White
+                        )
+                    ) {
+                        Text("Aceptar", color = Color.White)
+                    }
+                }
+
+                else -> Unit
+            }
+        },
+        dismissButton = {
+            if (backupState !is BackupUiState.Processing &&
+                backupState !is BackupUiState.RestoreSuccess &&
+                backupState !is BackupUiState.Error
+            ) {
+                TextButton(onClick = onDismiss) {
+                    Text(
+                        text = if (backupState is BackupUiState.RestoreConfirmPending) "Cancelar" else "Cerrar",
+                        color = InkSecondary
+                    )
+                }
+            }
+        }
+    )
 }
 
 @Composable

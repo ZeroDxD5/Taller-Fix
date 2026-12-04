@@ -7,16 +7,18 @@ const val WARRANTY_CONDITIONS_TEXT =
 
 enum class OrderStatus(val label: String) {
     RECIBIDO("Recibido"),
+    EN_DIAGNOSTICO("En diagnóstico"),
+    ESPERANDO_REPUESTO("Esperando repuesto"),
     EN_REPARACION("En reparación"),
     LISTO_PARA_ENTREGAR("Listo para entregar"),
     ENTREGADO("Entregado")
 }
 
 enum class DashboardFilter(val label: String) {
-    TODOS("Todos"),
-    EN_PROCESO("En proceso"),
-    REPARADOS("Reparados"),
-    ENTREGADOS("Entregados")
+    TODAS("Todas"),
+    PARA_ENTREGAR_HOY("Para entregar hoy"),
+    PENDIENTES("Pendientes"),
+    LISTOS_ENTREGADOS("Listos / Entregados")
 }
 
 enum class CheckStatus(val label: String) {
@@ -62,18 +64,20 @@ data class RepairOrder(
     val repairNotes: String,
     val updatedAtMillis: Long
 ) {
+    val netProfit: Double
+        get() = estimatedBudget - internalPartCost
+
     val isPending: Boolean
-        get() = status == OrderStatus.RECIBIDO || status == OrderStatus.EN_REPARACION
+        get() = status == OrderStatus.RECIBIDO ||
+            status == OrderStatus.EN_DIAGNOSTICO ||
+            status == OrderStatus.ESPERANDO_REPUESTO ||
+            status == OrderStatus.EN_REPARACION
 
     val isReadyForPickup: Boolean
         get() = status == OrderStatus.LISTO_PARA_ENTREGAR
 
-    fun matchesFilter(filter: DashboardFilter): Boolean = when (filter) {
-        DashboardFilter.TODOS -> true
-        DashboardFilter.EN_PROCESO -> status == OrderStatus.RECIBIDO || status == OrderStatus.EN_REPARACION
-        DashboardFilter.REPARADOS -> status == OrderStatus.LISTO_PARA_ENTREGAR
-        DashboardFilter.ENTREGADOS -> status == OrderStatus.ENTREGADO
-    }
+    val isCompletedOrReady: Boolean
+        get() = status == OrderStatus.LISTO_PARA_ENTREGAR || status == OrderStatus.ENTREGADO
 }
 
 fun defaultReceptionCheck(): Map<CheckItemKey, CheckStatus> =
@@ -90,10 +94,14 @@ object OrderCodeGenerator {
                     append(ALPHANUMERIC[random.nextInt(ALPHANUMERIC.length)])
                 }
             }
-            val code = "ORD-$suffix" // 8 chars total: "ORD-" + 4 alphanumeric chars
+            val code = "ORD-$suffix"
             if (code !in existingCodes) return code
         }
-        val fallback = (System.currentTimeMillis() % 1_000_000L).toString(36).uppercase().padStart(4, '0').takeLast(4)
+        val fallback = (System.currentTimeMillis() % 1_000_000L)
+            .toString(36)
+            .uppercase()
+            .padStart(4, '0')
+            .takeLast(4)
         return "ORD-$fallback"
     }
 }

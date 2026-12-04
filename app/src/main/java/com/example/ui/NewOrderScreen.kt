@@ -71,12 +71,16 @@ import com.example.model.defaultReceptionCheck
 import com.example.ui.theme.CobaltContainer
 import com.example.ui.theme.CobaltPrimary
 import com.example.ui.theme.CrimsonRed
+import com.example.ui.theme.CrimsonRedContainer
 import com.example.ui.theme.EmeraldGreen
+import com.example.ui.theme.EmeraldGreenContainer
 import com.example.ui.theme.InkOutline
 import com.example.ui.theme.InkPrimary
 import com.example.ui.theme.InkSecondary
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.OnCobaltContainer
+import com.example.ui.theme.OnCrimsonContainer
+import com.example.ui.theme.OnEmeraldContainer
 import com.example.ui.theme.SlateNeutralContainer
 import com.example.ui.theme.WorkshopBackground
 import com.example.ui.theme.WorkshopSurface
@@ -206,7 +210,6 @@ fun NewOrderScreen(
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // Auto-generated order code & timestamp banner
                 Card(
                     colors = CardDefaults.cardColors(containerColor = CobaltContainer),
                     border = BorderStroke(1.dp, CobaltPrimary.copy(alpha = 0.35f)),
@@ -237,7 +240,6 @@ fun NewOrderScreen(
                     }
                 }
 
-                // Client & device fields
                 Card(
                     colors = CardDefaults.cardColors(containerColor = WorkshopSurface),
                     border = BorderStroke(1.dp, InkOutline),
@@ -313,7 +315,6 @@ fun NewOrderScreen(
                             modifier = Modifier.testTag("reported_issue_input")
                         )
 
-                        // Delivery Date Selector
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
                                 text = "Fecha estimada de entrega",
@@ -368,47 +369,68 @@ fun NewOrderScreen(
                             }
                         }
 
-                        // Budget & internal part cost
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            WorkshopTextField(
-                                value = budgetText,
-                                onValueChange = { budgetText = it },
-                                label = "Presupuesto ($) *",
-                                placeholder = "0.00",
-                                isError = budgetError,
-                                errorText = "Monto inválido",
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("budget_input")
-                            )
-                            WorkshopTextField(
-                                value = internalCostText,
-                                onValueChange = { internalCostText = it },
-                                label = "Costo repuesto ($)",
-                                placeholder = "0.00",
-                                supportingText = "Uso interno (no se muestra al cliente)",
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Filled.Lock,
-                                        contentDescription = "Campo interno",
-                                        tint = InkSecondary,
-                                        modifier = Modifier.size(16.dp)
+                        // Customer price & Internal spare part cost
+                        WorkshopTextField(
+                            value = budgetText,
+                            onValueChange = { budgetText = it },
+                            label = "Precio cobrado al cliente ($) *",
+                            placeholder = "0.00",
+                            isError = budgetError,
+                            errorText = "Ingresa un monto válido",
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.testTag("budget_input")
+                        )
+
+                        WorkshopTextField(
+                            value = internalCostText,
+                            onValueChange = { internalCostText = it },
+                            label = "Costo del repuesto ($)",
+                            placeholder = "0.00",
+                            supportingText = "Dato interno • No visible en el comprobante del cliente",
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Filled.Lock,
+                                    contentDescription = "Dato interno",
+                                    tint = InkSecondary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.testTag("part_cost_input")
+                        )
+
+                        if (parsedBudget != null) {
+                            val estimatedProfit = parsedBudget - parsedPartCost
+                            val positive = estimatedProfit >= 0.0
+                            Surface(
+                                color = if (positive) EmeraldGreenContainer else CrimsonRedContainer,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Ganancia neta estimada (uso interno)",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (positive) OnEmeraldContainer else OnCrimsonContainer
                                     )
-                                },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("part_cost_input")
-                            )
+                                    Text(
+                                        text = Formatters.formatCurrency(estimatedProfit),
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (positive) EmeraldGreen else CrimsonRed
+                                    )
+                                }
+                            }
                         }
                     }
                 }
 
-                // Interactive reception checklist
                 Card(
                     colors = CardDefaults.cardColors(containerColor = WorkshopSurface),
                     border = BorderStroke(1.dp, InkOutline),
@@ -445,10 +467,8 @@ fun NewOrderScreen(
                     }
                 }
 
-                // Fixed Warranty and Conditions
                 WarrantyConditionsCard()
 
-                // Primary green save button with white text
                 Button(
                     onClick = {
                         validationAttempted = true

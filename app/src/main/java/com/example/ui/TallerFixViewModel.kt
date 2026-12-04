@@ -1,10 +1,13 @@
 package com.example.ui
 
 import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.data.RepairOrderRepository
+import com.example.data.RestoreMode
+import com.example.data.RestoreSummary
 import com.example.model.CheckItemKey
 import com.example.model.CheckStatus
 import com.example.model.DashboardFilter
@@ -13,6 +16,7 @@ import com.example.model.RepairOrder
 import com.example.updater.GitHubUpdater
 import com.example.updater.ReleaseInfo
 import com.example.updater.UpdateState
+import com.example.util.BackupManager
 import com.example.util.Formatters
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,9 +33,26 @@ data class DashboardUiState(
     val pendingCount: Int = 0,
     val dueTodayCount: Int = 0,
     val readyForPickupCount: Int = 0,
+    val monthlyLabel: String = Formatters.formatMonthYear(),
+    val monthlyCompletedCount: Int = 0,
+    val monthlyRevenue: Double = 0.0,
+    val monthlyPartCost: Double = 0.0,
+    val monthlyNetProfit: Double = 0.0,
     val searchQuery: String = "",
-    val selectedFilter: DashboardFilter = DashboardFilter.TODOS
+    val selectedFilter: DashboardFilter = DashboardFilter.TODAS
 )
+
+sealed interface BackupUiState {
+    data object Idle : BackupUiState
+    data class Processing(val message: String) : BackupUiState
+    data class ExportSuccess(val exportedCount: Int, val fileUri: Uri) : BackupUiState
+    data class RestoreConfirmPending(
+        val orders: List<RepairOrder>,
+        val duplicateCount: Int
+    ) : BackupUiState
+    data class RestoreSuccess(val summary: RestoreSummary) : BackupUiState
+    data class Error(val message: String) : BackupUiState
+}
 
 class TallerFixViewModel(
     private val repository: RepairOrderRepository,
@@ -39,7 +60,7 @@ class TallerFixViewModel(
 ) : ViewModel() {
 
     private val _searchQuery = MutableStateFlow("")
-    private val _selectedFilter = MutableStateFlow(DashboardFilter.TODOS)
+    private val _selectedFilter = MutableStateFlow(DashboardFilter.TODAS)
 
     val dashboardUiState: StateFlow<DashboardUiState> = combine(
         repository.allOrders,
@@ -50,17 +71,30 @@ class TallerFixViewModel(
         val trimmedQuery = query.trim().lowercase()
 
         val filtered = allOrders.filter { order ->
-            val matchesStatus = order.matchesFilter(filter)
+            val matchesFilter = when (filter) {
+                DashboardFilter.TODAS -> true
+                DashboardFilter.PARA_ENTREGAR_HOY ->
+                    order.status != OrderStatus.ENTREGADO &&
+                        Formatters.isSameLocalDay(order.estimatedDeliveryMillis, nowMillis)
+                DashboardFilter.PENDIENTES -> order.isPending
+                DashboardFilter.LISTOS_ENTREGADOS -> order.isCompletedOrReady
+            }
             val matchesQuery = if (trimmedQuery.isEmpty()) {
                 true
             } else {
                 order.clientName.lowercase().contains(trimmedQuery) ||
                     order.deviceModel.lowercase().contains(trimmedQuery) ||
-                    order.orderCode.lowercase().contains(trimmedQuery) ||
-                    order.clientPhone.lowercase().contains(trimmedQuery)
+                    order.orderCode.lowercase().contains(trimmedQuery)
             }
-            matchesStatus && matchesQuery
+            matchesFilter && matchesQuery
         }
+
+        val monthlyCompletedOrders = allOrders.filter { order ->
+            order.isCompletedOrReady && Formatters.isSameLocalMonth(order.updatedAtMillis, nowMillis)
+        }
+        val monthlyRevenue = monthlyCompletedOrders.sumOf { it.estimatedBudget }
+        val monthlyPartCost = monthlyCompletedOrders.sumOf { it.internalPartCost }
+        val monthlyNetProfit = monthlyRevenue - monthlyPartCost
 
         DashboardUiState(
             orders = filtered,
@@ -71,6 +105,11 @@ class TallerFixViewModel(
                     Formatters.isSameLocalDay(order.estimatedDeliveryMillis, nowMillis)
             },
             readyForPickupCount = allOrders.count { it.isReadyForPickup },
+            monthlyLabel = Formatters.formatMonthYear(nowMillis),
+            monthlyCompletedCount = monthlyCompletedOrders.size,
+            monthlyRevenue = monthlyRevenue,
+            monthlyPartCost = monthlyPartCost,
+            monthlyNetProfit = monthlyNetProfit,
             searchQuery = query,
             selectedFilter = filter
         )
@@ -82,6 +121,9 @@ class TallerFixViewModel(
 
     private val _updateState = MutableStateFlow<UpdateState>(UpdateState.Idle)
     val updateState: StateFlow<UpdateState> = _updateState.asStateFlow()
+
+    private val _backupState = MutableStateFlow<BackupUiState>(BackupUiState.Idle)
+    val backupState: StateFlow<BackupUiState> = _backupState.asStateFlow()
 
     fun onSearchQueryChanged(query: String) {
         _searchQuery.value = query
@@ -133,6 +175,7 @@ class TallerFixViewModel(
         orderId: Long,
         newStatus: OrderStatus,
         repairNotes: String,
+        estimatedBudget: Double,
         internalPartCost: Double,
         onComplete: () -> Unit = {}
     ) {
@@ -141,6 +184,7 @@ class TallerFixViewModel(
                 orderId = orderId,
                 newStatus = newStatus,
                 repairNotes = repairNotes.trim(),
+                estimatedBudget = estimatedBudget,
                 internalPartCost = internalPartCost
             )
             onComplete()
@@ -152,6 +196,79 @@ class TallerFixViewModel(
             repository.deleteOrder(orderId)
             onDeleted()
         }
+    }
+
+    fun exportBackupToUri(context: Context, uri: Uri) {
+        viewModelScope.launch {
+            _backupState.value = BackupUiState.Processing("Generando archivo de respaldo...")
+            val orders = repository.getAllOrdersSnapshot()
+            BackupManager.writeBackupToUri(context.applicationContext, uri, orders).fold(
+                onSuccess = { count ->
+                    _backupState.value = BackupUiState.ExportSuccess(
+                        exportedCount = count,
+                        fileUri = uri
+                    )
+                },
+                onFailure = { err ->
+                    _backupState.value = BackupUiState.Error(
+                        err.message ?: "No se pudo guardar el respaldo JSON."
+                    )
+                }
+            )
+        }
+    }
+
+    fun loadBackupFromUri(context: Context, uri: Uri) {
+        viewModelScope.launch {
+            _backupState.value = BackupUiState.Processing("Leyendo archivo de respaldo...")
+            BackupManager.readBackupFromUri(context.applicationContext, uri).fold(
+                onSuccess = { parsedOrders ->
+                    if (parsedOrders.isEmpty()) {
+                        _backupState.value = BackupUiState.Error(
+                            "El archivo seleccionado no contiene órdenes para restaurar."
+                        )
+                        return@launch
+                    }
+                    val existingCodes = repository.getAllOrdersSnapshot()
+                        .map { it.orderCode.trim().uppercase() }
+                        .toSet()
+                    val duplicates = parsedOrders.count {
+                        it.orderCode.trim().uppercase() in existingCodes
+                    }
+                    _backupState.value = BackupUiState.RestoreConfirmPending(
+                        orders = parsedOrders,
+                        duplicateCount = duplicates
+                    )
+                },
+                onFailure = { err ->
+                    _backupState.value = BackupUiState.Error(
+                        err.message ?: "El archivo JSON no es válido."
+                    )
+                }
+            )
+        }
+    }
+
+    fun confirmRestore(orders: List<RepairOrder>, mode: RestoreMode) {
+        viewModelScope.launch {
+            _backupState.value = BackupUiState.Processing("Restaurando órdenes en la base de datos...")
+            runCatching {
+                repository.restoreOrders(orders, mode)
+            }.fold(
+                onSuccess = { summary ->
+                    _backupState.value = BackupUiState.RestoreSuccess(summary)
+                },
+                onFailure = { err ->
+                    _backupState.value = BackupUiState.Error(
+                        err.message ?: "No se pudo completar la restauración."
+                    )
+                }
+            )
+        }
+    }
+
+    fun resetBackupState() {
+        _backupState.value = BackupUiState.Idle
     }
 
     fun checkForUpdates() {

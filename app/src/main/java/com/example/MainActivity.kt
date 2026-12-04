@@ -21,14 +21,18 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.data.RepairOrderRepository
 import com.example.data.TallerFixDatabase
+import com.example.ui.BackupStatusDialog
+import com.example.ui.BackupUiState
 import com.example.ui.DashboardScreen
 import com.example.ui.NewOrderScreen
 import com.example.ui.OrderDetailScreen
+import com.example.ui.SettingsDialog
 import com.example.ui.TallerFixViewModel
 import com.example.ui.UpdateDialog
 import com.example.ui.theme.TallerFixTheme
 import com.example.updater.GitHubUpdater
 import com.example.updater.UpdateState
+import com.example.util.BackupManager
 
 const val ROUTE_DASHBOARD = "dashboard"
 const val ROUTE_NEW_ORDER = "new_order"
@@ -52,8 +56,27 @@ class MainActivity : ComponentActivity() {
 
                 val dashboardState by viewModel.dashboardUiState.collectAsStateWithLifecycle()
                 val updateState by viewModel.updateState.collectAsStateWithLifecycle()
+                val backupState by viewModel.backupState.collectAsStateWithLifecycle()
+
                 var showUpdateDialog by remember { mutableStateOf(false) }
+                var showSettingsDialog by remember { mutableStateOf(false) }
                 var recentlySavedOrderCode by remember { mutableStateOf<String?>(null) }
+
+                val exportBackupLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.CreateDocument("application/json")
+                ) { uri ->
+                    if (uri != null) {
+                        viewModel.exportBackupToUri(context, uri)
+                    }
+                }
+
+                val restoreBackupLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.OpenDocument()
+                ) { uri ->
+                    if (uri != null) {
+                        viewModel.loadBackupFromUri(context, uri)
+                    }
+                }
 
                 val installPermissionLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.StartActivityForResult()
@@ -71,6 +94,47 @@ class MainActivity : ComponentActivity() {
                             ).show()
                         }
                     }
+                }
+
+                if (showSettingsDialog) {
+                    SettingsDialog(
+                        totalOrdersCount = dashboardState.totalOrdersCount,
+                        onDismiss = { showSettingsDialog = false },
+                        onExportBackup = {
+                            showSettingsDialog = false
+                            exportBackupLauncher.launch(BackupManager.suggestedFileName())
+                        },
+                        onRestoreBackup = {
+                            showSettingsDialog = false
+                            restoreBackupLauncher.launch(
+                                arrayOf("application/json", "text/plain", "*/*")
+                            )
+                        },
+                        onCheckUpdates = {
+                            showSettingsDialog = false
+                            showUpdateDialog = true
+                            viewModel.checkForUpdates()
+                        }
+                    )
+                }
+
+                if (backupState !is BackupUiState.Idle) {
+                    BackupStatusDialog(
+                        backupState = backupState,
+                        onDismiss = { viewModel.resetBackupState() },
+                        onShareExportedFile = { uri ->
+                            BackupManager.shareBackupUri(context, uri).onFailure { err ->
+                                Toast.makeText(
+                                    context,
+                                    "No se pudo compartir: ${err.localizedMessage}",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        },
+                        onConfirmRestore = { orders, mode ->
+                            viewModel.confirmRestore(orders, mode)
+                        }
+                    )
                 }
 
                 if (showUpdateDialog) {
@@ -128,6 +192,9 @@ class MainActivity : ComponentActivity() {
                             onOpenUpdatesClick = {
                                 showUpdateDialog = true
                                 viewModel.checkForUpdates()
+                            },
+                            onOpenSettingsClick = {
+                                showSettingsDialog = true
                             }
                         )
                     }
@@ -173,11 +240,12 @@ class MainActivity : ComponentActivity() {
                             initialSavedMessage = recentlySavedOrderCode?.let { code ->
                                 "Boleta $code guardada correctamente"
                             },
-                            onSaveTechnicalDetails = { id, status, notes, cost, onComplete ->
+                            onSaveTechnicalDetails = { id, status, notes, price, cost, onComplete ->
                                 viewModel.updateTechnicalDetails(
                                     orderId = id,
                                     newStatus = status,
                                     repairNotes = notes,
+                                    estimatedBudget = price,
                                     internalPartCost = cost,
                                     onComplete = onComplete
                                 )

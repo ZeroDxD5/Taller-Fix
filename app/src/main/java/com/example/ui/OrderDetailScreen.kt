@@ -26,7 +26,6 @@ import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material3.AlertDialog
@@ -75,6 +74,7 @@ import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.CobaltContainer
 import com.example.ui.theme.CobaltPrimary
 import com.example.ui.theme.CrimsonRed
+import com.example.ui.theme.CrimsonRedContainer
 import com.example.ui.theme.EmeraldGreen
 import com.example.ui.theme.EmeraldGreenContainer
 import com.example.ui.theme.InfoBlue
@@ -83,6 +83,7 @@ import com.example.ui.theme.InkPrimary
 import com.example.ui.theme.InkSecondary
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.OnCobaltContainer
+import com.example.ui.theme.OnCrimsonContainer
 import com.example.ui.theme.OnEmeraldContainer
 import com.example.ui.theme.SlateNeutral
 import com.example.ui.theme.SlateNeutralContainer
@@ -103,6 +104,7 @@ fun OrderDetailScreen(
         orderId: Long,
         status: OrderStatus,
         repairNotes: String,
+        estimatedBudget: Double,
         internalPartCost: Double,
         onComplete: () -> Unit
     ) -> Unit,
@@ -116,6 +118,7 @@ fun OrderDetailScreen(
     var techModeEnabled by remember { mutableStateOf(false) }
     var selectedStatus by remember { mutableStateOf(OrderStatus.RECIBIDO) }
     var repairNotes by remember { mutableStateOf("") }
+    var clientPriceText by remember { mutableStateOf("") }
     var internalCostText by remember { mutableStateOf("") }
     var showDeleteConfirm by remember { mutableStateOf(false) }
 
@@ -125,10 +128,17 @@ fun OrderDetailScreen(
         }
     }
 
-    LaunchedEffect(order?.id, order?.status, order?.repairNotes, order?.internalPartCost) {
+    LaunchedEffect(
+        order?.id,
+        order?.status,
+        order?.repairNotes,
+        order?.estimatedBudget,
+        order?.internalPartCost
+    ) {
         if (order != null && !techModeEnabled) {
             selectedStatus = order.status
             repairNotes = order.repairNotes
+            clientPriceText = order.estimatedBudget.toString()
             internalCostText = if (order.internalPartCost > 0.0) {
                 order.internalPartCost.toString()
             } else {
@@ -243,6 +253,10 @@ fun OrderDetailScreen(
             return@Scaffold
         }
 
+        val currentPrice = clientPriceText.replace(",", ".").toDoubleOrNull() ?: order.estimatedBudget
+        val currentCost = internalCostText.replace(",", ".").toDoubleOrNull() ?: order.internalPartCost
+        val netProfit = currentPrice - currentCost
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -326,7 +340,7 @@ fun OrderDetailScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Presupuesto estimado",
+                                    text = "Precio cobrado al cliente",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = OnEmeraldContainer
@@ -343,7 +357,7 @@ fun OrderDetailScreen(
                     }
                 }
 
-                // Technician Mode & Status / Repair Notes Card
+                // Technician Mode & Status / Repair Notes / Internal Net Profit Card
                 Card(
                     colors = CardDefaults.cardColors(containerColor = WorkshopSurface),
                     border = BorderStroke(
@@ -375,16 +389,16 @@ fun OrderDetailScreen(
                                 )
                                 Column {
                                     Text(
-                                        text = "Estado y reparación",
+                                        text = "Detalle técnico y estado",
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = InkPrimary
                                     )
                                     Text(
                                         text = if (techModeEnabled) {
-                                            "Modo técnico activo: puedes editar estado y reparación"
+                                            "Modo técnico activo: puedes editar estado, notas y costos"
                                         } else {
-                                            "Activa \"Modo técnico\" para actualizar estado o notas"
+                                            "Activa \"Modo técnico\" para editar estado o costos"
                                         },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = InkSecondary
@@ -399,6 +413,7 @@ fun OrderDetailScreen(
                                         if (enabled) {
                                             selectedStatus = order.status
                                             repairNotes = order.repairNotes
+                                            clientPriceText = order.estimatedBudget.toString()
                                             internalCostText = if (order.internalPartCost > 0.0) {
                                                 order.internalPartCost.toString()
                                             } else {
@@ -432,7 +447,7 @@ fun OrderDetailScreen(
                             color = InkPrimary
                         )
 
-                        // 2x2 Grid of Status Buttons (solid color + white text when active)
+                        // 2x3 Grid of all 6 Status Buttons
                         OrderStatus.entries.chunked(2).forEach { rowStatuses ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -442,6 +457,8 @@ fun OrderDetailScreen(
                                     val isSelected = selectedStatus == statusOption
                                     val activeColor = when (statusOption) {
                                         OrderStatus.RECIBIDO -> InfoBlue
+                                        OrderStatus.EN_DIAGNOSTICO -> CobaltPrimary
+                                        OrderStatus.ESPERANDO_REPUESTO -> CrimsonRed
                                         OrderStatus.EN_REPARACION -> AmberWarning
                                         OrderStatus.LISTO_PARA_ENTREGAR -> EmeraldGreen
                                         OrderStatus.ENTREGADO -> SlateNeutral
@@ -459,13 +476,12 @@ fun OrderDetailScreen(
                                             .clip(shape)
                                             .clickable(enabled = techModeEnabled) {
                                                 selectedStatus = statusOption
-                                                val cost = internalCostText.replace(",", ".").toDoubleOrNull()
-                                                    ?: order.internalPartCost
                                                 onSaveTechnicalDetails(
                                                     order.id,
                                                     statusOption,
                                                     repairNotes,
-                                                    cost
+                                                    currentPrice,
+                                                    currentCost
                                                 ) {
                                                     coroutineScope.launch {
                                                         snackbarHostState.showSnackbar("Estado actualizado a ${statusOption.label}")
@@ -523,12 +539,36 @@ fun OrderDetailScreen(
                                 .testTag("repair_notes_input")
                         )
 
-                        // Internal part cost & margin (only highlighted for technician)
+                        // Editable Precio cobrado & Costo del repuesto (uso interno)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
+                            OutlinedTextField(
+                                value = clientPriceText,
+                                onValueChange = { clientPriceText = it },
+                                enabled = techModeEnabled,
+                                singleLine = true,
+                                label = { Text("Precio cobrado ($)") },
+                                placeholder = { Text("0.00", color = InkSecondary) },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = WorkshopSurface,
+                                    unfocusedContainerColor = WorkshopSurface,
+                                    disabledContainerColor = WorkshopBackground,
+                                    focusedTextColor = InkPrimary,
+                                    unfocusedTextColor = InkPrimary,
+                                    disabledTextColor = InkPrimary,
+                                    focusedBorderColor = CobaltPrimary,
+                                    unfocusedBorderColor = InkOutline,
+                                    disabledBorderColor = InkOutline.copy(alpha = 0.7f)
+                                ),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("detail_price_input")
+                            )
+
                             OutlinedTextField(
                                 value = internalCostText,
                                 onValueChange = { internalCostText = it },
@@ -536,6 +576,9 @@ fun OrderDetailScreen(
                                 singleLine = true,
                                 label = { Text("Costo repuesto ($)") },
                                 placeholder = { Text("0.00", color = InkSecondary) },
+                                supportingText = {
+                                    Text("Dato interno", color = InkSecondary)
+                                },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                 colors = OutlinedTextFieldDefaults.colors(
                                     focusedContainerColor = WorkshopSurface,
@@ -553,27 +596,52 @@ fun OrderDetailScreen(
                                     .weight(1f)
                                     .testTag("detail_part_cost_input")
                             )
+                        }
 
-                            val currentCost = internalCostText.replace(",", ".").toDoubleOrNull() ?: order.internalPartCost
-                            val margin = order.estimatedBudget - currentCost
-                            Surface(
-                                color = CobaltContainer,
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.weight(1f)
+                        // Automatic Net Profit Calculation (Internal only)
+                        val isProfitPositive = netProfit >= 0.0
+                        Surface(
+                            color = if (isProfitPositive) CobaltContainer else CrimsonRedContainer,
+                            border = BorderStroke(
+                                1.dp,
+                                if (isProfitPositive) CobaltPrimary.copy(alpha = 0.4f) else CrimsonRed.copy(alpha = 0.4f)
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("detail_net_profit_card")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-                                    Text(
-                                        text = "Margen interno",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = OnCobaltContainer
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Lock,
+                                        contentDescription = "Dato interno",
+                                        tint = if (isProfitPositive) OnCobaltContainer else OnCrimsonContainer,
+                                        modifier = Modifier.size(16.dp)
                                     )
-                                    Text(
-                                        text = Formatters.formatCurrency(margin),
-                                        fontFamily = JetBrainsMonoFontFamily,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = OnCobaltContainer
-                                    )
+                                    Column {
+                                        Text(
+                                            text = "Ganancia neta: ${Formatters.formatCurrency(netProfit)}",
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isProfitPositive) OnCobaltContainer else OnCrimsonContainer
+                                        )
+                                        Text(
+                                            text = "Uso interno (no se incluye en WhatsApp ni PDF)",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (isProfitPositive) OnCobaltContainer else OnCrimsonContainer
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -581,11 +649,19 @@ fun OrderDetailScreen(
                         if (techModeEnabled) {
                             Button(
                                 onClick = {
+                                    val price = clientPriceText.replace(",", ".").toDoubleOrNull()
                                     val cost = internalCostText.replace(",", ".").toDoubleOrNull() ?: 0.0
+                                    if (price == null || price < 0.0) {
+                                        coroutineScope.launch {
+                                            snackbarHostState.showSnackbar("Ingresa un precio cobrado válido.")
+                                        }
+                                        return@Button
+                                    }
                                     onSaveTechnicalDetails(
                                         order.id,
                                         selectedStatus,
                                         repairNotes,
+                                        price,
                                         cost
                                     ) {
                                         techModeEnabled = false
@@ -676,10 +752,8 @@ fun OrderDetailScreen(
                     }
                 }
 
-                // Fixed Warranty & Conditions
                 WarrantyConditionsCard()
 
-                // Receipt Actions: WhatsApp & PDF
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Button(
                         onClick = {

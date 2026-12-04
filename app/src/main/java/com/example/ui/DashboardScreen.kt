@@ -17,21 +17,23 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PendingActions
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Today
@@ -68,6 +70,7 @@ import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.AmberWarningContainer
 import com.example.ui.theme.CobaltContainer
 import com.example.ui.theme.CobaltPrimary
+import com.example.ui.theme.CrimsonRed
 import com.example.ui.theme.EmeraldGreen
 import com.example.ui.theme.EmeraldGreenContainer
 import com.example.ui.theme.InfoBlue
@@ -80,6 +83,7 @@ import com.example.ui.theme.OnAmberContainer
 import com.example.ui.theme.OnCobaltContainer
 import com.example.ui.theme.OnEmeraldContainer
 import com.example.ui.theme.OnInfoBlueContainer
+import com.example.ui.theme.SlateNeutralContainer
 import com.example.ui.theme.WorkshopBackground
 import com.example.ui.theme.WorkshopSurface
 import com.example.util.Formatters
@@ -92,7 +96,8 @@ fun DashboardScreen(
     onFilterSelect: (DashboardFilter) -> Unit,
     onNewOrderClick: () -> Unit,
     onOrderClick: (Long) -> Unit,
-    onOpenUpdatesClick: () -> Unit
+    onOpenUpdatesClick: () -> Unit,
+    onOpenSettingsClick: () -> Unit
 ) {
     Scaffold(
         containerColor = WorkshopBackground,
@@ -148,6 +153,16 @@ fun DashboardScreen(
                             tint = Color.White
                         )
                     }
+                    IconButton(
+                        onClick = onOpenSettingsClick,
+                        modifier = Modifier.testTag("settings_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Settings,
+                            contentDescription = "Ajustes y respaldo",
+                            tint = Color.White
+                        )
+                    }
                 }
             )
         },
@@ -188,52 +203,7 @@ fun DashboardScreen(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 96.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // Quick counter cards
-                item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        DashboardCounterCard(
-                            title = "Pendientes",
-                            count = uiState.pendingCount,
-                            icon = Icons.Filled.PendingActions,
-                            accentColor = AmberWarning,
-                            containerColor = AmberWarningContainer,
-                            textColor = OnAmberContainer,
-                            onClick = { onFilterSelect(DashboardFilter.EN_PROCESO) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("counter_pending")
-                        )
-                        DashboardCounterCard(
-                            title = "Para entregar hoy",
-                            count = uiState.dueTodayCount,
-                            icon = Icons.Filled.Today,
-                            accentColor = InfoBlue,
-                            containerColor = InfoBlueContainer,
-                            textColor = OnInfoBlueContainer,
-                            onClick = { onFilterSelect(DashboardFilter.TODOS) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("counter_due_today")
-                        )
-                        DashboardCounterCard(
-                            title = "Listos para retirar",
-                            count = uiState.readyForPickupCount,
-                            icon = Icons.Filled.CheckCircle,
-                            accentColor = EmeraldGreen,
-                            containerColor = EmeraldGreenContainer,
-                            textColor = OnEmeraldContainer,
-                            onClick = { onFilterSelect(DashboardFilter.REPARADOS) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("counter_ready")
-                        )
-                    }
-                }
-
-                // Search bar
+                // 1. Search bar at the top
                 item {
                     OutlinedTextField(
                         value = uiState.searchQuery,
@@ -280,7 +250,7 @@ fun DashboardScreen(
                     )
                 }
 
-                // Status filter tabs/chips
+                // 2. Quick filter chips directly below search bar
                 item {
                     Row(
                         modifier = Modifier
@@ -307,11 +277,67 @@ fun DashboardScreen(
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
                                     color = if (selected) Color.White else InkPrimary,
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                                 )
                             }
                         }
                     }
+                }
+
+                // 3. Quick counter cards
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        DashboardCounterCard(
+                            title = "Pendientes",
+                            count = uiState.pendingCount,
+                            icon = Icons.Filled.PendingActions,
+                            accentColor = AmberWarning,
+                            containerColor = AmberWarningContainer,
+                            textColor = OnAmberContainer,
+                            onClick = { onFilterSelect(DashboardFilter.PENDIENTES) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("counter_pending")
+                        )
+                        DashboardCounterCard(
+                            title = "Para entregar hoy",
+                            count = uiState.dueTodayCount,
+                            icon = Icons.Filled.Today,
+                            accentColor = InfoBlue,
+                            containerColor = InfoBlueContainer,
+                            textColor = OnInfoBlueContainer,
+                            onClick = { onFilterSelect(DashboardFilter.PARA_ENTREGAR_HOY) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("counter_due_today")
+                        )
+                        DashboardCounterCard(
+                            title = "Listos para retirar",
+                            count = uiState.readyForPickupCount,
+                            icon = Icons.Filled.CheckCircle,
+                            accentColor = EmeraldGreen,
+                            containerColor = EmeraldGreenContainer,
+                            textColor = OnEmeraldContainer,
+                            onClick = { onFilterSelect(DashboardFilter.LISTOS_ENTREGADOS) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("counter_ready")
+                        )
+                    }
+                }
+
+                // 4. Monthly Net Profit Financial Summary (Internal)
+                item {
+                    MonthlyBalanceCard(
+                        monthLabel = uiState.monthlyLabel,
+                        completedCount = uiState.monthlyCompletedCount,
+                        revenue = uiState.monthlyRevenue,
+                        partCost = uiState.monthlyPartCost,
+                        netProfit = uiState.monthlyNetProfit
+                    )
                 }
 
                 // Section header
@@ -349,6 +375,129 @@ fun DashboardScreen(
                             onClick = { onOrderClick(order.id) }
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MonthlyBalanceCard(
+    monthLabel: String,
+    completedCount: Int,
+    revenue: Double,
+    partCost: Double,
+    netProfit: Double
+) {
+    val profitColor = if (netProfit >= 0.0) EmeraldGreen else CrimsonRed
+    Card(
+        colors = CardDefaults.cardColors(containerColor = WorkshopSurface),
+        border = BorderStroke(1.dp, EmeraldGreen.copy(alpha = 0.4f)),
+        shape = RoundedCornerShape(16.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("monthly_balance_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        color = EmeraldGreenContainer,
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.AccountBalanceWallet,
+                            contentDescription = null,
+                            tint = OnEmeraldContainer,
+                            modifier = Modifier
+                                .padding(6.dp)
+                                .size(18.dp)
+                        )
+                    }
+                    Column {
+                        Text(
+                            text = "Balance • $monthLabel",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = InkPrimary
+                        )
+                        Text(
+                            text = "$completedCount orden(es) reparadas / entregadas",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = InkSecondary
+                        )
+                    }
+                }
+                Surface(
+                    color = SlateNeutralContainer,
+                    shape = RoundedCornerShape(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Lock,
+                            contentDescription = null,
+                            tint = InkPrimary,
+                            modifier = Modifier.size(11.dp)
+                        )
+                        Text(
+                            text = "Interno",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = InkPrimary
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(
+                        text = "Ganancia neta del mes",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = InkSecondary
+                    )
+                    Text(
+                        text = Formatters.formatCurrency(netProfit),
+                        fontFamily = JetBrainsMonoFontFamily,
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = profitColor
+                    )
+                }
+
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        text = "Cobrado: ${Formatters.formatCurrency(revenue)}",
+                        fontFamily = JetBrainsMonoFontFamily,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = InkPrimary
+                    )
+                    Text(
+                        text = "Repuestos: ${Formatters.formatCurrency(partCost)}",
+                        fontFamily = JetBrainsMonoFontFamily,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = InkSecondary
+                    )
                 }
             }
         }
@@ -605,7 +754,7 @@ private fun EmptyOrdersCard(
             )
             Text(
                 text = if (hasExistingOrders) {
-                    "Prueba cambiando el filtro de estado o limpiando el texto de búsqueda."
+                    "Prueba cambiando el filtro rápido o limpiando el texto de búsqueda."
                 } else {
                     "Toca el botón \"+ Nueva orden\" para recibir el primer equipo y generar su boleta."
                 },

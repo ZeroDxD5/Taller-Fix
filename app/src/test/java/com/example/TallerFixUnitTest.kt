@@ -9,6 +9,7 @@ import com.example.model.RepairOrder
 import com.example.model.WARRANTY_CONDITIONS_TEXT
 import com.example.updater.GitHubUpdater
 import com.example.updater.VersionComparator
+import com.example.util.BackupManager
 import com.example.util.WhatsAppHelper
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -81,7 +82,7 @@ class TallerFixUnitTest {
     }
 
     @Test
-    fun whatsAppMessage_containsRequiredReceiptInfoAndExcludesInternalPartCost() {
+    fun whatsAppMessage_containsRequiredReceiptInfoAndExcludesInternalCostAndNetProfit() {
         val order = RepairOrder(
             id = 1L,
             orderCode = "ORD-K9P2",
@@ -102,6 +103,7 @@ class TallerFixUnitTest {
             updatedAtMillis = 1764800000000L
         )
 
+        assertEquals(72.5, order.netProfit, 0.001)
         val message = WhatsAppHelper.buildReceiptMessage(order)
         assertTrue(message.contains("María López"))
         assertTrue(message.contains("ORD-K9P2"))
@@ -111,5 +113,51 @@ class TallerFixUnitTest {
         assertTrue(message.contains("120.00"))
         assertTrue(message.contains(WARRANTY_CONDITIONS_TEXT))
         assertFalse(message.contains("47.5"))
+        assertFalse(message.contains("72.5"))
+    }
+
+    @Test
+    fun backupManager_serializesAndRestoresOrdersCleanly() {
+        val original = listOf(
+            RepairOrder(
+                id = 10L,
+                orderCode = "ORD-BKP1",
+                createdAtMillis = 1764800000000L,
+                clientName = "Lucía Pérez",
+                clientPhone = "5491133334444",
+                deviceModel = "Xiaomi Redmi Note 13",
+                reportedIssue = "No carga",
+                estimatedDeliveryMillis = 1764886400000L,
+                estimatedBudget = 65.0,
+                internalPartCost = 18.0,
+                receptionCheck = mapOf(
+                    CheckItemKey.ENCIENDE to CheckStatus.FUNCIONA,
+                    CheckItemKey.CARGA to CheckStatus.NO_FUNCIONA
+                ),
+                status = OrderStatus.ESPERANDO_REPUESTO,
+                repairNotes = "Se pidió placa de carga",
+                updatedAtMillis = 1764805000000L
+            )
+        )
+
+        val json = BackupManager.serializeOrdersToJson(original, exportedAtMillis = 1764810000000L)
+        val parsed = BackupManager.parseOrdersFromJson(json).getOrThrow()
+
+        assertEquals(1, parsed.size)
+        val item = parsed.first()
+        assertEquals("ORD-BKP1", item.orderCode)
+        assertEquals("Lucía Pérez", item.clientName)
+        assertEquals(OrderStatus.ESPERANDO_REPUESTO, item.status)
+        assertEquals(65.0, item.estimatedBudget, 0.001)
+        assertEquals(18.0, item.internalPartCost, 0.001)
+        assertEquals(47.0, item.netProfit, 0.001)
+        assertEquals(CheckStatus.NO_FUNCIONA, item.receptionCheck[CheckItemKey.CARGA])
+        assertTrue(item.isPending)
+    }
+
+    @Test
+    fun backupManager_rejectsBlankJson() {
+        val result = BackupManager.parseOrdersFromJson("   ")
+        assertTrue(result.isFailure)
     }
 }

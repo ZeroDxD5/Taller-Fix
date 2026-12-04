@@ -21,10 +21,26 @@ object Formatters {
         return formatter.format(Date(millis))
     }
 
+    fun formatMonthYear(millis: Long = System.currentTimeMillis()): String {
+        val formatter = SimpleDateFormat("MMMM yyyy", spanishLocale)
+        return formatter.format(Date(millis)).replaceFirstChar {
+            if (it.isLowerCase()) it.titlecase(spanishLocale) else it.toString()
+        }
+    }
+
+    fun formatBackupTimestamp(millis: Long = System.currentTimeMillis()): String {
+        val formatter = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US)
+        return formatter.format(Date(millis))
+    }
+
     fun formatCurrency(amount: Double): String {
         val symbols = DecimalFormatSymbols(Locale.US)
         val df = DecimalFormat("#,##0.00", symbols)
-        return "$${df.format(amount)}"
+        return if (amount < 0.0) {
+            "-$$${df.format(-amount)}".replace("$$", "$")
+        } else {
+            "$${df.format(amount)}"
+        }
     }
 
     fun isSameLocalDay(millisA: Long, millisB: Long = System.currentTimeMillis()): Boolean {
@@ -32,6 +48,13 @@ object Formatters {
         val calB = Calendar.getInstance().apply { timeInMillis = millisB }
         return calA.get(Calendar.YEAR) == calB.get(Calendar.YEAR) &&
             calA.get(Calendar.DAY_OF_YEAR) == calB.get(Calendar.DAY_OF_YEAR)
+    }
+
+    fun isSameLocalMonth(millisA: Long, millisB: Long = System.currentTimeMillis()): Boolean {
+        val calA = Calendar.getInstance().apply { timeInMillis = millisA }
+        val calB = Calendar.getInstance().apply { timeInMillis = millisB }
+        return calA.get(Calendar.YEAR) == calB.get(Calendar.YEAR) &&
+            calA.get(Calendar.MONTH) == calB.get(Calendar.MONTH)
     }
 
     fun defaultEstimatedDeliveryMillis(nowMillis: Long = System.currentTimeMillis()): Long {
