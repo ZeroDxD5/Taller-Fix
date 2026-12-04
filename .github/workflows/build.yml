@@ -27,10 +27,13 @@ jobs:
 
       - name: Build Debug APK with Fixed Keystore
         env:
-          GITHUB_UPDATE_TOKEN: ${{ secrets.APP_UPDATE_TOKEN }}
-          GITHUB_RELEASE_URL: ${{ secrets.APP_RELEASE_URL }}
+          APP_UPDATE_TOKEN: ${{ secrets.TALLERFIX_UPDATE_TOKEN }}
+          APP_RELEASE_URL: ${{ secrets.TALLERFIX_RELEASE_URL }}
+          GITHUB_UPDATE_TOKEN: ${{ secrets.TALLERFIX_UPDATE_TOKEN }}
+          GITHUB_RELEASE_URL: ${{ secrets.TALLERFIX_RELEASE_URL }}
           APP_VERSION_NAME: 1.0.${{ github.run_number }}
           APP_VERSION_CODE: ${{ github.run_number }}
+
         run: |
           PROJECT_DIR=$(find . -maxdepth 3 \( -name "settings.gradle" -o -name "settings.gradle.kts" \) -printf '%h\n' | head -n 1)
           cd "$PROJECT_DIR"
