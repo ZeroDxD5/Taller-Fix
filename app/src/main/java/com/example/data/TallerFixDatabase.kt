@@ -10,8 +10,14 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.model.DefaultSuppliers
 
 @Database(
-    entities = [RepairOrderEntity::class, SparePartEntity::class, SupplierEntity::class],
-    version = 3,
+    entities = [
+        RepairOrderEntity::class,
+        SparePartEntity::class,
+        SupplierEntity::class,
+        DiagnosticChecklistEntity::class,
+        TechnicianTipEntity::class
+    ],
+    version = 4,
     exportSchema = false
 )
 @TypeConverters(RepairOrderConverters::class)
@@ -19,6 +25,7 @@ abstract class TallerFixDatabase : RoomDatabase() {
     abstract fun repairOrderDao(): RepairOrderDao
     abstract fun sparePartDao(): SparePartDao
     abstract fun supplierDao(): SupplierDao
+    abstract fun diagnosticDao(): DiagnosticDao
 
     companion object {
         @Volatile
@@ -59,6 +66,35 @@ abstract class TallerFixDatabase : RoomDatabase() {
         val MIGRATION_2_3 = object : Migration(2, 3) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 createAndSeedSuppliersTable(db)
+            }
+        }
+
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS diagnostic_checklist_progress (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        scopeKey TEXT NOT NULL,
+                        categoryKey TEXT NOT NULL,
+                        stepIndex INTEGER NOT NULL,
+                        isCompleted INTEGER NOT NULL,
+                        updatedAtMillis INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS technician_tips (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        categoryKey TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        content TEXT NOT NULL,
+                        createdAtMillis INTEGER NOT NULL,
+                        updatedAtMillis INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
             }
         }
 
@@ -103,7 +139,7 @@ abstract class TallerFixDatabase : RoomDatabase() {
                     TallerFixDatabase::class.java,
                     "tallerfix_database"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .addCallback(
                         object : Callback() {
                             override fun onCreate(db: SupportSQLiteDatabase) {

@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.comparator.ComparatorFilterSorter
 import com.example.comparator.SupplierSearchEngine
+import com.example.data.DiagnosticRepository
 import com.example.data.RepairOrderRepository
 import com.example.data.RestoreMode
 import com.example.data.RestoreSummary
@@ -18,11 +19,16 @@ import com.example.model.ComparatorFilterOption
 import com.example.model.ComparatorSortOption
 import com.example.model.ComparedPartResult
 import com.example.model.DashboardFilter
+import com.example.model.DiagnosticCategory
+import com.example.model.DiagnosticGuide
+import com.example.model.DiagnosticKnowledgeBase
+import com.example.model.DiagnosticMatcher
 import com.example.model.OrderStatus
 import com.example.model.RepairOrder
 import com.example.model.SparePart
 import com.example.model.SupplierProvider
 import com.example.model.SupplierSearchStatus
+import com.example.model.TechnicianTip
 import com.example.notifications.AlertPreferences
 import com.example.notifications.AlertSettings
 import com.example.notifications.DeliveryAlertNotifier
@@ -33,12 +39,14 @@ import com.example.updater.UpdateState
 import com.example.util.BackupManager
 import com.example.util.Formatters
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -81,6 +89,27 @@ data class ComparatorUiState(
     val errorMessage: String? = null
 )
 
+data class DiagnosticUiState(
+    val selectedCategory: DiagnosticCategory = DiagnosticCategory.BATTERY,
+    val guide: DiagnosticGuide = DiagnosticKnowledgeBase.getGuide(DiagnosticCategory.BATTERY),
+    val scopeKey: String = DiagnosticRepository.scopeForOrder(null),
+    val completedStepIndices: Set<Int> = emptySet(),
+    val customTips: List<TechnicianTip> = emptyList(),
+    val orderContextCode: String? = null,
+    val orderDeviceModel: String? = null,
+    val orderReportedIssue: String? = null,
+    val autoDetectedCategory: DiagnosticCategory? = null
+)
+
+private data class DiagnosticContextMeta(
+    val selectedCategory: DiagnosticCategory = DiagnosticCategory.BATTERY,
+    val scopeKey: String = DiagnosticRepository.scopeForOrder(null),
+    val orderContextCode: String? = null,
+    val orderDeviceModel: String? = null,
+    val orderReportedIssue: String? = null,
+    val autoDetectedCategory: DiagnosticCategory? = null
+)
+
 sealed interface BackupUiState {
     data object Idle : BackupUiState
     data class Processing(val message: String) : BackupUiState
@@ -98,6 +127,7 @@ class TallerFixViewModel(
     private val repository: RepairOrderRepository,
     private val sparePartRepository: SparePartRepository,
     private val supplierRepository: SupplierRepository? = null,
+    private val diagnosticRepository: DiagnosticRepository? = null,
     private val searchEngine: SupplierSearchEngine = SupplierSearchEngine(),
     private val updater: GitHubUpdater = GitHubUpdater()
 ) : ViewModel() {
@@ -212,6 +242,108 @@ class TallerFixViewModel(
 
     private val _alertTestFeedback = MutableStateFlow<String?>(null)
     val alertTestFeedback: StateFlow<String?> = _alertTestFeedback.asStateFlow()
+
+    private val _diagnosticMeta = MutableStateFlow(DiagnosticContextMeta())
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val diagnosticUiState: StateFlow<DiagnosticUiState> = _diagnosticMeta.flatMapLatest { meta ->
+        val repo = diagnosticRepository
+        val completedFlow = repo?.observeCompletedSteps(meta.scopeKey, meta.selectedCategory)
+            ?: flowOf(emptySet())
+        val tipsFlow = repo?.observeTips(meta.selectedCategory)
+            ?: flowOf(emptyList())
+        combine(completedFlow, tipsFlow) { completedSteps, tips ->
+            DiagnosticUiState(
+                selectedCategory = meta.selectedCategory,
+                guide = DiagnosticKnowledgeBase.getGuide(meta.selectedCategory),
+                scopeKey = meta.scopeKey,
+                completedStepIndices = completedSteps,
+                customTips = tips,
+                orderContextCode = meta.orderContextCode,
+                orderDeviceModel = meta.orderDeviceModel,
+                orderReportedIssue = meta.orderReportedIssue,
+                autoDetectedCategory = meta.autoDetectedCategory
+            )
+        }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = DiagnosticUiState()
+    )
+
+    fun openDiagnosticAssistant(order: RepairOrder? = null) {
+        if (order != null) {
+            val detected = DiagnosticMatcher.detectCategory(order.reportedIssue)
+            _diagnosticMeta.value = DiagnosticContextMeta(
+                selectedCategory = detected,
+                scopeKey = DiagnosticRepository.scopeForOrder(order.id),
+                orderContextCode = order.orderCode,
+                orderDeviceModel = order.deviceModel,
+                orderReportedIssue = order.reportedIssue,
+                autoDetectedCategory = detected
+            )
+        } else {
+            _diagnosticMeta.update { current ->
+                DiagnosticContextMeta(
+                    selectedCategory = current.selectedCategory,
+                    scopeKey = DiagnosticRepository.scopeForOrder(null),
+                    orderContextCode = null,
+                    orderDeviceModel = null,
+                    orderReportedIssue = null,
+                    autoDetectedCategory = null
+                )
+            }
+        }
+    }
+
+    fun selectDiagnosticCategory(category: DiagnosticCategory) {
+        _diagnosticMeta.update { it.copy(selectedCategory = category) }
+    }
+
+    fun toggleDiagnosticStep(stepIndex: Int, completed: Boolean) {
+        val meta = _diagnosticMeta.value
+        viewModelScope.launch {
+            diagnosticRepository?.setStepCompleted(
+                scopeKey = meta.scopeKey,
+                category = meta.selectedCategory,
+                stepIndex = stepIndex,
+                completed = completed
+            )
+        }
+    }
+
+    fun resetDiagnosticChecklist() {
+        val meta = _diagnosticMeta.value
+        viewModelScope.launch {
+            diagnosticRepository?.resetChecklist(
+                scopeKey = meta.scopeKey,
+                category = meta.selectedCategory
+            )
+        }
+    }
+
+    fun saveTechnicianTip(
+        id: Long,
+        category: DiagnosticCategory,
+        title: String,
+        content: String
+    ) {
+        if (title.isBlank() || content.isBlank()) return
+        viewModelScope.launch {
+            diagnosticRepository?.saveTip(
+                id = id,
+                category = category,
+                title = title,
+                content = content
+            )
+        }
+    }
+
+    fun deleteTechnicianTip(tipId: Long) {
+        viewModelScope.launch {
+            diagnosticRepository?.deleteTip(tipId)
+        }
+    }
 
     private val _comparatorInternal = MutableStateFlow(ComparatorUiState())
     val comparatorUiState: StateFlow<ComparatorUiState> = combine(
@@ -640,12 +772,18 @@ class TallerFixViewModel(
     class Factory(
         private val repository: RepairOrderRepository,
         private val sparePartRepository: SparePartRepository,
-        private val supplierRepository: SupplierRepository? = null
+        private val supplierRepository: SupplierRepository? = null,
+        private val diagnosticRepository: DiagnosticRepository? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             if (modelClass.isAssignableFrom(TallerFixViewModel::class.java)) {
-                return TallerFixViewModel(repository, sparePartRepository, supplierRepository) as T
+                return TallerFixViewModel(
+                    repository = repository,
+                    sparePartRepository = sparePartRepository,
+                    supplierRepository = supplierRepository,
+                    diagnosticRepository = diagnosticRepository
+                ) as T
             }
             throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
         }

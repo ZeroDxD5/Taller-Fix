@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -26,6 +27,7 @@ import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PictureAsPdf
@@ -71,6 +73,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.model.DiagnosticMatcher
 import com.example.model.OrderStatus
 import com.example.model.RepairOrder
 import com.example.model.SparePart
@@ -116,6 +119,7 @@ fun OrderDetailScreen(
         onComplete: () -> Unit
     ) -> Unit,
     onDeleteOrder: (Long) -> Unit,
+    onOpenDiagnosticGuide: (RepairOrder) -> Unit = {},
     onBackClick: () -> Unit
 ) {
     val context = LocalContext.current
@@ -358,6 +362,37 @@ fun OrderDetailScreen(
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = InkPrimary,
                                     modifier = Modifier.padding(12.dp)
+                                )
+                            }
+
+                            val detectedCategory = remember(order.reportedIssue) {
+                                DiagnosticMatcher.detectCategory(order.reportedIssue)
+                            }
+                            Button(
+                                onClick = { onOpenDiagnosticGuide(order) },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = CobaltPrimary,
+                                    contentColor = Color.White
+                                ),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 6.dp)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("open_diagnostic_guide_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Lightbulb,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Guía de Diagnóstico y Solución (${detectedCategory.shortTitle})",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
                                 )
                             }
                         }

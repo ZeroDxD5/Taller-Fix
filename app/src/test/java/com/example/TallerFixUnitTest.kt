@@ -2,6 +2,7 @@ package com.example
 
 import com.example.comparator.ComparatorFilterSorter
 import com.example.comparator.TiendaNubeParser
+import com.example.data.DiagnosticRepository
 import com.example.data.PatternAndPhotoSerializer
 import com.example.data.ReceptionCheckSerializer
 import com.example.data.SupplierRepository
@@ -10,6 +11,9 @@ import com.example.model.CheckStatus
 import com.example.model.ComparatorFilterOption
 import com.example.model.ComparatorSortOption
 import com.example.model.ComparedPartResult
+import com.example.model.DiagnosticCategory
+import com.example.model.DiagnosticKnowledgeBase
+import com.example.model.DiagnosticMatcher
 import com.example.model.FrameVariantTag
 import com.example.model.OrderCodeGenerator
 import com.example.model.OrderStatus
@@ -520,6 +524,80 @@ class TallerFixUnitTest {
                 "https://www.worldcell.com.ar/search/?q={QUERY}",
                 "Modulo Samsung A20s"
             )
+        )
+    }
+
+    @Test
+    fun diagnosticMatcher_detectsAllCategoriesWithWaterPriority() {
+        assertEquals(
+            DiagnosticCategory.WATER_DAMAGE,
+            DiagnosticMatcher.detectCategory("Se cayó al agua y ahora no enciende")
+        )
+        assertEquals(
+            DiagnosticCategory.BATTERY,
+            DiagnosticMatcher.detectCategory("Batería hinchada y se descarga rápido")
+        )
+        assertEquals(
+            DiagnosticCategory.CHARGING_PORT,
+            DiagnosticMatcher.detectCategory("Falla pin de carga tipo C, no carga")
+        )
+        assertEquals(
+            DiagnosticCategory.SCREEN_MODULE,
+            DiagnosticMatcher.detectCategory("Módulo roto sin imagen ni táctil")
+        )
+        assertEquals(
+            DiagnosticCategory.GLASS_OCA,
+            DiagnosticMatcher.detectCategory("Cambio de glass, solo vidrio roto y táctil perfecto")
+        )
+        assertEquals(
+            DiagnosticCategory.SOFTWARE_FLASH,
+            DiagnosticMatcher.detectCategory("Logo pegado en bootloop, requiere flasheo")
+        )
+        assertEquals(
+            DiagnosticCategory.AUDIO,
+            DiagnosticMatcher.detectCategory("No funciona el micrófono ni el parlante")
+        )
+        assertEquals(
+            DiagnosticCategory.SIGNAL_WIFI,
+            DiagnosticMatcher.detectCategory("Sin señal de red, solo llamadas de emergencia y WiFi débil")
+        )
+        assertEquals(
+            DiagnosticCategory.CAMERAS_SENSORS,
+            DiagnosticMatcher.detectCategory("Cámara trasera borrosa, no enfoca y falla sensor de proximidad")
+        )
+        assertEquals(
+            DiagnosticCategory.BUTTONS_FINGERPRINT,
+            DiagnosticMatcher.detectCategory("Flex de huella lateral cortado y botón de volumen hundido")
+        )
+        assertEquals(
+            DiagnosticCategory.MICROSOLDERING,
+            DiagnosticMatcher.detectCategory("Conector FPC de pantalla dañado, requiere microsoldadura en placa madre")
+        )
+        assertEquals(
+            DiagnosticCategory.NO_POWER,
+            DiagnosticMatcher.detectCategory("No enciende ni responde al botón power")
+        )
+    }
+
+    @Test
+    fun diagnosticKnowledgeBase_hasAllTwelveCategoriesWithFourBlocks() {
+        val guides = DiagnosticKnowledgeBase.allGuides()
+        assertEquals(12, guides.size)
+        guides.forEach { guide ->
+            assertTrue("Causes empty for ${guide.category}", guide.possibleCauses.isNotEmpty())
+            assertTrue("Measurements empty for ${guide.category}", guide.measurementAndDiagnosis.isNotEmpty())
+            assertTrue("Tools empty for ${guide.category}", guide.requiredTools.isNotEmpty())
+            assertTrue("Steps empty for ${guide.category}", guide.safeStepByStep.size >= 5)
+        }
+    }
+
+    @Test
+    fun diagnosticRepository_buildsConsistentScopeAndChecklistIds() {
+        assertEquals("quick_ref", DiagnosticRepository.scopeForOrder(null))
+        assertEquals("order_42", DiagnosticRepository.scopeForOrder(42L))
+        assertEquals(
+            "order_42|WATER_DAMAGE|2",
+            DiagnosticRepository.buildStepProgressId("order_42", DiagnosticCategory.WATER_DAMAGE, 2)
         )
     }
 }

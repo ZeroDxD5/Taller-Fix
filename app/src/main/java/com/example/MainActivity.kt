@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CompareArrows
 import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -41,6 +42,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.example.data.DiagnosticRepository
 import com.example.data.RepairOrderRepository
 import com.example.data.SparePartRepository
 import com.example.data.SupplierRepository
@@ -50,6 +52,7 @@ import com.example.ui.BackupStatusDialog
 import com.example.ui.BackupUiState
 import com.example.ui.ComparatorScreen
 import com.example.ui.DashboardScreen
+import com.example.ui.DiagnosticScreen
 import com.example.ui.InventoryScreen
 import com.example.ui.NewOrderScreen
 import com.example.ui.OrderDetailScreen
@@ -73,8 +76,10 @@ import com.example.widget.TallerSummaryWidgetProvider
 const val ROUTE_DASHBOARD = "dashboard"
 const val ROUTE_INVENTORY = "inventory"
 const val ROUTE_COMPARATOR = "comparator"
+const val ROUTE_DIAGNOSTIC = "diagnostic"
 const val ROUTE_NEW_ORDER = "new_order"
 const val ROUTE_ORDER_DETAIL = "order_detail/{orderId}"
+const val ROUTE_ORDER_DIAGNOSTIC = "order_diagnostic/{orderId}"
 
 class MainActivity : ComponentActivity() {
     companion object {
@@ -101,6 +106,7 @@ class MainActivity : ComponentActivity() {
         val database = TallerFixDatabase.getInstance(applicationContext)
         val sparePartRepository = SparePartRepository(database.sparePartDao())
         val supplierRepository = SupplierRepository(database.supplierDao())
+        val diagnosticRepository = DiagnosticRepository(database.diagnosticDao())
         val repository = RepairOrderRepository(
             dao = database.repairOrderDao(),
             sparePartDao = database.sparePartDao(),
@@ -110,7 +116,8 @@ class MainActivity : ComponentActivity() {
         val viewModelFactory = TallerFixViewModel.Factory(
             repository = repository,
             sparePartRepository = sparePartRepository,
-            supplierRepository = supplierRepository
+            supplierRepository = supplierRepository,
+            diagnosticRepository = diagnosticRepository
         )
         val updater = GitHubUpdater()
 
@@ -123,6 +130,7 @@ class MainActivity : ComponentActivity() {
                 val dashboardState by viewModel.dashboardUiState.collectAsStateWithLifecycle()
                 val inventoryState by viewModel.inventoryUiState.collectAsStateWithLifecycle()
                 val comparatorState by viewModel.comparatorUiState.collectAsStateWithLifecycle()
+                val diagnosticState by viewModel.diagnosticUiState.collectAsStateWithLifecycle()
                 val allSpareParts by viewModel.allSpareParts.collectAsStateWithLifecycle()
                 val updateState by viewModel.updateState.collectAsStateWithLifecycle()
                 val backupState by viewModel.backupState.collectAsStateWithLifecycle()
@@ -478,6 +486,44 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
+                    composable(ROUTE_DIAGNOSTIC) {
+                        LaunchedEffect(Unit) {
+                            viewModel.openDiagnosticAssistant(null)
+                        }
+                        DiagnosticScreen(
+                            uiState = diagnosticState,
+                            isOrderContext = false,
+                            onSelectCategory = viewModel::selectDiagnosticCategory,
+                            onToggleStep = viewModel::toggleDiagnosticStep,
+                            onResetChecklist = viewModel::resetDiagnosticChecklist,
+                            onSaveTip = viewModel::saveTechnicianTip,
+                            onDeleteTip = viewModel::deleteTechnicianTip,
+                            onOpenUpdatesClick = {
+                                showUpdateDialog = true
+                                viewModel.checkForUpdates()
+                            },
+                            onOpenSettingsClick = {
+                                showSettingsDialog = true
+                            },
+                            bottomBar = {
+                                TallerFixBottomBar(
+                                    selectedRoute = ROUTE_DIAGNOSTIC,
+                                    onNavigate = { targetRoute ->
+                                        if (targetRoute != ROUTE_DIAGNOSTIC) {
+                                            navController.navigate(targetRoute) {
+                                                popUpTo(navController.graph.findStartDestination().id) {
+                                                    saveState = true
+                                                }
+                                                launchSingleTop = true
+                                                restoreState = true
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+                        )
+                    }
+
                     composable(ROUTE_NEW_ORDER) {
                         NewOrderScreen(
                             spareParts = allSpareParts,
@@ -545,6 +591,39 @@ class MainActivity : ComponentActivity() {
                                     navController.popBackStack()
                                 }
                             },
+                            onOpenDiagnosticGuide = { selectedOrder ->
+                                viewModel.openDiagnosticAssistant(selectedOrder)
+                                navController.navigate("order_diagnostic/${selectedOrder.id}")
+                            },
+                            onBackClick = { navController.popBackStack() }
+                        )
+                    }
+
+                    composable(
+                        route = ROUTE_ORDER_DIAGNOSTIC,
+                        arguments = listOf(
+                            navArgument("orderId") { type = NavType.LongType }
+                        )
+                    ) { backStackEntry ->
+                        val orderId = backStackEntry.arguments?.getLong("orderId") ?: -1L
+                        val order by viewModel.observeOrder(orderId)
+                            .collectAsStateWithLifecycle(initialValue = null)
+
+                        LaunchedEffect(order?.id) {
+                            val currentOrder = order
+                            if (currentOrder != null && diagnosticState.orderContextCode != currentOrder.orderCode) {
+                                viewModel.openDiagnosticAssistant(currentOrder)
+                            }
+                        }
+
+                        DiagnosticScreen(
+                            uiState = diagnosticState,
+                            isOrderContext = true,
+                            onSelectCategory = viewModel::selectDiagnosticCategory,
+                            onToggleStep = viewModel::toggleDiagnosticStep,
+                            onResetChecklist = viewModel::resetDiagnosticChecklist,
+                            onSaveTip = viewModel::saveTechnicianTip,
+                            onDeleteTip = viewModel::deleteTechnicianTip,
                             onBackClick = { navController.popBackStack() }
                         )
                     }
@@ -623,7 +702,8 @@ private fun TallerFixBottomBar(
             },
             label = {
                 Text(
-                    text = "Comparador",
+                    text = "Comparar",
+                    maxLines = 1,
                     fontWeight = if (selectedRoute == ROUTE_COMPARATOR) FontWeight.Bold else FontWeight.Medium
                 )
             },
@@ -635,6 +715,31 @@ private fun TallerFixBottomBar(
                 unselectedTextColor = InkSecondary
             ),
             modifier = Modifier.testTag("nav_comparator_tab")
+        )
+        NavigationBarItem(
+            selected = selectedRoute == ROUTE_DIAGNOSTIC,
+            onClick = { onNavigate(ROUTE_DIAGNOSTIC) },
+            icon = {
+                Icon(
+                    imageVector = Icons.Filled.Lightbulb,
+                    contentDescription = "Guía Técnica"
+                )
+            },
+            label = {
+                Text(
+                    text = "Guía",
+                    maxLines = 1,
+                    fontWeight = if (selectedRoute == ROUTE_DIAGNOSTIC) FontWeight.Bold else FontWeight.Medium
+                )
+            },
+            colors = NavigationBarItemDefaults.colors(
+                selectedIconColor = CobaltPrimary,
+                selectedTextColor = CobaltPrimary,
+                indicatorColor = CobaltContainer,
+                unselectedIconColor = InkSecondary,
+                unselectedTextColor = InkSecondary
+            ),
+            modifier = Modifier.testTag("nav_diagnostic_tab")
         )
     }
 }
