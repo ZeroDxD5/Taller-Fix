@@ -1,0 +1,320 @@
+package com.example.updater
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.core.content.FileProvider
+import com.example.BuildConfig
+import com.squareup.moshi.Json
+import com.squareup.moshi.JsonClass
+import com.squareup.moshi.Moshi
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.File
+import java.io.FileOutputStream
+import java.util.concurrent.TimeUnit
+
+@JsonClass(generateAdapter = true)
+data class GitHubAssetDto(
+    val name: String = "",
+    val url: String = "",
+    @Json(name = "browser_download_url") val browserDownloadUrl: String = "",
+    val size: Long = 0L,
+    @Json(name = "content_type") val contentType: String = ""
+)
+
+@JsonClass(generateAdapter = true)
+data class GitHubReleaseDto(
+    @Json(name = "tag_name") val tagName: String = "",
+    val name: String = "",
+    val body: String? = null,
+    val assets: List<GitHubAssetDto> = emptyList()
+)
+
+data class ReleaseAsset(
+    val name: String,
+    val url: String,
+    val browserDownloadUrl: String,
+    val sizeBytes: Long
+)
+
+data class ReleaseInfo(
+    val tagName: String,
+    val versionName: String,
+    val title: String,
+    val body: String,
+    val apkAsset: ReleaseAsset?
+)
+
+sealed interface UpdateState {
+    data object Idle : UpdateState
+    data object Checking : UpdateState
+    data class UpToDate(val currentVersion: String) : UpdateState
+    data class UpdateAvailable(val release: ReleaseInfo) : UpdateState
+    data class Downloading(
+        val release: ReleaseInfo,
+        val progressPercent: Int,
+        val downloadedBytes: Long,
+        val totalBytes: Long
+    ) : UpdateState
+    data class ReadyToInstall(val release: ReleaseInfo, val apkFile: File) : UpdateState
+    data class PermissionRequired(val release: ReleaseInfo, val apkFile: File) : UpdateState
+    data class Error(val message: String) : UpdateState
+}
+
+object VersionComparator {
+    fun normalize(version: String): List<Int> {
+        val cleaned = version.trim()
+            .removePrefix("v")
+            .removePrefix("V")
+            .substringBefore("-")
+            .substringBefore("+")
+        if (cleaned.isBlank()) return listOf(0)
+        return cleaned.split(".").map { part ->
+            part.filter { it.isDigit() }.toIntOrNull() ?: 0
+        }
+    }
+
+    fun isNewerVersion(remoteVersion: String, installedVersion: String): Boolean {
+        val remote = normalize(remoteVersion)
+        val installed = normalize(installedVersion)
+        val maxSize = maxOf(remote.size, installed.size)
+        for (i in 0 until maxSize) {
+            val r = remote.getOrElse(i) { 0 }
+            val c = installed.getOrElse(i) { 0 }
+            if (r > c) return true
+            if (r < c) return false
+        }
+        return false
+    }
+}
+
+class GitHubUpdater(
+    private val client: OkHttpClient = defaultOkHttpClient()
+) {
+    private val moshi: Moshi = Moshi.Builder().build()
+    private val releaseAdapter = moshi.adapter(GitHubReleaseDto::class.java)
+
+    companion object {
+        private const val USER_AGENT = "Android-App"
+        private const val PLACEHOLDER_OWNER_URL = "https://api.github.com/repos/OWNER/TallerFix/releases/latest"
+        private const val PLACEHOLDER_TOKEN = "YOUR_GITHUB_TOKEN"
+
+        fun defaultOkHttpClient(): OkHttpClient = OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .writeTimeout(30, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .build()
+    }
+
+    suspend fun checkForUpdate(
+        releaseUrl: String = BuildConfig.APP_RELEASE_URL,
+        token: String = BuildConfig.APP_UPDATE_TOKEN,
+        installedVersion: String = BuildConfig.VERSION_NAME
+    ): UpdateState = withContext(Dispatchers.IO) {
+        val trimmedUrl = releaseUrl.trim()
+        if (trimmedUrl.isBlank() || (!trimmedUrl.startsWith("https://") && !trimmedUrl.startsWith("http://"))) {
+            return@withContext UpdateState.Error(
+                "La URL de actualizaciones (APP_RELEASE_URL) no está configurada correctamente."
+            )
+        }
+
+        val requestBuilder = Request.Builder()
+            .url(trimmedUrl)
+            .header("Accept", "application/vnd.github+json")
+            .header("User-Agent", USER_AGENT)
+
+        val trimmedToken = token.trim()
+        if (trimmedToken.isNotBlank() && trimmedToken != PLACEHOLDER_TOKEN) {
+            requestBuilder.header("Authorization", "Bearer $trimmedToken")
+        }
+
+        try {
+            client.newCall(requestBuilder.build()).execute().use { response ->
+                if (!response.isSuccessful) {
+                    val errorMsg = when (response.code) {
+                        401, 403 -> "Acceso denegado (${response.code}). Verifica APP_UPDATE_TOKEN en Secrets."
+                        404 -> if (trimmedUrl == PLACEHOLDER_OWNER_URL) {
+                            "Repositorio no configurado. Define APP_RELEASE_URL y APP_UPDATE_TOKEN en Secrets."
+                        } else {
+                            "No se encontró el release en GitHub (HTTP 404). Verifica APP_RELEASE_URL."
+                        }
+                        else -> "Error al consultar actualizaciones (HTTP ${response.code})."
+                    }
+                    return@withContext UpdateState.Error(errorMsg)
+                }
+
+                val jsonString = response.body?.string().orEmpty()
+                if (jsonString.isBlank()) {
+                    return@withContext UpdateState.Error("Respuesta vacía del servidor de actualizaciones.")
+                }
+
+                val release = parseReleaseJson(jsonString)
+                if (!VersionComparator.isNewerVersion(release.versionName, installedVersion)) {
+                    return@withContext UpdateState.UpToDate(installedVersion)
+                }
+
+                if (release.apkAsset == null) {
+                    return@withContext UpdateState.Error(
+                        "Hay una versión nueva (${release.tagName}), pero el release no contiene ningún archivo .apk adjunto."
+                    )
+                }
+
+                UpdateState.UpdateAvailable(release)
+            }
+        } catch (e: Exception) {
+            UpdateState.Error(
+                "No se pudo conectar para buscar actualizaciones: ${e.localizedMessage ?: "Error de red"}"
+            )
+        }
+    }
+
+    suspend fun downloadApk(
+        context: Context,
+        release: ReleaseInfo,
+        token: String = BuildConfig.APP_UPDATE_TOKEN,
+        onProgress: (progressPercent: Int, downloadedBytes: Long, totalBytes: Long) -> Unit
+    ): Result<File> = withContext(Dispatchers.IO) {
+        val asset = release.apkAsset
+            ?: return@withContext Result.failure(IllegalStateException("El release no incluye archivo .apk"))
+
+        val downloadUrl = asset.url.ifBlank { asset.browserDownloadUrl }
+        if (downloadUrl.isBlank()) {
+            return@withContext Result.failure(IllegalStateException("URL de descarga del APK vacía"))
+        }
+
+        val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
+        val tempFile = File(updatesDir, "TallerFix-update.apk.tmp")
+        val finalFile = File(updatesDir, "TallerFix-${release.versionName.replace("/", "_")}.apk")
+
+        val requestBuilder = Request.Builder()
+            .url(downloadUrl)
+            .header("Accept", "application/octet-stream")
+            .header("User-Agent", USER_AGENT)
+
+        val trimmedToken = token.trim()
+        if (trimmedToken.isNotBlank() && trimmedToken != PLACEHOLDER_TOKEN) {
+            requestBuilder.header("Authorization", "Bearer $trimmedToken")
+        }
+
+        try {
+            client.newCall(requestBuilder.build()).execute().use { response ->
+                if (!response.isSuccessful) {
+                    return@withContext Result.failure(
+                        IllegalStateException("Error al descargar el APK (HTTP ${response.code}).")
+                    )
+                }
+
+                val body = response.body
+                    ?: return@withContext Result.failure(IllegalStateException("Cuerpo de descarga vacío."))
+
+                val totalBytes = body.contentLength().takeIf { it > 0 } ?: asset.sizeBytes
+                var downloaded = 0L
+
+                body.byteStream().use { input ->
+                    FileOutputStream(tempFile).use { output ->
+                        val buffer = ByteArray(8 * 1024)
+                        var read: Int
+                        var lastReportedPercent = -1
+                        while (input.read(buffer).also { read = it } != -1) {
+                            output.write(buffer, 0, read)
+                            downloaded += read
+                            val percent = if (totalBytes > 0) {
+                                ((downloaded * 100L) / totalBytes).toInt().coerceIn(0, 100)
+                            } else {
+                                -1
+                            }
+                            if (percent != lastReportedPercent) {
+                                lastReportedPercent = percent
+                                onProgress(percent, downloaded, totalBytes)
+                            }
+                        }
+                        output.flush()
+                    }
+                }
+
+                if (downloaded <= 0L) {
+                    tempFile.delete()
+                    return@withContext Result.failure(IllegalStateException("El archivo APK descargado está vacío."))
+                }
+
+                if (finalFile.exists()) finalFile.delete()
+                if (!tempFile.renameTo(finalFile)) {
+                    tempFile.copyTo(finalFile, overwrite = true)
+                    tempFile.delete()
+                }
+                Result.success(finalFile)
+            }
+        } catch (e: Exception) {
+            tempFile.delete()
+            Result.failure(
+                IllegalStateException("Error durante la descarga: ${e.localizedMessage ?: "Error de red"}")
+            )
+        }
+    }
+
+    fun parseReleaseJson(rawJson: String): ReleaseInfo {
+        val dto = releaseAdapter.fromJson(rawJson)
+            ?: throw IllegalStateException("Formato JSON de release inválido.")
+        val tagName = dto.tagName
+        val versionName = tagName.trim().removePrefix("v").removePrefix("V")
+        val title = dto.name.ifBlank { tagName }
+        val body = dto.body.orEmpty()
+
+        val apkAsset = dto.assets.firstOrNull { asset ->
+            asset.name.endsWith(".apk", ignoreCase = true) ||
+                asset.contentType.equals("application/vnd.android.package-archive", ignoreCase = true)
+        }?.let { asset ->
+            ReleaseAsset(
+                name = asset.name,
+                url = asset.url,
+                browserDownloadUrl = asset.browserDownloadUrl,
+                sizeBytes = asset.size
+            )
+        }
+
+        return ReleaseInfo(
+            tagName = tagName,
+            versionName = versionName,
+            title = title,
+            body = body,
+            apkAsset = apkAsset
+        )
+    }
+
+    fun canRequestPackageInstalls(context: Context): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            context.packageManager.canRequestPackageInstalls()
+        } else {
+            true
+        }
+    }
+
+    fun createUnknownSourcesSettingsIntent(context: Context): Intent {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:${context.packageName}")
+            )
+        } else {
+            Intent(Settings.ACTION_SECURITY_SETTINGS)
+        }
+    }
+
+    fun createInstallApkIntent(context: Context, apkFile: File): Intent {
+        val apkUri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            apkFile
+        )
+        return Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(apkUri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+    }
+}

@@ -1,0 +1,784 @@
+package com.example.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.example.model.OrderStatus
+import com.example.model.RepairOrder
+import com.example.ui.theme.AmberWarning
+import com.example.ui.theme.CobaltContainer
+import com.example.ui.theme.CobaltPrimary
+import com.example.ui.theme.CrimsonRed
+import com.example.ui.theme.EmeraldGreen
+import com.example.ui.theme.EmeraldGreenContainer
+import com.example.ui.theme.InfoBlue
+import com.example.ui.theme.InkOutline
+import com.example.ui.theme.InkPrimary
+import com.example.ui.theme.InkSecondary
+import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.OnCobaltContainer
+import com.example.ui.theme.OnEmeraldContainer
+import com.example.ui.theme.SlateNeutral
+import com.example.ui.theme.SlateNeutralContainer
+import com.example.ui.theme.WhatsAppGreen
+import com.example.ui.theme.WorkshopBackground
+import com.example.ui.theme.WorkshopSurface
+import com.example.util.Formatters
+import com.example.util.PdfReceiptGenerator
+import com.example.util.WhatsAppHelper
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun OrderDetailScreen(
+    order: RepairOrder?,
+    initialSavedMessage: String?,
+    onSaveTechnicalDetails: (
+        orderId: Long,
+        status: OrderStatus,
+        repairNotes: String,
+        internalPartCost: Double,
+        onComplete: () -> Unit
+    ) -> Unit,
+    onDeleteOrder: (Long) -> Unit,
+    onBackClick: () -> Unit
+) {
+    val context = LocalContext.current
+    val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
+
+    var techModeEnabled by remember { mutableStateOf(false) }
+    var selectedStatus by remember { mutableStateOf(OrderStatus.RECIBIDO) }
+    var repairNotes by remember { mutableStateOf("") }
+    var internalCostText by remember { mutableStateOf("") }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+
+    LaunchedEffect(initialSavedMessage) {
+        if (!initialSavedMessage.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(initialSavedMessage)
+        }
+    }
+
+    LaunchedEffect(order?.id, order?.status, order?.repairNotes, order?.internalPartCost) {
+        if (order != null && !techModeEnabled) {
+            selectedStatus = order.status
+            repairNotes = order.repairNotes
+            internalCostText = if (order.internalPartCost > 0.0) {
+                order.internalPartCost.toString()
+            } else {
+                ""
+            }
+        }
+    }
+
+    if (showDeleteConfirm && order != null) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            containerColor = WorkshopSurface,
+            title = {
+                Text("Eliminar orden ${order.orderCode}", color = InkPrimary)
+            },
+            text = {
+                Text(
+                    "Esta acción eliminará permanentemente la boleta de reparación de ${order.clientName}.",
+                    color = InkSecondary
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeleteConfirm = false
+                        onDeleteOrder(order.id)
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = CrimsonRed,
+                        contentColor = Color.White
+                    )
+                ) {
+                    Text("Eliminar", color = Color.White)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) {
+                    Text("Cancelar", color = InkSecondary)
+                }
+            }
+        )
+    }
+
+    Scaffold(
+        containerColor = WorkshopBackground,
+        contentWindowInsets = WindowInsets.safeDrawing,
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+        topBar = {
+            TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = CobaltPrimary,
+                    titleContentColor = Color.White,
+                    navigationIconContentColor = Color.White,
+                    actionIconContentColor = Color.White
+                ),
+                navigationIcon = {
+                    IconButton(
+                        onClick = onBackClick,
+                        modifier = Modifier.testTag("detail_back_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Volver al dashboard",
+                            tint = Color.White
+                        )
+                    }
+                },
+                title = {
+                    Column {
+                        Text(
+                            text = order?.orderCode ?: "Detalle de orden",
+                            fontFamily = if (order != null) JetBrainsMonoFontFamily else null,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                        if (order != null) {
+                            Text(
+                                text = order.deviceModel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.85f)
+                            )
+                        }
+                    }
+                },
+                actions = {
+                    if (order != null) {
+                        IconButton(
+                            onClick = { showDeleteConfirm = true },
+                            modifier = Modifier.testTag("delete_order_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Delete,
+                                contentDescription = "Eliminar orden",
+                                tint = Color.White
+                            )
+                        }
+                    }
+                }
+            )
+        }
+    ) { innerPadding ->
+        if (order == null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator(color = CobaltPrimary)
+            }
+            return@Scaffold
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 720.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                // Summary Header Card
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = WorkshopSurface),
+                    border = BorderStroke(1.dp, InkOutline),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OrderCodeChip(orderCode = order.orderCode)
+                            OrderStatusBadge(status = order.status)
+                        }
+
+                        HorizontalDivider(color = InkOutline.copy(alpha = 0.6f))
+
+                        DetailInfoRow(label = "Cliente", value = order.clientName)
+                        DetailInfoRow(label = "WhatsApp / Teléfono", value = order.clientPhone)
+                        DetailInfoRow(label = "Modelo del celular", value = order.deviceModel)
+                        DetailInfoRow(
+                            label = "Fecha de ingreso",
+                            value = Formatters.formatDateTime(order.createdAtMillis)
+                        )
+                        DetailInfoRow(
+                            label = "Entrega estimada",
+                            value = Formatters.formatDate(order.estimatedDeliveryMillis)
+                        )
+
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = "Falla reportada por el cliente",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = InkSecondary
+                            )
+                            Surface(
+                                color = WorkshopBackground,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, InkOutline.copy(alpha = 0.7f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = order.reportedIssue,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = InkPrimary,
+                                    modifier = Modifier.padding(12.dp)
+                                )
+                            }
+                        }
+
+                        Surface(
+                            color = EmeraldGreenContainer,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, EmeraldGreen.copy(alpha = 0.4f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Presupuesto estimado",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = OnEmeraldContainer
+                                )
+                                Text(
+                                    text = Formatters.formatCurrency(order.estimatedBudget),
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = EmeraldGreen
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Technician Mode & Status / Repair Notes Card
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = WorkshopSurface),
+                    border = BorderStroke(
+                        width = if (techModeEnabled) 1.5.dp else 1.dp,
+                        color = if (techModeEnabled) CobaltPrimary else InkOutline
+                    ),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Build,
+                                    contentDescription = null,
+                                    tint = CobaltPrimary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Column {
+                                    Text(
+                                        text = "Estado y reparación",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = InkPrimary
+                                    )
+                                    Text(
+                                        text = if (techModeEnabled) {
+                                            "Modo técnico activo: puedes editar estado y reparación"
+                                        } else {
+                                            "Activa \"Modo técnico\" para actualizar estado o notas"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = InkSecondary
+                                    )
+                                }
+                            }
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Switch(
+                                    checked = techModeEnabled,
+                                    onCheckedChange = { enabled ->
+                                        techModeEnabled = enabled
+                                        if (enabled) {
+                                            selectedStatus = order.status
+                                            repairNotes = order.repairNotes
+                                            internalCostText = if (order.internalPartCost > 0.0) {
+                                                order.internalPartCost.toString()
+                                            } else {
+                                                ""
+                                            }
+                                        }
+                                    },
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = Color.White,
+                                        checkedTrackColor = CobaltPrimary,
+                                        uncheckedThumbColor = Color.White,
+                                        uncheckedTrackColor = SlateNeutral
+                                    ),
+                                    modifier = Modifier.testTag("tech_mode_switch")
+                                )
+                                Text(
+                                    text = "Modo técnico",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (techModeEnabled) CobaltPrimary else InkSecondary
+                                )
+                            }
+                        }
+
+                        HorizontalDivider(color = InkOutline.copy(alpha = 0.6f))
+
+                        Text(
+                            text = "Estado de la orden",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = InkPrimary
+                        )
+
+                        // 2x2 Grid of Status Buttons (solid color + white text when active)
+                        OrderStatus.entries.chunked(2).forEach { rowStatuses ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                rowStatuses.forEach { statusOption ->
+                                    val isSelected = selectedStatus == statusOption
+                                    val activeColor = when (statusOption) {
+                                        OrderStatus.RECIBIDO -> InfoBlue
+                                        OrderStatus.EN_REPARACION -> AmberWarning
+                                        OrderStatus.LISTO_PARA_ENTREGAR -> EmeraldGreen
+                                        OrderStatus.ENTREGADO -> SlateNeutral
+                                    }
+                                    val shape = RoundedCornerShape(10.dp)
+                                    Surface(
+                                        color = if (isSelected) activeColor else WorkshopBackground,
+                                        shape = shape,
+                                        border = BorderStroke(
+                                            width = 1.dp,
+                                            color = if (isSelected) activeColor else InkOutline
+                                        ),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(shape)
+                                            .clickable(enabled = techModeEnabled) {
+                                                selectedStatus = statusOption
+                                                val cost = internalCostText.replace(",", ".").toDoubleOrNull()
+                                                    ?: order.internalPartCost
+                                                onSaveTechnicalDetails(
+                                                    order.id,
+                                                    statusOption,
+                                                    repairNotes,
+                                                    cost
+                                                ) {
+                                                    coroutineScope.launch {
+                                                        snackbarHostState.showSnackbar("Estado actualizado a ${statusOption.label}")
+                                                    }
+                                                }
+                                            }
+                                            .testTag("status_option_${statusOption.name}")
+                                    ) {
+                                        Text(
+                                            text = statusOption.label,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isSelected) {
+                                                Color.White
+                                            } else if (techModeEnabled) {
+                                                InkPrimary
+                                            } else {
+                                                InkSecondary
+                                            },
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = repairNotes,
+                            onValueChange = { repairNotes = it },
+                            enabled = techModeEnabled,
+                            label = { Text("Trabajo realizado / Qué se reparó") },
+                            placeholder = {
+                                Text(
+                                    "Detalla las piezas cambiadas, limpieza o pruebas efectuadas...",
+                                    color = InkSecondary
+                                )
+                            },
+                            minLines = 3,
+                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = WorkshopSurface,
+                                unfocusedContainerColor = WorkshopSurface,
+                                disabledContainerColor = WorkshopBackground,
+                                focusedTextColor = InkPrimary,
+                                unfocusedTextColor = InkPrimary,
+                                disabledTextColor = InkPrimary,
+                                focusedBorderColor = CobaltPrimary,
+                                unfocusedBorderColor = InkOutline,
+                                disabledBorderColor = InkOutline.copy(alpha = 0.7f),
+                                disabledLabelColor = InkSecondary
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("repair_notes_input")
+                        )
+
+                        // Internal part cost & margin (only highlighted for technician)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedTextField(
+                                value = internalCostText,
+                                onValueChange = { internalCostText = it },
+                                enabled = techModeEnabled,
+                                singleLine = true,
+                                label = { Text("Costo repuesto ($)") },
+                                placeholder = { Text("0.00", color = InkSecondary) },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = WorkshopSurface,
+                                    unfocusedContainerColor = WorkshopSurface,
+                                    disabledContainerColor = WorkshopBackground,
+                                    focusedTextColor = InkPrimary,
+                                    unfocusedTextColor = InkPrimary,
+                                    disabledTextColor = InkPrimary,
+                                    focusedBorderColor = CobaltPrimary,
+                                    unfocusedBorderColor = InkOutline,
+                                    disabledBorderColor = InkOutline.copy(alpha = 0.7f)
+                                ),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("detail_part_cost_input")
+                            )
+
+                            val currentCost = internalCostText.replace(",", ".").toDoubleOrNull() ?: order.internalPartCost
+                            val margin = order.estimatedBudget - currentCost
+                            Surface(
+                                color = CobaltContainer,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                                    Text(
+                                        text = "Margen interno",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = OnCobaltContainer
+                                    )
+                                    Text(
+                                        text = Formatters.formatCurrency(margin),
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = OnCobaltContainer
+                                    )
+                                }
+                            }
+                        }
+
+                        if (techModeEnabled) {
+                            Button(
+                                onClick = {
+                                    val cost = internalCostText.replace(",", ".").toDoubleOrNull() ?: 0.0
+                                    onSaveTechnicalDetails(
+                                        order.id,
+                                        selectedStatus,
+                                        repairNotes,
+                                        cost
+                                    ) {
+                                        techModeEnabled = false
+                                        coroutineScope.launch {
+                                            snackbarHostState.showSnackbar("Cambios técnicos guardados")
+                                        }
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = CobaltPrimary,
+                                    contentColor = Color.White
+                                ),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("save_tech_changes_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Save,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Guardar cambios técnicos",
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Locked Reception Check Grid (prevents accidental edits)
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = WorkshopSurface),
+                    border = BorderStroke(1.dp, InkOutline),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Chequeo de funciones al recibir",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = InkPrimary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Surface(
+                                color = SlateNeutralContainer,
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Lock,
+                                        contentDescription = "Bloqueado",
+                                        tint = InkPrimary,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = "Bloqueado",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = InkPrimary
+                                    )
+                                }
+                            }
+                        }
+                        ReceptionCheckGrid(
+                            statuses = order.receptionCheck,
+                            isLocked = true,
+                            onToggleItem = {}
+                        )
+                    }
+                }
+
+                // Fixed Warranty & Conditions
+                WarrantyConditionsCard()
+
+                // Receipt Actions: WhatsApp & PDF
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(
+                        onClick = {
+                            WhatsAppHelper.openWhatsAppReceipt(context, order)
+                                .onFailure { err ->
+                                    coroutineScope.launch {
+                                        snackbarHostState.showSnackbar(
+                                            err.message ?: "No se pudo abrir WhatsApp"
+                                        )
+                                    }
+                                }
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = WhatsAppGreen,
+                            contentColor = Color.White
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(54.dp)
+                            .testTag("whatsapp_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Chat,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Enviar comprobante por WhatsApp",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                    }
+
+                    Button(
+                        onClick = {
+                            PdfReceiptGenerator.generateAndShareReceipt(context, order)
+                                .onFailure { err ->
+                                    coroutineScope.launch {
+                                        snackbarHostState.showSnackbar(
+                                            "Error al generar PDF: ${err.localizedMessage ?: "Desconocido"}"
+                                        )
+                                    }
+                                }
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = CobaltPrimary,
+                            contentColor = Color.White
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(54.dp)
+                            .testTag("pdf_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.PictureAsPdf,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Generar PDF / Compartir",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetailInfoRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.Top
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = InkSecondary,
+            modifier = Modifier.weight(0.42f)
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = InkPrimary,
+            modifier = Modifier.weight(0.58f)
+        )
+    }
+}

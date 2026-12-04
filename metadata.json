@@ -1,0 +1,6 @@
+{
+  "name": "TallerFix",
+  "description": "Gestión de órdenes de reparación de celulares con inventario de chequeo, comprobantes WhatsApp, PDF y auto-actualización.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

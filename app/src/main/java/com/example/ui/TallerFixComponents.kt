@@ -1,0 +1,687 @@
+package com.example.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BatteryChargingFull
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.HelpOutline
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.PowerSettingsNew
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.SimCard
+import androidx.compose.material.icons.filled.Smartphone
+import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.TouchApp
+import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
+import com.example.model.CheckItemKey
+import com.example.model.CheckStatus
+import com.example.model.OrderStatus
+import com.example.model.WARRANTY_CONDITIONS_TEXT
+import com.example.updater.ReleaseInfo
+import com.example.updater.UpdateState
+import com.example.ui.theme.AmberWarning
+import com.example.ui.theme.AmberWarningContainer
+import com.example.ui.theme.CobaltPrimary
+import com.example.ui.theme.CrimsonRed
+import com.example.ui.theme.CrimsonRedContainer
+import com.example.ui.theme.EmeraldGreen
+import com.example.ui.theme.EmeraldGreenContainer
+import com.example.ui.theme.InfoBlue
+import com.example.ui.theme.InfoBlueContainer
+import com.example.ui.theme.InkOutline
+import com.example.ui.theme.InkPrimary
+import com.example.ui.theme.InkSecondary
+import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.OnAmberContainer
+import com.example.ui.theme.OnCrimsonContainer
+import com.example.ui.theme.OnEmeraldContainer
+import com.example.ui.theme.OnInfoBlueContainer
+import com.example.ui.theme.OnSlateNeutralContainer
+import com.example.ui.theme.SlateNeutral
+import com.example.ui.theme.SlateNeutralContainer
+import com.example.ui.theme.WorkshopSurface
+import java.io.File
+
+@Composable
+fun OrderStatusBadge(
+    status: OrderStatus,
+    modifier: Modifier = Modifier
+) {
+    val (containerColor, contentColor, borderColor) = when (status) {
+        OrderStatus.RECIBIDO -> Triple(InfoBlueContainer, OnInfoBlueContainer, InfoBlue.copy(alpha = 0.35f))
+        OrderStatus.EN_REPARACION -> Triple(AmberWarningContainer, OnAmberContainer, AmberWarning.copy(alpha = 0.4f))
+        OrderStatus.LISTO_PARA_ENTREGAR -> Triple(EmeraldGreenContainer, OnEmeraldContainer, EmeraldGreen.copy(alpha = 0.4f))
+        OrderStatus.ENTREGADO -> Triple(SlateNeutralContainer, OnSlateNeutralContainer, SlateNeutral.copy(alpha = 0.35f))
+    }
+    Surface(
+        color = containerColor,
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.dp, borderColor),
+        modifier = modifier
+    ) {
+        Text(
+            text = status.label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            color = contentColor,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+        )
+    }
+}
+
+@Composable
+fun OrderCodeChip(
+    orderCode: String,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = CobaltPrimary,
+        shape = RoundedCornerShape(8.dp),
+        modifier = modifier
+    ) {
+        Text(
+            text = orderCode,
+            fontFamily = JetBrainsMonoFontFamily,
+            fontWeight = FontWeight.Bold,
+            style = MaterialTheme.typography.labelLarge,
+            color = Color.White,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+        )
+    }
+}
+
+@Composable
+fun ReceptionCheckGrid(
+    statuses: Map<CheckItemKey, CheckStatus>,
+    isLocked: Boolean,
+    onToggleItem: (CheckItemKey) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val items = CheckItemKey.entries
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        // Legend row
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            LegendDot(color = EmeraldGreen, label = "Funciona")
+            LegendDot(color = CrimsonRed, label = "No funciona")
+            LegendDot(color = SlateNeutral, label = "Sin probar")
+        }
+
+        items.chunked(2).forEach { rowItems ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                rowItems.forEach { item ->
+                    val status = statuses[item] ?: CheckStatus.SIN_PROBAR
+                    ReceptionCheckItemCard(
+                        item = item,
+                        status = status,
+                        isLocked = isLocked,
+                        onClick = { onToggleItem(item) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LegendDot(color: Color, label: String) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(10.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(color)
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = InkSecondary
+        )
+    }
+}
+
+@Composable
+private fun ReceptionCheckItemCard(
+    item: CheckItemKey,
+    status: CheckStatus,
+    isLocked: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val (solidAccent, softBg, textOnSoft) = when (status) {
+        CheckStatus.FUNCIONA -> Triple(EmeraldGreen, EmeraldGreenContainer, OnEmeraldContainer)
+        CheckStatus.NO_FUNCIONA -> Triple(CrimsonRed, CrimsonRedContainer, OnCrimsonContainer)
+        CheckStatus.SIN_PROBAR -> Triple(SlateNeutral, SlateNeutralContainer, OnSlateNeutralContainer)
+    }
+
+    val statusIcon = when (status) {
+        CheckStatus.FUNCIONA -> Icons.Filled.CheckCircle
+        CheckStatus.NO_FUNCIONA -> Icons.Filled.Error
+        CheckStatus.SIN_PROBAR -> Icons.Filled.HelpOutline
+    }
+
+    val shape = RoundedCornerShape(12.dp)
+    Surface(
+        color = softBg,
+        shape = shape,
+        border = BorderStroke(1.5.dp, solidAccent.copy(alpha = 0.65f)),
+        modifier = modifier
+            .heightIn(min = 74.dp)
+            .clip(shape)
+            .then(
+                if (!isLocked) {
+                    Modifier.clickable(onClick = onClick)
+                } else {
+                    Modifier
+                }
+            )
+            .testTag("check_item_${item.storageKey}")
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = item.icon(),
+                        contentDescription = null,
+                        tint = textOnSoft,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = item.label,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = InkPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (isLocked) {
+                    Icon(
+                        imageVector = Icons.Filled.Lock,
+                        contentDescription = "Bloqueado",
+                        tint = InkSecondary,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            // Solid colored pill with pure white text for crisp contrast
+            Surface(
+                color = solidAccent,
+                shape = RoundedCornerShape(6.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = statusIcon,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text(
+                        text = status.label,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun CheckItemKey.icon(): ImageVector = when (this) {
+    CheckItemKey.ENCIENDE -> Icons.Filled.PowerSettingsNew
+    CheckItemKey.PANTALLA -> Icons.Filled.Smartphone
+    CheckItemKey.TACTIL -> Icons.Filled.TouchApp
+    CheckItemKey.SENAL_SIM -> Icons.Filled.SimCard
+    CheckItemKey.CARGA -> Icons.Filled.BatteryChargingFull
+    CheckItemKey.ALTAVOZ -> Icons.Filled.VolumeUp
+    CheckItemKey.MICROFONO -> Icons.Filled.Mic
+    CheckItemKey.CAMARAS -> Icons.Filled.PhotoCamera
+}
+
+@Composable
+fun WarrantyConditionsCard(modifier: Modifier = Modifier) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = AmberWarningContainer),
+        border = BorderStroke(1.dp, AmberWarning.copy(alpha = 0.5f)),
+        shape = RoundedCornerShape(14.dp),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(14.dp),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Filled.VerifiedUser,
+                contentDescription = "Garantía",
+                tint = OnAmberContainer,
+                modifier = Modifier.size(22.dp)
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "Garantía y Condiciones",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = OnAmberContainer
+                )
+                Text(
+                    text = WARRANTY_CONDITIONS_TEXT,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = OnAmberContainer
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun UpdateDialog(
+    updateState: UpdateState,
+    onDismiss: () -> Unit,
+    onCheckUpdates: () -> Unit,
+    onDownloadUpdate: (ReleaseInfo) -> Unit,
+    onRequestInstallPermission: () -> Unit,
+    onInstallApk: (File) -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = {
+            if (updateState !is UpdateState.Downloading) onDismiss()
+        },
+        containerColor = WorkshopSurface,
+        icon = {
+            Icon(
+                imageVector = Icons.Filled.SystemUpdate,
+                contentDescription = null,
+                tint = CobaltPrimary,
+                modifier = Modifier.size(30.dp)
+            )
+        },
+        title = {
+            Text(
+                text = "Actualizaciones de TallerFix",
+                style = MaterialTheme.typography.titleLarge,
+                color = InkPrimary
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Surface(
+                    color = SlateNeutralContainer,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Versión instalada",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = InkSecondary
+                        )
+                        Text(
+                            text = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = InkPrimary
+                        )
+                    }
+                }
+
+                when (updateState) {
+                    is UpdateState.Idle -> {
+                        Text(
+                            text = "Consulta GitHub Releases para verificar si existe una nueva versión disponible.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = InkSecondary
+                        )
+                    }
+
+                    is UpdateState.Checking -> {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(22.dp),
+                                color = CobaltPrimary,
+                                strokeWidth = 2.5.dp
+                            )
+                            Text(
+                                text = "Consultando última versión en GitHub...",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = InkPrimary
+                            )
+                        }
+                    }
+
+                    is UpdateState.UpToDate -> {
+                        Surface(
+                            color = EmeraldGreenContainer,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, EmeraldGreen.copy(alpha = 0.4f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.CheckCircle,
+                                    contentDescription = null,
+                                    tint = EmeraldGreen
+                                )
+                                Text(
+                                    text = "Ya tienes la versión más reciente (v${updateState.currentVersion}).",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = OnEmeraldContainer
+                                )
+                            }
+                        }
+                    }
+
+                    is UpdateState.UpdateAvailable -> {
+                        val release = updateState.release
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Surface(
+                                color = InfoBlueContainer,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp)) {
+                                    Text(
+                                        text = "Nueva versión disponible: ${release.tagName}",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = OnInfoBlueContainer
+                                    )
+                                    if (release.apkAsset != null) {
+                                        val sizeMb = release.apkAsset.sizeBytes / (1024.0 * 1024.0)
+                                        Text(
+                                            text = if (sizeMb > 0.05) {
+                                                "${release.apkAsset.name} (${String.format("%.1f", sizeMb)} MB)"
+                                            } else {
+                                                release.apkAsset.name
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = OnInfoBlueContainer
+                                        )
+                                    }
+                                }
+                            }
+                            if (release.body.isNotBlank()) {
+                                Text(
+                                    text = release.body.take(320),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = InkSecondary
+                                )
+                            }
+                        }
+                    }
+
+                    is UpdateState.Downloading -> {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = "Descargando ${updateState.release.tagName}...",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = InkPrimary
+                            )
+                            if (updateState.progressPercent in 0..100) {
+                                LinearProgressIndicator(
+                                    progress = { updateState.progressPercent / 100f },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = CobaltPrimary,
+                                    trackColor = SlateNeutralContainer
+                                )
+                                Text(
+                                    text = "${updateState.progressPercent}% completado",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = InkSecondary
+                                )
+                            } else {
+                                LinearProgressIndicator(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = CobaltPrimary,
+                                    trackColor = SlateNeutralContainer
+                                )
+                            }
+                        }
+                    }
+
+                    is UpdateState.PermissionRequired -> {
+                        Surface(
+                            color = AmberWarningContainer,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Security,
+                                    contentDescription = null,
+                                    tint = OnAmberContainer
+                                )
+                                Text(
+                                    text = "APK descargado. Para instalarlo, autoriza el permiso \"Instalar apps desconocidas\" para TallerFix en Ajustes.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = OnAmberContainer
+                                )
+                            }
+                        }
+                    }
+
+                    is UpdateState.ReadyToInstall -> {
+                        Surface(
+                            color = EmeraldGreenContainer,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.CheckCircle,
+                                    contentDescription = null,
+                                    tint = EmeraldGreen
+                                )
+                                Text(
+                                    text = "Actualización ${updateState.release.tagName} lista para instalar.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = OnEmeraldContainer
+                                )
+                            }
+                        }
+                    }
+
+                    is UpdateState.Error -> {
+                        Surface(
+                            color = CrimsonRedContainer,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, CrimsonRed.copy(alpha = 0.4f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Error,
+                                    contentDescription = null,
+                                    tint = CrimsonRed
+                                )
+                                Text(
+                                    text = updateState.message,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = OnCrimsonContainer
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            when (updateState) {
+                is UpdateState.Idle,
+                is UpdateState.UpToDate,
+                is UpdateState.Error -> {
+                    Button(
+                        onClick = onCheckUpdates,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = CobaltPrimary,
+                            contentColor = Color.White
+                        ),
+                        modifier = Modifier.testTag("check_updates_confirm_button")
+                    ) {
+                        Text(
+                            text = if (updateState is UpdateState.Error) "Reintentar" else "Buscar ahora",
+                            color = Color.White
+                        )
+                    }
+                }
+
+                is UpdateState.UpdateAvailable -> {
+                    Button(
+                        onClick = { onDownloadUpdate(updateState.release) },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = EmeraldGreen,
+                            contentColor = Color.White
+                        ),
+                        modifier = Modifier.testTag("download_update_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Download,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Descargar e instalar", color = Color.White)
+                    }
+                }
+
+                is UpdateState.PermissionRequired -> {
+                    Button(
+                        onClick = onRequestInstallPermission,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = AmberWarning,
+                            contentColor = Color.White
+                        ),
+                        modifier = Modifier.testTag("grant_install_permission_button")
+                    ) {
+                        Text("Abrir Ajustes", color = Color.White)
+                    }
+                }
+
+                is UpdateState.ReadyToInstall -> {
+                    Button(
+                        onClick = { onInstallApk(updateState.apkFile) },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = EmeraldGreen,
+                            contentColor = Color.White
+                        ),
+                        modifier = Modifier.testTag("install_apk_button")
+                    ) {
+                        Text("Instalar APK", color = Color.White)
+                    }
+                }
+
+                is UpdateState.Checking,
+                is UpdateState.Downloading -> Unit
+            }
+        },
+        dismissButton = {
+            if (updateState !is UpdateState.Downloading) {
+                TextButton(onClick = onDismiss) {
+                    Text("Cerrar", color = InkSecondary)
+                }
+            }
+        }
+    )
+}
