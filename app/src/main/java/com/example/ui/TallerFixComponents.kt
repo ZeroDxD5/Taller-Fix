@@ -14,8 +14,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudUpload
@@ -25,6 +28,7 @@ import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Security
@@ -42,15 +46,24 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,11 +74,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
+import com.example.notifications.AlertSettings
 import com.example.data.RestoreMode
 import com.example.model.CheckItemKey
 import com.example.model.CheckStatus
 import com.example.model.OrderStatus
 import com.example.model.RepairOrder
+import com.example.model.SparePart
 import com.example.model.WARRANTY_CONDITIONS_TEXT
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.AmberWarningContainer
@@ -359,14 +374,65 @@ fun WarrantyConditionsCard(modifier: Modifier = Modifier) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsDialog(
     totalOrdersCount: Int,
+    alertSettings: AlertSettings,
+    hasNotificationPermission: Boolean,
+    alertTestFeedback: String?,
+    onToggleAlertsEnabled: (Boolean) -> Unit,
+    onChangeAlertTime: (Int, Int) -> Unit,
+    onRequestNotificationPermission: () -> Unit,
+    onTestAlertNow: () -> Unit,
     onDismiss: () -> Unit,
     onExportBackup: () -> Unit,
     onRestoreBackup: () -> Unit,
     onCheckUpdates: () -> Unit
 ) {
+    var showTimePicker by remember { mutableStateOf(false) }
+
+    if (showTimePicker) {
+        val timePickerState = rememberTimePickerState(
+            initialHour = alertSettings.hour,
+            initialMinute = alertSettings.minute,
+            is24Hour = true
+        )
+        AlertDialog(
+            onDismissRequest = { showTimePicker = false },
+            containerColor = WorkshopSurface,
+            title = {
+                Text(
+                    text = "Hora del recordatorio diario",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = InkPrimary
+                )
+            },
+            text = {
+                TimePicker(state = timePickerState)
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onChangeAlertTime(timePickerState.hour, timePickerState.minute)
+                        showTimePicker = false
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = CobaltPrimary,
+                        contentColor = Color.White
+                    )
+                ) {
+                    Text("Guardar hora", color = Color.White)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showTimePicker = false }) {
+                    Text("Cancelar", color = InkSecondary)
+                }
+            }
+        )
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = WorkshopSurface,
@@ -386,10 +452,185 @@ fun SettingsDialog(
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Surface(
+                    color = SlateNeutralContainer,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, InkOutline.copy(alpha = 0.6f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.NotificationsActive,
+                                    contentDescription = null,
+                                    tint = CobaltPrimary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Column {
+                                    Text(
+                                        text = "Recordatorios de entrega",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = InkPrimary
+                                    )
+                                    Text(
+                                        text = "Aviso diario de entregas y equipos +24 h",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = InkSecondary
+                                    )
+                                }
+                            }
+                            Switch(
+                                checked = alertSettings.enabled,
+                                onCheckedChange = onToggleAlertsEnabled,
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = Color.White,
+                                    checkedTrackColor = EmeraldGreen
+                                ),
+                                modifier = Modifier.testTag("daily_alerts_switch")
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.AccessTime,
+                                    contentDescription = null,
+                                    tint = InkSecondary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "Hora diaria: ${alertSettings.formattedTime()} hs",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = InkPrimary
+                                )
+                            }
+                            TextButton(
+                                onClick = { showTimePicker = true },
+                                modifier = Modifier.testTag("change_alert_time_button")
+                            ) {
+                                Text(
+                                    text = "Cambiar hora",
+                                    fontWeight = FontWeight.Bold,
+                                    color = CobaltPrimary
+                                )
+                            }
+                        }
+
+                        if (!hasNotificationPermission) {
+                            Surface(
+                                color = AmberWarningContainer,
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, AmberWarning.copy(alpha = 0.45f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "Permiso de notificaciones pendiente",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = OnAmberContainer,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Button(
+                                        onClick = onRequestNotificationPermission,
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = AmberWarning,
+                                            contentColor = Color.White
+                                        ),
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier.height(36.dp)
+                                    ) {
+                                        Text(
+                                            text = "Permitir",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Button(
+                            onClick = onTestAlertNow,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = EmeraldGreen,
+                                contentColor = Color.White
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("test_alerts_now_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.NotificationsActive,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Probar alerta ahora",
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                        }
+
+                        if (!alertTestFeedback.isNullOrBlank()) {
+                            Surface(
+                                color = InfoBlueContainer,
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, InfoBlue.copy(alpha = 0.4f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = alertTestFeedback,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Medium,
+                                    color = OnInfoBlueContainer,
+                                    modifier = Modifier.padding(10.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = InkOutline.copy(alpha = 0.6f))
+
                 Text(
-                    text = "Respalda o restaura todas tus órdenes locales ($totalOrdersCount guardadas) en formato JSON, o busca actualizaciones de la app.",
-                    style = MaterialTheme.typography.bodyMedium,
+                    text = "Respalda o restaura todas tus órdenes locales ($totalOrdersCount guardadas) en formato JSON.",
+                    style = MaterialTheme.typography.bodySmall,
                     color = InkSecondary
                 )
 
@@ -484,7 +725,7 @@ fun BackupStatusDialog(
     backupState: BackupUiState,
     onDismiss: () -> Unit,
     onShareExportedFile: (android.net.Uri) -> Unit,
-    onConfirmRestore: (List<RepairOrder>, RestoreMode) -> Unit
+    onConfirmRestore: (List<RepairOrder>, List<SparePart>, RestoreMode) -> Unit
 ) {
     if (backupState is BackupUiState.Idle) return
 
@@ -561,8 +802,13 @@ fun BackupStatusDialog(
                     }
 
                     is BackupUiState.RestoreConfirmPending -> {
+                        val partsCountText = if (backupState.spareParts.isNotEmpty()) {
+                            " y ${backupState.spareParts.size} repuesto(s)"
+                        } else {
+                            ""
+                        }
                         Text(
-                            text = "Se encontraron ${backupState.orders.size} órdenes en el archivo seleccionado.",
+                            text = "Se encontraron ${backupState.orders.size} órdenes$partsCountText en el archivo seleccionado.",
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = InkPrimary
@@ -591,6 +837,7 @@ fun BackupStatusDialog(
                             onClick = {
                                 onConfirmRestore(
                                     backupState.orders,
+                                    backupState.spareParts,
                                     RestoreMode.MERGE_SKIP_DUPLICATES
                                 )
                             },
@@ -615,6 +862,7 @@ fun BackupStatusDialog(
                             onClick = {
                                 onConfirmRestore(
                                     backupState.orders,
+                                    backupState.spareParts,
                                     RestoreMode.REPLACE_ALL
                                 )
                             },
@@ -658,6 +906,13 @@ fun BackupStatusDialog(
                                     fontWeight = FontWeight.Bold,
                                     color = OnEmeraldContainer
                                 )
+                                if (s.importedSparePartsCount > 0) {
+                                    Text(
+                                        text = "Repuestos restaurados: ${s.importedSparePartsCount}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = OnEmeraldContainer
+                                    )
+                                }
                                 if (s.skippedDuplicatesCount > 0) {
                                     Text(
                                         text = "Duplicados omitidos: ${s.skippedDuplicatesCount}",

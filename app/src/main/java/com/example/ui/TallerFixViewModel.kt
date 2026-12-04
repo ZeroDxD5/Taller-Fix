@@ -8,16 +8,24 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.RepairOrderRepository
 import com.example.data.RestoreMode
 import com.example.data.RestoreSummary
+import com.example.data.SparePartRepository
 import com.example.model.CheckItemKey
 import com.example.model.CheckStatus
 import com.example.model.DashboardFilter
 import com.example.model.OrderStatus
 import com.example.model.RepairOrder
+import com.example.model.SparePart
+import com.example.notifications.AlertPreferences
+import com.example.notifications.AlertSettings
+import com.example.notifications.DeliveryAlertNotifier
+import com.example.notifications.DeliveryAlertScheduler
 import com.example.updater.GitHubUpdater
 import com.example.updater.ReleaseInfo
 import com.example.updater.UpdateState
 import com.example.util.BackupManager
 import com.example.util.Formatters
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -42,12 +50,20 @@ data class DashboardUiState(
     val selectedFilter: DashboardFilter = DashboardFilter.TODAS
 )
 
+data class InventoryUiState(
+    val parts: List<SparePart> = emptyList(),
+    val totalPartsCount: Int = 0,
+    val lowStockCount: Int = 0,
+    val searchQuery: String = ""
+)
+
 sealed interface BackupUiState {
     data object Idle : BackupUiState
     data class Processing(val message: String) : BackupUiState
     data class ExportSuccess(val exportedCount: Int, val fileUri: Uri) : BackupUiState
     data class RestoreConfirmPending(
         val orders: List<RepairOrder>,
+        val spareParts: List<SparePart>,
         val duplicateCount: Int
     ) : BackupUiState
     data class RestoreSuccess(val summary: RestoreSummary) : BackupUiState
@@ -56,11 +72,13 @@ sealed interface BackupUiState {
 
 class TallerFixViewModel(
     private val repository: RepairOrderRepository,
+    private val sparePartRepository: SparePartRepository,
     private val updater: GitHubUpdater = GitHubUpdater()
 ) : ViewModel() {
 
     private val _searchQuery = MutableStateFlow("")
     private val _selectedFilter = MutableStateFlow(DashboardFilter.TODAS)
+    private val _inventorySearchQuery = MutableStateFlow("")
 
     val dashboardUiState: StateFlow<DashboardUiState> = combine(
         repository.allOrders,
@@ -119,11 +137,87 @@ class TallerFixViewModel(
         initialValue = DashboardUiState()
     )
 
+    val allSpareParts: StateFlow<List<SparePart>> = sparePartRepository.allSpareParts
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList()
+        )
+
+    val inventoryUiState: StateFlow<InventoryUiState> = combine(
+        sparePartRepository.allSpareParts,
+        _inventorySearchQuery
+    ) { parts, query ->
+        val trimmed = query.trim().lowercase()
+        val filtered = if (trimmed.isEmpty()) {
+            parts
+        } else {
+            parts.filter {
+                it.name.lowercase().contains(trimmed) ||
+                    it.compatibleModel.lowercase().contains(trimmed)
+            }
+        }
+        InventoryUiState(
+            parts = filtered,
+            totalPartsCount = parts.size,
+            lowStockCount = parts.count { it.isLowStock },
+            searchQuery = query
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = InventoryUiState()
+    )
+
     private val _updateState = MutableStateFlow<UpdateState>(UpdateState.Idle)
     val updateState: StateFlow<UpdateState> = _updateState.asStateFlow()
 
     private val _backupState = MutableStateFlow<BackupUiState>(BackupUiState.Idle)
     val backupState: StateFlow<BackupUiState> = _backupState.asStateFlow()
+
+    private val _alertSettings = MutableStateFlow(AlertSettings())
+    val alertSettings: StateFlow<AlertSettings> = _alertSettings.asStateFlow()
+
+    private val _alertTestFeedback = MutableStateFlow<String?>(null)
+    val alertTestFeedback: StateFlow<String?> = _alertTestFeedback.asStateFlow()
+
+    fun loadAlertSettings(context: Context) {
+        _alertSettings.value = AlertPreferences(context).getAlertSettings()
+    }
+
+    fun updateAlertSchedule(context: Context, enabled: Boolean, hour: Int, minute: Int) {
+        val updated = DeliveryAlertScheduler.saveAndSchedule(
+            context = context,
+            enabled = enabled,
+            hour = hour,
+            minute = minute
+        )
+        _alertSettings.value = updated
+    }
+
+    fun testDeliveryAlertsNow(context: Context) {
+        viewModelScope.launch {
+            val orders = repository.getAllOrdersSnapshot()
+            val result = withContext(Dispatchers.IO) {
+                DeliveryAlertNotifier.checkAndNotify(
+                    context = context.applicationContext,
+                    orders = orders,
+                    isManualTest = true
+                )
+            }
+            _alertTestFeedback.value = if (!result.permissionGranted) {
+                "Permiso de notificaciones requerido. Actívalo para recibir avisos."
+            } else if (result.dueTodayCount == 0 && result.staleReadyCount == 0) {
+                "Notificación de prueba enviada: 0 entregas para hoy y 0 listos (+24 h)."
+            } else {
+                "Alerta enviada: ${result.dueTodayCount} entrega(s) para hoy y ${result.staleReadyCount} listo(s) hace +24 h."
+            }
+        }
+    }
+
+    fun clearAlertTestFeedback() {
+        _alertTestFeedback.value = null
+    }
 
     fun onSearchQueryChanged(query: String) {
         _searchQuery.value = query
@@ -131,6 +225,10 @@ class TallerFixViewModel(
 
     fun onFilterSelected(filter: DashboardFilter) {
         _selectedFilter.value = filter
+    }
+
+    fun onInventorySearchQueryChanged(query: String) {
+        _inventorySearchQuery.value = query
     }
 
     fun observeOrder(orderId: Long): Flow<RepairOrder?> = repository.observeOrder(orderId)
@@ -148,6 +246,11 @@ class TallerFixViewModel(
         estimatedBudget: Double,
         internalPartCost: Double,
         receptionCheck: Map<CheckItemKey, CheckStatus>,
+        unlockPinOrPassword: String,
+        unlockPattern: List<Int>,
+        photoPaths: List<String>,
+        usedSparePartId: Long?,
+        usedSparePartName: String,
         onSaved: (Long) -> Unit
     ) {
         viewModelScope.launch {
@@ -164,7 +267,12 @@ class TallerFixViewModel(
                 receptionCheck = receptionCheck,
                 status = OrderStatus.RECIBIDO,
                 repairNotes = "",
-                updatedAtMillis = createdAtMillis
+                updatedAtMillis = createdAtMillis,
+                unlockPinOrPassword = unlockPinOrPassword.trim(),
+                unlockPattern = unlockPattern,
+                photoPaths = photoPaths,
+                usedSparePartId = usedSparePartId,
+                usedSparePartName = usedSparePartName
             )
             val newId = repository.createOrder(order)
             onSaved(newId)
@@ -177,6 +285,8 @@ class TallerFixViewModel(
         repairNotes: String,
         estimatedBudget: Double,
         internalPartCost: Double,
+        newlySelectedSparePartId: Long? = null,
+        newlySelectedSparePartName: String? = null,
         onComplete: () -> Unit = {}
     ) {
         viewModelScope.launch {
@@ -185,7 +295,9 @@ class TallerFixViewModel(
                 newStatus = newStatus,
                 repairNotes = repairNotes.trim(),
                 estimatedBudget = estimatedBudget,
-                internalPartCost = internalPartCost
+                internalPartCost = internalPartCost,
+                newlySelectedSparePartId = newlySelectedSparePartId,
+                newlySelectedSparePartName = newlySelectedSparePartName
             )
             onComplete()
         }
@@ -198,11 +310,46 @@ class TallerFixViewModel(
         }
     }
 
+    fun saveSparePart(
+        id: Long = 0L,
+        name: String,
+        compatibleModel: String,
+        stockQuantity: Int,
+        unitCost: Double,
+        onComplete: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            sparePartRepository.saveSparePart(
+                SparePart(
+                    id = id,
+                    name = name.trim(),
+                    compatibleModel = compatibleModel.trim(),
+                    stockQuantity = stockQuantity.coerceAtLeast(0),
+                    unitCost = unitCost.coerceAtLeast(0.0)
+                )
+            )
+            onComplete()
+        }
+    }
+
+    fun adjustSparePartStock(partId: Long, delta: Int) {
+        viewModelScope.launch {
+            sparePartRepository.adjustStock(partId, delta)
+        }
+    }
+
+    fun deleteSparePart(partId: Long) {
+        viewModelScope.launch {
+            sparePartRepository.deleteSparePart(partId)
+        }
+    }
+
     fun exportBackupToUri(context: Context, uri: Uri) {
         viewModelScope.launch {
             _backupState.value = BackupUiState.Processing("Generando archivo de respaldo...")
             val orders = repository.getAllOrdersSnapshot()
-            BackupManager.writeBackupToUri(context.applicationContext, uri, orders).fold(
+            val parts = sparePartRepository.getAllSparePartsSnapshot()
+            BackupManager.writeBackupToUri(context.applicationContext, uri, orders, parts).fold(
                 onSuccess = { count ->
                     _backupState.value = BackupUiState.ExportSuccess(
                         exportedCount = count,
@@ -222,21 +369,22 @@ class TallerFixViewModel(
         viewModelScope.launch {
             _backupState.value = BackupUiState.Processing("Leyendo archivo de respaldo...")
             BackupManager.readBackupFromUri(context.applicationContext, uri).fold(
-                onSuccess = { parsedOrders ->
-                    if (parsedOrders.isEmpty()) {
+                onSuccess = { parsedData ->
+                    if (parsedData.orders.isEmpty() && parsedData.spareParts.isEmpty()) {
                         _backupState.value = BackupUiState.Error(
-                            "El archivo seleccionado no contiene órdenes para restaurar."
+                            "El archivo seleccionado no contiene órdenes ni repuestos para restaurar."
                         )
                         return@launch
                     }
                     val existingCodes = repository.getAllOrdersSnapshot()
                         .map { it.orderCode.trim().uppercase() }
                         .toSet()
-                    val duplicates = parsedOrders.count {
+                    val duplicates = parsedData.orders.count {
                         it.orderCode.trim().uppercase() in existingCodes
                     }
                     _backupState.value = BackupUiState.RestoreConfirmPending(
-                        orders = parsedOrders,
+                        orders = parsedData.orders,
+                        spareParts = parsedData.spareParts,
                         duplicateCount = duplicates
                     )
                 },
@@ -249,11 +397,15 @@ class TallerFixViewModel(
         }
     }
 
-    fun confirmRestore(orders: List<RepairOrder>, mode: RestoreMode) {
+    fun confirmRestore(
+        orders: List<RepairOrder>,
+        spareParts: List<SparePart>,
+        mode: RestoreMode
+    ) {
         viewModelScope.launch {
-            _backupState.value = BackupUiState.Processing("Restaurando órdenes en la base de datos...")
+            _backupState.value = BackupUiState.Processing("Restaurando historial en la base de datos...")
             runCatching {
-                repository.restoreOrders(orders, mode)
+                repository.restoreOrders(orders, spareParts, mode)
             }.fold(
                 onSuccess = { summary ->
                     _backupState.value = BackupUiState.RestoreSuccess(summary)
@@ -327,12 +479,13 @@ class TallerFixViewModel(
     }
 
     class Factory(
-        private val repository: RepairOrderRepository
+        private val repository: RepairOrderRepository,
+        private val sparePartRepository: SparePartRepository
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             if (modelClass.isAssignableFrom(TallerFixViewModel::class.java)) {
-                return TallerFixViewModel(repository) as T
+                return TallerFixViewModel(repository, sparePartRepository) as T
             }
             throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
         }

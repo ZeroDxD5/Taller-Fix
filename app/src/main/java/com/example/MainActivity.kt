@@ -1,5 +1,8 @@
 package com.example
 
+import android.Manifest
+import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -7,45 +10,98 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.data.RepairOrderRepository
+import com.example.data.SparePartRepository
 import com.example.data.TallerFixDatabase
 import com.example.ui.BackupStatusDialog
 import com.example.ui.BackupUiState
 import com.example.ui.DashboardScreen
+import com.example.ui.InventoryScreen
 import com.example.ui.NewOrderScreen
 import com.example.ui.OrderDetailScreen
 import com.example.ui.SettingsDialog
 import com.example.ui.TallerFixViewModel
 import com.example.ui.UpdateDialog
+import com.example.ui.theme.CobaltContainer
+import com.example.ui.theme.CobaltPrimary
+import com.example.ui.theme.InkPrimary
+import com.example.ui.theme.InkSecondary
 import com.example.ui.theme.TallerFixTheme
+import com.example.ui.theme.WorkshopSurface
+import com.example.notifications.AlertPreferences
+import com.example.notifications.DeliveryAlertNotifier
+import com.example.notifications.DeliveryAlertScheduler
 import com.example.updater.GitHubUpdater
 import com.example.updater.UpdateState
 import com.example.util.BackupManager
+import com.example.widget.TallerSummaryWidgetProvider
 
 const val ROUTE_DASHBOARD = "dashboard"
+const val ROUTE_INVENTORY = "inventory"
 const val ROUTE_NEW_ORDER = "new_order"
 const val ROUTE_ORDER_DETAIL = "order_detail/{orderId}"
 
 class MainActivity : ComponentActivity() {
+    companion object {
+        const val EXTRA_OPEN_ROUTE = "extra_open_route"
+    }
+
+    private var pendingRouteFromIntent by mutableStateOf<String?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        pendingRouteFromIntent = intent.getStringExtra(EXTRA_OPEN_ROUTE)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
+        pendingRouteFromIntent = intent?.getStringExtra(EXTRA_OPEN_ROUTE)
+        DeliveryAlertNotifier.ensureNotificationChannel(applicationContext)
+        DeliveryAlertScheduler.scheduleOrCancelFromPreferences(applicationContext)
+        TallerSummaryWidgetProvider.refreshAllWidgets(applicationContext)
+
         val database = TallerFixDatabase.getInstance(applicationContext)
-        val repository = RepairOrderRepository(database.repairOrderDao())
-        val viewModelFactory = TallerFixViewModel.Factory(repository)
+        val sparePartRepository = SparePartRepository(database.sparePartDao())
+        val repository = RepairOrderRepository(
+            dao = database.repairOrderDao(),
+            sparePartDao = database.sparePartDao(),
+            database = database,
+            onOrdersChanged = { TallerSummaryWidgetProvider.refreshAllWidgets(applicationContext) }
+        )
+        val viewModelFactory = TallerFixViewModel.Factory(repository, sparePartRepository)
         val updater = GitHubUpdater()
 
         setContent {
@@ -55,8 +111,17 @@ class MainActivity : ComponentActivity() {
                 val viewModel: TallerFixViewModel = viewModel(factory = viewModelFactory)
 
                 val dashboardState by viewModel.dashboardUiState.collectAsStateWithLifecycle()
+                val inventoryState by viewModel.inventoryUiState.collectAsStateWithLifecycle()
+                val allSpareParts by viewModel.allSpareParts.collectAsStateWithLifecycle()
                 val updateState by viewModel.updateState.collectAsStateWithLifecycle()
                 val backupState by viewModel.backupState.collectAsStateWithLifecycle()
+                val alertSettings by viewModel.alertSettings.collectAsStateWithLifecycle()
+                val alertTestFeedback by viewModel.alertTestFeedback.collectAsStateWithLifecycle()
+
+                var hasNotificationPermission by remember {
+                    mutableStateOf(DeliveryAlertNotifier.hasNotificationPermission(context))
+                }
+                var pendingManualAlertTestAfterGrant by remember { mutableStateOf(false) }
 
                 var showUpdateDialog by remember { mutableStateOf(false) }
                 var showSettingsDialog by remember { mutableStateOf(false) }
@@ -96,22 +161,111 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                val notificationPermissionLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.RequestPermission()
+                ) { granted ->
+                    hasNotificationPermission = granted ||
+                        DeliveryAlertNotifier.hasNotificationPermission(context)
+                    if (pendingManualAlertTestAfterGrant) {
+                        pendingManualAlertTestAfterGrant = false
+                        if (hasNotificationPermission) {
+                            viewModel.testDeliveryAlertsNow(context)
+                        } else {
+                            Toast.makeText(
+                                context,
+                                "Permiso de notificaciones denegado. Actívalo en Ajustes del sistema.",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
+                }
+
+                LaunchedEffect(Unit) {
+                    viewModel.loadAlertSettings(context)
+                    hasNotificationPermission = DeliveryAlertNotifier.hasNotificationPermission(context)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission) {
+                        val prefs = AlertPreferences(context)
+                        if (!prefs.hasAskedNotificationPermission()) {
+                            prefs.markAskedNotificationPermission()
+                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    }
+                }
+
+                LaunchedEffect(pendingRouteFromIntent) {
+                    val target = pendingRouteFromIntent
+                    if (!target.isNullOrBlank()) {
+                        pendingRouteFromIntent = null
+                        intent?.removeExtra(EXTRA_OPEN_ROUTE)
+                        when (target) {
+                            ROUTE_NEW_ORDER -> {
+                                navController.navigate(ROUTE_NEW_ORDER) {
+                                    launchSingleTop = true
+                                }
+                            }
+                            ROUTE_DASHBOARD -> {
+                                navController.popBackStack(ROUTE_DASHBOARD, inclusive = false)
+                            }
+                        }
+                    }
+                }
+
                 if (showSettingsDialog) {
                     SettingsDialog(
                         totalOrdersCount = dashboardState.totalOrdersCount,
-                        onDismiss = { showSettingsDialog = false },
+                        alertSettings = alertSettings,
+                        hasNotificationPermission = hasNotificationPermission,
+                        alertTestFeedback = alertTestFeedback,
+                        onToggleAlertsEnabled = { enabled ->
+                            viewModel.updateAlertSchedule(
+                                context = context,
+                                enabled = enabled,
+                                hour = alertSettings.hour,
+                                minute = alertSettings.minute
+                            )
+                        },
+                        onChangeAlertTime = { hour, minute ->
+                            viewModel.updateAlertSchedule(
+                                context = context,
+                                enabled = alertSettings.enabled,
+                                hour = hour,
+                                minute = minute
+                            )
+                        },
+                        onRequestNotificationPermission = {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }
+                        },
+                        onTestAlertNow = {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                !DeliveryAlertNotifier.hasNotificationPermission(context)
+                            ) {
+                                pendingManualAlertTestAfterGrant = true
+                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else {
+                                viewModel.testDeliveryAlertsNow(context)
+                            }
+                        },
+                        onDismiss = {
+                            showSettingsDialog = false
+                            viewModel.clearAlertTestFeedback()
+                        },
                         onExportBackup = {
                             showSettingsDialog = false
+                            viewModel.clearAlertTestFeedback()
                             exportBackupLauncher.launch(BackupManager.suggestedFileName())
                         },
                         onRestoreBackup = {
                             showSettingsDialog = false
+                            viewModel.clearAlertTestFeedback()
                             restoreBackupLauncher.launch(
                                 arrayOf("application/json", "text/plain", "*/*")
                             )
                         },
                         onCheckUpdates = {
                             showSettingsDialog = false
+                            viewModel.clearAlertTestFeedback()
                             showUpdateDialog = true
                             viewModel.checkForUpdates()
                         }
@@ -131,8 +285,8 @@ class MainActivity : ComponentActivity() {
                                 ).show()
                             }
                         },
-                        onConfirmRestore = { orders, mode ->
-                            viewModel.confirmRestore(orders, mode)
+                        onConfirmRestore = { orders, spareParts, mode ->
+                            viewModel.confirmRestore(orders, spareParts, mode)
                         }
                     )
                 }
@@ -195,14 +349,72 @@ class MainActivity : ComponentActivity() {
                             },
                             onOpenSettingsClick = {
                                 showSettingsDialog = true
+                            },
+                            bottomBar = {
+                                TallerFixBottomBar(
+                                    selectedRoute = ROUTE_DASHBOARD,
+                                    onNavigate = { targetRoute ->
+                                        if (targetRoute != ROUTE_DASHBOARD) {
+                                            navController.navigate(targetRoute) {
+                                                popUpTo(navController.graph.findStartDestination().id) {
+                                                    saveState = true
+                                                }
+                                                launchSingleTop = true
+                                                restoreState = true
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+                        )
+                    }
+
+                    composable(ROUTE_INVENTORY) {
+                        InventoryScreen(
+                            uiState = inventoryState,
+                            onSearchQueryChange = viewModel::onInventorySearchQueryChanged,
+                            onSaveSparePart = { id, name, model, stock, unitCost ->
+                                viewModel.saveSparePart(
+                                    id = id,
+                                    name = name,
+                                    compatibleModel = model,
+                                    stockQuantity = stock,
+                                    unitCost = unitCost
+                                )
+                            },
+                            onAdjustStock = viewModel::adjustSparePartStock,
+                            onDeleteSparePart = viewModel::deleteSparePart,
+                            onOpenUpdatesClick = {
+                                showUpdateDialog = true
+                                viewModel.checkForUpdates()
+                            },
+                            onOpenSettingsClick = {
+                                showSettingsDialog = true
+                            },
+                            bottomBar = {
+                                TallerFixBottomBar(
+                                    selectedRoute = ROUTE_INVENTORY,
+                                    onNavigate = { targetRoute ->
+                                        if (targetRoute != ROUTE_INVENTORY) {
+                                            navController.navigate(targetRoute) {
+                                                popUpTo(navController.graph.findStartDestination().id) {
+                                                    saveState = true
+                                                }
+                                                launchSingleTop = true
+                                                restoreState = true
+                                            }
+                                        }
+                                    }
+                                )
                             }
                         )
                     }
 
                     composable(ROUTE_NEW_ORDER) {
                         NewOrderScreen(
+                            spareParts = allSpareParts,
                             generateUniqueCode = { viewModel.generateUniqueOrderCode() },
-                            onSaveOrder = { orderCode, createdAt, clientName, clientPhone, deviceModel, reportedIssue, deliveryMillis, budget, partCost, receptionCheck ->
+                            onSaveOrder = { orderCode, createdAt, clientName, clientPhone, deviceModel, reportedIssue, deliveryMillis, budget, partCost, receptionCheck, unlockPin, unlockPattern, photoPaths, sparePartId, sparePartName ->
                                 viewModel.createOrder(
                                     orderCode = orderCode,
                                     createdAtMillis = createdAt,
@@ -213,7 +425,12 @@ class MainActivity : ComponentActivity() {
                                     estimatedDeliveryMillis = deliveryMillis,
                                     estimatedBudget = budget,
                                     internalPartCost = partCost,
-                                    receptionCheck = receptionCheck
+                                    receptionCheck = receptionCheck,
+                                    unlockPinOrPassword = unlockPin,
+                                    unlockPattern = unlockPattern,
+                                    photoPaths = photoPaths,
+                                    usedSparePartId = sparePartId,
+                                    usedSparePartName = sparePartName
                                 ) { newOrderId ->
                                     recentlySavedOrderCode = orderCode
                                     navController.navigate("order_detail/$newOrderId") {
@@ -237,16 +454,19 @@ class MainActivity : ComponentActivity() {
 
                         OrderDetailScreen(
                             order = order,
+                            spareParts = allSpareParts,
                             initialSavedMessage = recentlySavedOrderCode?.let { code ->
                                 "Boleta $code guardada correctamente"
                             },
-                            onSaveTechnicalDetails = { id, status, notes, price, cost, onComplete ->
+                            onSaveTechnicalDetails = { id, status, notes, price, cost, partId, partName, onComplete ->
                                 viewModel.updateTechnicalDetails(
                                     orderId = id,
                                     newStatus = status,
                                     repairNotes = notes,
                                     estimatedBudget = price,
                                     internalPartCost = cost,
+                                    newlySelectedSparePartId = partId,
+                                    newlySelectedSparePartName = partName,
                                     onComplete = onComplete
                                 )
                             },
@@ -261,5 +481,66 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun TallerFixBottomBar(
+    selectedRoute: String,
+    onNavigate: (String) -> Unit
+) {
+    NavigationBar(
+        containerColor = WorkshopSurface,
+        tonalElevation = 3.dp,
+        windowInsets = WindowInsets.navigationBars
+    ) {
+        NavigationBarItem(
+            selected = selectedRoute == ROUTE_DASHBOARD,
+            onClick = { onNavigate(ROUTE_DASHBOARD) },
+            icon = {
+                Icon(
+                    imageVector = Icons.Filled.Build,
+                    contentDescription = "Órdenes"
+                )
+            },
+            label = {
+                Text(
+                    text = "Órdenes",
+                    fontWeight = if (selectedRoute == ROUTE_DASHBOARD) FontWeight.Bold else FontWeight.Medium
+                )
+            },
+            colors = NavigationBarItemDefaults.colors(
+                selectedIconColor = CobaltPrimary,
+                selectedTextColor = CobaltPrimary,
+                indicatorColor = CobaltContainer,
+                unselectedIconColor = InkSecondary,
+                unselectedTextColor = InkSecondary
+            ),
+            modifier = Modifier.testTag("nav_orders_tab")
+        )
+        NavigationBarItem(
+            selected = selectedRoute == ROUTE_INVENTORY,
+            onClick = { onNavigate(ROUTE_INVENTORY) },
+            icon = {
+                Icon(
+                    imageVector = Icons.Filled.Inventory2,
+                    contentDescription = "Inventario"
+                )
+            },
+            label = {
+                Text(
+                    text = "Inventario",
+                    fontWeight = if (selectedRoute == ROUTE_INVENTORY) FontWeight.Bold else FontWeight.Medium
+                )
+            },
+            colors = NavigationBarItemDefaults.colors(
+                selectedIconColor = CobaltPrimary,
+                selectedTextColor = CobaltPrimary,
+                indicatorColor = CobaltContainer,
+                unselectedIconColor = InkSecondary,
+                unselectedTextColor = InkSecondary
+            ),
+            modifier = Modifier.testTag("nav_inventory_tab")
+        )
     }
 }

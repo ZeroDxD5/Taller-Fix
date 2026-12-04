@@ -97,11 +97,13 @@ fun DashboardScreen(
     onNewOrderClick: () -> Unit,
     onOrderClick: (Long) -> Unit,
     onOpenUpdatesClick: () -> Unit,
-    onOpenSettingsClick: () -> Unit
+    onOpenSettingsClick: () -> Unit,
+    bottomBar: @Composable () -> Unit = {}
 ) {
     Scaffold(
         containerColor = WorkshopBackground,
         contentWindowInsets = WindowInsets.safeDrawing,
+        bottomBar = bottomBar,
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(

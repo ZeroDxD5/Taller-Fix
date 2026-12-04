@@ -48,6 +48,18 @@ enum class CheckItemKey(val storageKey: String, val label: String) {
     }
 }
 
+data class SparePart(
+    val id: Long = 0L,
+    val name: String,
+    val compatibleModel: String,
+    val stockQuantity: Int,
+    val unitCost: Double,
+    val updatedAtMillis: Long = System.currentTimeMillis()
+) {
+    val isOutOfStock: Boolean get() = stockQuantity <= 0
+    val isLowStock: Boolean get() = stockQuantity <= 1
+}
+
 data class RepairOrder(
     val id: Long = 0L,
     val orderCode: String,
@@ -62,7 +74,12 @@ data class RepairOrder(
     val receptionCheck: Map<CheckItemKey, CheckStatus>,
     val status: OrderStatus,
     val repairNotes: String,
-    val updatedAtMillis: Long
+    val updatedAtMillis: Long,
+    val unlockPinOrPassword: String = "",
+    val unlockPattern: List<Int> = emptyList(),
+    val photoPaths: List<String> = emptyList(),
+    val usedSparePartId: Long? = null,
+    val usedSparePartName: String = ""
 ) {
     val netProfit: Double
         get() = estimatedBudget - internalPartCost

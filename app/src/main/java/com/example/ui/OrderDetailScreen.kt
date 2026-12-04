@@ -25,8 +25,11 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.Pin
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -70,6 +73,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.model.OrderStatus
 import com.example.model.RepairOrder
+import com.example.model.SparePart
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.CobaltContainer
 import com.example.ui.theme.CobaltPrimary
@@ -99,6 +103,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun OrderDetailScreen(
     order: RepairOrder?,
+    spareParts: List<SparePart>,
     initialSavedMessage: String?,
     onSaveTechnicalDetails: (
         orderId: Long,
@@ -106,6 +111,8 @@ fun OrderDetailScreen(
         repairNotes: String,
         estimatedBudget: Double,
         internalPartCost: Double,
+        newlySelectedSparePartId: Long?,
+        newlySelectedSparePartName: String?,
         onComplete: () -> Unit
     ) -> Unit,
     onDeleteOrder: (Long) -> Unit,
@@ -120,7 +127,10 @@ fun OrderDetailScreen(
     var repairNotes by remember { mutableStateOf("") }
     var clientPriceText by remember { mutableStateOf("") }
     var internalCostText by remember { mutableStateOf("") }
+    var selectedSparePart by remember { mutableStateOf<SparePart?>(null) }
+    var showSparePartPicker by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var previewPhotoPath by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(initialSavedMessage) {
         if (!initialSavedMessage.isNullOrBlank()) {
@@ -133,7 +143,8 @@ fun OrderDetailScreen(
         order?.status,
         order?.repairNotes,
         order?.estimatedBudget,
-        order?.internalPartCost
+        order?.internalPartCost,
+        order?.usedSparePartId
     ) {
         if (order != null && !techModeEnabled) {
             selectedStatus = order.status
@@ -144,7 +155,31 @@ fun OrderDetailScreen(
             } else {
                 ""
             }
+            selectedSparePart = order.usedSparePartId?.let { id ->
+                spareParts.find { it.id == id }
+            }
         }
+    }
+
+    if (showSparePartPicker) {
+        SparePartPickerDialog(
+            spareParts = spareParts,
+            selectedPartId = selectedSparePart?.id,
+            onSelectPart = { part ->
+                selectedSparePart = part
+                if (part != null) {
+                    internalCostText = part.unitCost.toString()
+                }
+            },
+            onDismiss = { showSparePartPicker = false }
+        )
+    }
+
+    if (previewPhotoPath != null) {
+        FullScreenPhotoDialog(
+            photoPath = previewPhotoPath!!,
+            onDismiss = { previewPhotoPath = null }
+        )
     }
 
     if (showDeleteConfirm && order != null) {
@@ -256,6 +291,7 @@ fun OrderDetailScreen(
         val currentPrice = clientPriceText.replace(",", ".").toDoubleOrNull() ?: order.estimatedBudget
         val currentCost = internalCostText.replace(",", ".").toDoubleOrNull() ?: order.internalPartCost
         val netProfit = currentPrice - currentCost
+        val activeStatus = if (techModeEnabled) selectedStatus else order.status
 
         Box(
             modifier = Modifier
@@ -357,7 +393,7 @@ fun OrderDetailScreen(
                     }
                 }
 
-                // Technician Mode & Status / Repair Notes / Internal Net Profit Card
+                // Technician Mode & Status / Dynamic WhatsApp Notification / Repair Notes / Net Profit
                 Card(
                     colors = CardDefaults.cardColors(containerColor = WorkshopSurface),
                     border = BorderStroke(
@@ -418,6 +454,9 @@ fun OrderDetailScreen(
                                                 order.internalPartCost.toString()
                                             } else {
                                                 ""
+                                            }
+                                            selectedSparePart = order.usedSparePartId?.let { id ->
+                                                spareParts.find { it.id == id }
                                             }
                                         }
                                     },
@@ -481,7 +520,9 @@ fun OrderDetailScreen(
                                                     statusOption,
                                                     repairNotes,
                                                     currentPrice,
-                                                    currentCost
+                                                    currentCost,
+                                                    selectedSparePart?.id,
+                                                    selectedSparePart?.name
                                                 ) {
                                                     coroutineScope.launch {
                                                         snackbarHostState.showSnackbar("Estado actualizado a ${statusOption.label}")
@@ -504,6 +545,68 @@ fun OrderDetailScreen(
                                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp)
                                         )
                                     }
+                                }
+                            }
+                        }
+
+                        // Dynamic Quick WhatsApp Notification by current status
+                        Surface(
+                            color = EmeraldGreenContainer.copy(alpha = 0.65f),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, WhatsAppGreen.copy(alpha = 0.45f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = WhatsAppHelper.buildStatusNotificationMessage(
+                                        order = order,
+                                        statusOverride = activeStatus,
+                                        priceOverride = currentPrice
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = OnEmeraldContainer
+                                )
+                                Button(
+                                    onClick = {
+                                        WhatsAppHelper.openWhatsAppStatusNotification(
+                                            context = context,
+                                            order = order,
+                                            statusOverride = activeStatus,
+                                            priceOverride = currentPrice
+                                        ).onFailure { err ->
+                                            coroutineScope.launch {
+                                                snackbarHostState.showSnackbar(
+                                                    err.message ?: "No se pudo abrir WhatsApp"
+                                                )
+                                            }
+                                        }
+                                    },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = WhatsAppGreen,
+                                        contentColor = Color.White
+                                    ),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("whatsapp_status_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.Chat,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "Notificar estado por WhatsApp",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White
+                                    )
                                 }
                             }
                         }
@@ -539,7 +642,71 @@ fun OrderDetailScreen(
                                 .testTag("repair_notes_input")
                         )
 
-                        // Editable Precio cobrado & Costo del repuesto (uso interno)
+                        // Optional inventory spare part selector in Detail
+                        if (order.usedSparePartName.isNotBlank() || techModeEnabled) {
+                            Surface(
+                                color = if (selectedSparePart != null || order.usedSparePartName.isNotBlank()) {
+                                    CobaltContainer
+                                } else {
+                                    WorkshopBackground
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, InkOutline),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .then(
+                                        if (techModeEnabled) {
+                                            Modifier.clickable { showSparePartPicker = true }
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
+                                    .testTag("detail_select_spare_part_button")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Inventory2,
+                                            contentDescription = null,
+                                            tint = CobaltPrimary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Column {
+                                            Text(
+                                                text = "Repuesto del inventario",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = InkSecondary
+                                            )
+                                            Text(
+                                                text = selectedSparePart?.name
+                                                    ?: order.usedSparePartName.ifBlank { "Ninguno seleccionado" },
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = InkPrimary
+                                            )
+                                        }
+                                    }
+                                    if (techModeEnabled) {
+                                        Text(
+                                            text = "Cambiar",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = CobaltPrimary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -598,7 +765,6 @@ fun OrderDetailScreen(
                             )
                         }
 
-                        // Automatic Net Profit Calculation (Internal only)
                         val isProfitPositive = netProfit >= 0.0
                         Surface(
                             color = if (isProfitPositive) CobaltContainer else CrimsonRedContainer,
@@ -662,7 +828,9 @@ fun OrderDetailScreen(
                                         selectedStatus,
                                         repairNotes,
                                         price,
-                                        cost
+                                        cost,
+                                        selectedSparePart?.id,
+                                        selectedSparePart?.name ?: ""
                                     ) {
                                         techModeEnabled = false
                                         coroutineScope.launch {
@@ -693,6 +861,105 @@ fun OrderDetailScreen(
                                     color = Color.White
                                 )
                             }
+                        }
+                    }
+                }
+
+                // Acceso y Estado Físico (Read-only summary in OrderDetail)
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = WorkshopSurface),
+                    border = BorderStroke(1.dp, InkOutline),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Acceso y Estado Físico",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = InkPrimary
+                            )
+                            Surface(
+                                color = SlateNeutralContainer,
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Text(
+                                    text = "Uso interno",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = InkPrimary,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Pin,
+                                contentDescription = null,
+                                tint = CobaltPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "PIN / Contraseña: ",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = InkSecondary
+                            )
+                            Text(
+                                text = order.unlockPinOrPassword.ifBlank { "No registrado" },
+                                fontFamily = if (order.unlockPinOrPassword.isNotBlank()) JetBrainsMonoFontFamily else null,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = InkPrimary
+                            )
+                        }
+
+                        if (order.unlockPattern.isNotEmpty()) {
+                            PatternLockGrid(
+                                pattern = order.unlockPattern,
+                                isReadOnly = true,
+                                onPatternChange = {}
+                            )
+                        } else {
+                            Text(
+                                text = "Patrón de desbloqueo: No registrado",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = InkSecondary
+                            )
+                        }
+
+                        if (order.photoPaths.isNotEmpty()) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = "Fotos al recibir (${order.photoPaths.size})",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = InkPrimary
+                                )
+                                DevicePhotosRow(
+                                    photoPaths = order.photoPaths,
+                                    canRemove = false,
+                                    onRemovePhoto = {},
+                                    onPhotoClick = { path -> previewPhotoPath = path }
+                                )
+                            }
+                        } else {
+                            Text(
+                                text = "Fotos del equipo: Ninguna adjunta",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = InkSecondary
+                            )
                         }
                     }
                 }

@@ -1,5 +1,11 @@
 package com.example.ui
 
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -22,13 +28,20 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AddAPhoto
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.Pin
 import androidx.compose.material.icons.filled.ReportProblem
 import androidx.compose.material.icons.filled.Smartphone
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -36,9 +49,11 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
@@ -54,11 +69,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -67,6 +84,7 @@ import androidx.compose.ui.unit.dp
 import com.example.model.CheckItemKey
 import com.example.model.CheckStatus
 import com.example.model.OrderCodeGenerator
+import com.example.model.SparePart
 import com.example.model.defaultReceptionCheck
 import com.example.ui.theme.CobaltContainer
 import com.example.ui.theme.CobaltPrimary
@@ -82,13 +100,18 @@ import com.example.ui.theme.OnCobaltContainer
 import com.example.ui.theme.OnCrimsonContainer
 import com.example.ui.theme.OnEmeraldContainer
 import com.example.ui.theme.SlateNeutralContainer
+import com.example.ui.theme.TechCyanSecondary
 import com.example.ui.theme.WorkshopBackground
 import com.example.ui.theme.WorkshopSurface
 import com.example.util.Formatters
+import com.example.util.PhotoStorageHelper
+import kotlinx.coroutines.launch
+import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NewOrderScreen(
+    spareParts: List<SparePart>,
     generateUniqueCode: suspend () -> String,
     onSaveOrder: (
         orderCode: String,
@@ -100,10 +123,18 @@ fun NewOrderScreen(
         estimatedDeliveryMillis: Long,
         estimatedBudget: Double,
         internalPartCost: Double,
-        receptionCheck: Map<CheckItemKey, CheckStatus>
+        receptionCheck: Map<CheckItemKey, CheckStatus>,
+        unlockPinOrPassword: String,
+        unlockPattern: List<Int>,
+        photoPaths: List<String>,
+        usedSparePartId: Long?,
+        usedSparePartName: String
     ) -> Unit,
     onBackClick: () -> Unit
 ) {
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+
     val createdAtMillis = remember { System.currentTimeMillis() }
     var orderCode by remember { mutableStateOf(OrderCodeGenerator.generate()) }
 
@@ -120,11 +151,55 @@ fun NewOrderScreen(
     }
     var budgetText by remember { mutableStateOf("") }
     var internalCostText by remember { mutableStateOf("") }
-    var receptionCheck by remember { mutableStateOf(defaultReceptionCheck()) }
+    var selectedSparePart by remember { mutableStateOf<SparePart?>(null) }
+    var showSparePartPicker by remember { mutableStateOf(false) }
 
+    var accessSectionExpanded by remember { mutableStateOf(false) }
+    var unlockPinOrPassword by remember { mutableStateOf("") }
+    var unlockPattern by remember { mutableStateOf<List<Int>>(emptyList()) }
+    var photoPaths by remember { mutableStateOf<List<String>>(emptyList()) }
+    var showPhotoSourceDialog by remember { mutableStateOf(false) }
+    var previewPhotoPath by remember { mutableStateOf<String?>(null) }
+    var pendingCameraFile by remember { mutableStateOf<File?>(null) }
+
+    var receptionCheck by remember { mutableStateOf(defaultReceptionCheck()) }
     var showDatePicker by remember { mutableStateOf(false) }
     var validationAttempted by remember { mutableStateOf(false) }
     var isSaving by remember { mutableStateOf(false) }
+
+    val takePictureLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success ->
+        val file = pendingCameraFile
+        pendingCameraFile = null
+        if (success && file != null && file.exists() && file.length() > 0L) {
+            photoPaths = photoPaths + file.absolutePath
+        } else if (file != null) {
+            file.delete()
+        }
+    }
+
+    val pickMultipleMediaLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 5)
+    ) { uris: List<Uri> ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        coroutineScope.launch {
+            val savedPaths = mutableListOf<String>()
+            uris.forEach { uri ->
+                PhotoStorageHelper.copyPickedPhotoToInternalStorage(context, uri)
+                    .onSuccess { savedPaths.add(it) }
+            }
+            if (savedPaths.isNotEmpty()) {
+                photoPaths = photoPaths + savedPaths
+            } else {
+                Toast.makeText(
+                    context,
+                    "No se pudieron guardar las fotos seleccionadas.",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+    }
 
     val parsedBudget = budgetText.replace(",", ".").toDoubleOrNull()
     val parsedPartCost = internalCostText.replace(",", ".").toDoubleOrNull() ?: 0.0
@@ -134,6 +209,104 @@ fun NewOrderScreen(
     val modelError = validationAttempted && deviceModel.isBlank()
     val issueError = validationAttempted && reportedIssue.isBlank()
     val budgetError = validationAttempted && (parsedBudget == null || parsedBudget < 0.0)
+
+    if (showSparePartPicker) {
+        SparePartPickerDialog(
+            spareParts = spareParts,
+            selectedPartId = selectedSparePart?.id,
+            onSelectPart = { part ->
+                selectedSparePart = part
+                if (part != null) {
+                    internalCostText = part.unitCost.toString()
+                }
+            },
+            onDismiss = { showSparePartPicker = false }
+        )
+    }
+
+    if (showPhotoSourceDialog) {
+        AlertDialog(
+            onDismissRequest = { showPhotoSourceDialog = false },
+            containerColor = WorkshopSurface,
+            title = {
+                Text(
+                    text = "Adjuntar fotos del equipo",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = InkPrimary
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(
+                        onClick = {
+                            showPhotoSourceDialog = false
+                            val (file, uri) = PhotoStorageHelper.createCameraPhotoDestination(context)
+                            pendingCameraFile = file
+                            runCatching {
+                                takePictureLauncher.launch(uri)
+                            }.onFailure {
+                                file.delete()
+                                pendingCameraFile = null
+                                Toast.makeText(
+                                    context,
+                                    "No se pudo abrir la cámara.",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = CobaltPrimary,
+                            contentColor = Color.White
+                        ),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("photo_source_camera_button")
+                    ) {
+                        Icon(Icons.Filled.AddAPhoto, contentDescription = null, tint = Color.White)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Tomar foto con la cámara", color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+
+                    Button(
+                        onClick = {
+                            showPhotoSourceDialog = false
+                            pickMultipleMediaLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = TechCyanSecondary,
+                            contentColor = Color.White
+                        ),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("photo_source_gallery_button")
+                    ) {
+                        Icon(Icons.Filled.PhotoLibrary, contentDescription = null, tint = Color.White)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Elegir de la galería", color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showPhotoSourceDialog = false }) {
+                    Text("Cancelar", color = InkSecondary)
+                }
+            }
+        )
+    }
+
+    if (previewPhotoPath != null) {
+        FullScreenPhotoDialog(
+            photoPath = previewPhotoPath!!,
+            onDismiss = { previewPhotoPath = null }
+        )
+    }
 
     if (showDatePicker) {
         val datePickerState = rememberDatePickerState(
@@ -369,7 +542,73 @@ fun NewOrderScreen(
                             }
                         }
 
-                        // Customer price & Internal spare part cost
+                        // Optional inventory spare part selector
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = "Usar repuesto del inventario (opcional)",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = InkPrimary
+                            )
+                            Surface(
+                                color = if (selectedSparePart != null) CobaltContainer else WorkshopBackground,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (selectedSparePart != null) CobaltPrimary else InkOutline
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { showSparePartPicker = true }
+                                    .testTag("select_spare_part_button")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Inventory2,
+                                            contentDescription = null,
+                                            tint = CobaltPrimary
+                                        )
+                                        Column {
+                                            Text(
+                                                text = selectedSparePart?.name ?: "Seleccionar repuesto...",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (selectedSparePart != null) OnCobaltContainer else InkSecondary
+                                            )
+                                            if (selectedSparePart != null) {
+                                                Text(
+                                                    text = "Se descontará 1 unidad de stock al guardar",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = OnCobaltContainer
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Surface(
+                                        color = CobaltPrimary,
+                                        shape = RoundedCornerShape(8.dp)
+                                    ) {
+                                        Text(
+                                            text = if (selectedSparePart != null) "Cambiar" else "Elegir",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
                         WorkshopTextField(
                             value = budgetText,
                             onValueChange = { budgetText = it },
@@ -426,6 +665,120 @@ fun NewOrderScreen(
                                         color = if (positive) EmeraldGreen else CrimsonRed
                                     )
                                 }
+                            }
+                        }
+                    }
+                }
+
+                // Collapsible section: Acceso y Estado Físico
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = WorkshopSurface),
+                    border = BorderStroke(1.dp, InkOutline),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { accessSectionExpanded = !accessSectionExpanded }
+                                .padding(16.dp)
+                                .testTag("access_physical_section_header"),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Acceso y Estado Físico",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = InkPrimary
+                                )
+                                Text(
+                                    text = "PIN/contraseña, patrón visual 3x3 y fotos al ingresar",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = InkSecondary
+                                )
+                            }
+                            Icon(
+                                imageVector = if (accessSectionExpanded) {
+                                    Icons.Filled.ExpandLess
+                                } else {
+                                    Icons.Filled.ExpandMore
+                                },
+                                contentDescription = if (accessSectionExpanded) "Contraer" else "Expandir",
+                                tint = CobaltPrimary
+                            )
+                        }
+
+                        AnimatedVisibility(visible = accessSectionExpanded) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                HorizontalDivider(color = InkOutline.copy(alpha = 0.6f))
+
+                                WorkshopTextField(
+                                    value = unlockPinOrPassword,
+                                    onValueChange = { unlockPinOrPassword = it },
+                                    label = "PIN / Contraseña de desbloqueo",
+                                    placeholder = "Ej. 1234 o clave alfanumérica",
+                                    leadingIcon = {
+                                        Icon(Icons.Filled.Pin, contentDescription = null, tint = CobaltPrimary)
+                                    },
+                                    modifier = Modifier.testTag("unlock_pin_input")
+                                )
+
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        text = "Patrón de desbloqueo (cuadrícula 3x3)",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = InkPrimary
+                                    )
+                                    PatternLockGrid(
+                                        pattern = unlockPattern,
+                                        isReadOnly = false,
+                                        onPatternChange = { unlockPattern = it }
+                                    )
+                                }
+
+                                HorizontalDivider(color = InkOutline.copy(alpha = 0.6f))
+
+                                OutlinedButton(
+                                    onClick = { showPhotoSourceDialog = true },
+                                    border = BorderStroke(1.dp, CobaltPrimary),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("attach_photos_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.AddAPhoto,
+                                        contentDescription = null,
+                                        tint = CobaltPrimary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "Adjuntar fotos del equipo (${photoPaths.size})",
+                                        fontWeight = FontWeight.Bold,
+                                        color = CobaltPrimary
+                                    )
+                                }
+
+                                DevicePhotosRow(
+                                    photoPaths = photoPaths,
+                                    canRemove = true,
+                                    onRemovePhoto = { pathToRemove ->
+                                        photoPaths = photoPaths.filterNot { it == pathToRemove }
+                                        PhotoStorageHelper.deletePhotoIfExists(pathToRemove)
+                                    },
+                                    onPhotoClick = { path -> previewPhotoPath = path }
+                                )
                             }
                         }
                     }
@@ -490,7 +843,12 @@ fun NewOrderScreen(
                                 estimatedDeliveryMillis,
                                 parsedBudget,
                                 parsedPartCost,
-                                receptionCheck
+                                receptionCheck,
+                                unlockPinOrPassword,
+                                unlockPattern,
+                                photoPaths,
+                                selectedSparePart?.id,
+                                selectedSparePart?.name.orEmpty()
                             )
                         }
                     },

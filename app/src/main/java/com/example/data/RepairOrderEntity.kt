@@ -28,7 +28,12 @@ data class RepairOrderEntity(
     val receptionCheckSerialized: String,
     val status: OrderStatus,
     val repairNotes: String,
-    val updatedAtMillis: Long
+    val updatedAtMillis: Long,
+    val unlockPinOrPassword: String = "",
+    val unlockPatternSerialized: String = "",
+    val photoPathsSerialized: String = "",
+    val usedSparePartId: Long? = null,
+    val usedSparePartName: String = ""
 )
 
 class RepairOrderConverters {
@@ -64,6 +69,26 @@ object ReceptionCheckSerializer {
     }
 }
 
+object PatternAndPhotoSerializer {
+    fun serializePattern(pattern: List<Int>): String =
+        pattern.filter { it in 0..8 }.joinToString(separator = ",")
+
+    fun deserializePattern(raw: String): List<Int> {
+        if (raw.isBlank()) return emptyList()
+        return raw.split(",")
+            .mapNotNull { it.trim().toIntOrNull() }
+            .filter { it in 0..8 }
+    }
+
+    fun serializePaths(paths: List<String>): String =
+        paths.map { it.trim() }.filter { it.isNotEmpty() }.joinToString(separator = "|")
+
+    fun deserializePaths(raw: String): List<String> {
+        if (raw.isBlank()) return emptyList()
+        return raw.split("|").map { it.trim() }.filter { it.isNotEmpty() }
+    }
+}
+
 fun RepairOrderEntity.toDomain(): RepairOrder = RepairOrder(
     id = id,
     orderCode = orderCode,
@@ -78,7 +103,12 @@ fun RepairOrderEntity.toDomain(): RepairOrder = RepairOrder(
     receptionCheck = ReceptionCheckSerializer.deserialize(receptionCheckSerialized),
     status = status,
     repairNotes = repairNotes,
-    updatedAtMillis = updatedAtMillis
+    updatedAtMillis = updatedAtMillis,
+    unlockPinOrPassword = unlockPinOrPassword,
+    unlockPattern = PatternAndPhotoSerializer.deserializePattern(unlockPatternSerialized),
+    photoPaths = PatternAndPhotoSerializer.deserializePaths(photoPathsSerialized),
+    usedSparePartId = usedSparePartId,
+    usedSparePartName = usedSparePartName
 )
 
 fun RepairOrder.toEntity(): RepairOrderEntity = RepairOrderEntity(
@@ -95,5 +125,10 @@ fun RepairOrder.toEntity(): RepairOrderEntity = RepairOrderEntity(
     receptionCheckSerialized = ReceptionCheckSerializer.serialize(receptionCheck),
     status = status,
     repairNotes = repairNotes,
-    updatedAtMillis = updatedAtMillis
+    updatedAtMillis = updatedAtMillis,
+    unlockPinOrPassword = unlockPinOrPassword,
+    unlockPatternSerialized = PatternAndPhotoSerializer.serializePattern(unlockPattern),
+    photoPathsSerialized = PatternAndPhotoSerializer.serializePaths(photoPaths),
+    usedSparePartId = usedSparePartId,
+    usedSparePartName = usedSparePartName
 )

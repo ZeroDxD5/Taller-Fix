@@ -7,6 +7,7 @@ import com.example.model.CheckItemKey
 import com.example.model.CheckStatus
 import com.example.model.OrderStatus
 import com.example.model.RepairOrder
+import com.example.model.SparePart
 import com.example.model.defaultReceptionCheck
 import com.squareup.moshi.JsonClass
 import com.squareup.moshi.Moshi
@@ -29,16 +30,36 @@ data class BackupOrderDto(
     val receptionCheck: Map<String, String> = emptyMap(),
     val status: String,
     val repairNotes: String = "",
+    val updatedAtMillis: Long,
+    val unlockPinOrPassword: String = "",
+    val unlockPattern: List<Int> = emptyList(),
+    val photoPaths: List<String> = emptyList(),
+    val usedSparePartId: Long? = null,
+    val usedSparePartName: String = ""
+)
+
+@JsonClass(generateAdapter = true)
+data class BackupSparePartDto(
+    val name: String,
+    val compatibleModel: String,
+    val stockQuantity: Int,
+    val unitCost: Double,
     val updatedAtMillis: Long
 )
 
 @JsonClass(generateAdapter = true)
 data class BackupPayloadDto(
-    val schemaVersion: Int = 1,
+    val schemaVersion: Int = 2,
     val app: String = "TallerFix",
     val exportedAtMillis: Long,
     val totalOrders: Int,
-    val orders: List<BackupOrderDto>
+    val orders: List<BackupOrderDto>,
+    val spareParts: List<BackupSparePartDto> = emptyList()
+)
+
+data class ParsedBackupData(
+    val orders: List<RepairOrder>,
+    val spareParts: List<SparePart>
 )
 
 object BackupManager {
@@ -50,6 +71,7 @@ object BackupManager {
 
     fun serializeOrdersToJson(
         orders: List<RepairOrder>,
+        spareParts: List<SparePart> = emptyList(),
         exportedAtMillis: Long = System.currentTimeMillis()
     ): String {
         val dtoOrders = orders.map { order ->
@@ -68,20 +90,35 @@ object BackupManager {
                 },
                 status = order.status.name,
                 repairNotes = order.repairNotes,
-                updatedAtMillis = order.updatedAtMillis
+                updatedAtMillis = order.updatedAtMillis,
+                unlockPinOrPassword = order.unlockPinOrPassword,
+                unlockPattern = order.unlockPattern,
+                photoPaths = order.photoPaths,
+                usedSparePartId = order.usedSparePartId,
+                usedSparePartName = order.usedSparePartName
+            )
+        }
+        val dtoParts = spareParts.map { part ->
+            BackupSparePartDto(
+                name = part.name,
+                compatibleModel = part.compatibleModel,
+                stockQuantity = part.stockQuantity,
+                unitCost = part.unitCost,
+                updatedAtMillis = part.updatedAtMillis
             )
         }
         val payload = BackupPayloadDto(
-            schemaVersion = 1,
+            schemaVersion = 2,
             app = "TallerFix",
             exportedAtMillis = exportedAtMillis,
             totalOrders = dtoOrders.size,
-            orders = dtoOrders
+            orders = dtoOrders,
+            spareParts = dtoParts
         )
         return payloadAdapter.toJson(payload)
     }
 
-    fun parseOrdersFromJson(rawJson: String): Result<List<RepairOrder>> {
+    fun parseBackupFromJson(rawJson: String): Result<ParsedBackupData> {
         if (rawJson.isBlank()) {
             return Result.failure(IllegalArgumentException("El archivo seleccionado está vacío."))
         }
@@ -93,7 +130,7 @@ object BackupManager {
                 throw IllegalArgumentException("El archivo no corresponde a un respaldo de TallerFix.")
             }
 
-            payload.orders.map { dto ->
+            val orders = payload.orders.map { dto ->
                 require(dto.orderCode.isNotBlank()) { "Hay una orden sin código en el respaldo." }
                 val checkMap = defaultReceptionCheck().toMutableMap()
                 dto.receptionCheck.forEach { (keyStr, statusStr) ->
@@ -120,19 +157,38 @@ object BackupManager {
                     receptionCheck = checkMap,
                     status = parsedStatus,
                     repairNotes = dto.repairNotes,
+                    updatedAtMillis = dto.updatedAtMillis,
+                    unlockPinOrPassword = dto.unlockPinOrPassword,
+                    unlockPattern = dto.unlockPattern.filter { it in 0..8 },
+                    photoPaths = dto.photoPaths.filter { it.isNotBlank() },
+                    usedSparePartId = dto.usedSparePartId,
+                    usedSparePartName = dto.usedSparePartName
+                )
+            }
+
+            val spareParts = payload.spareParts.map { dto ->
+                SparePart(
+                    id = 0L,
+                    name = dto.name,
+                    compatibleModel = dto.compatibleModel,
+                    stockQuantity = dto.stockQuantity.coerceAtLeast(0),
+                    unitCost = dto.unitCost.coerceAtLeast(0.0),
                     updatedAtMillis = dto.updatedAtMillis
                 )
             }
+
+            ParsedBackupData(orders = orders, spareParts = spareParts)
         }
     }
 
     suspend fun writeBackupToUri(
         context: Context,
         uri: Uri,
-        orders: List<RepairOrder>
+        orders: List<RepairOrder>,
+        spareParts: List<SparePart> = emptyList()
     ): Result<Int> = withContext(Dispatchers.IO) {
         runCatching {
-            val json = serializeOrdersToJson(orders)
+            val json = serializeOrdersToJson(orders = orders, spareParts = spareParts)
             val outputStream = context.contentResolver.openOutputStream(uri)
                 ?: throw IllegalStateException("No se pudo abrir el archivo de destino para escritura.")
             outputStream.use { stream ->
@@ -146,14 +202,14 @@ object BackupManager {
     suspend fun readBackupFromUri(
         context: Context,
         uri: Uri
-    ): Result<List<RepairOrder>> = withContext(Dispatchers.IO) {
+    ): Result<ParsedBackupData> = withContext(Dispatchers.IO) {
         runCatching {
             val inputStream = context.contentResolver.openInputStream(uri)
                 ?: throw IllegalStateException("No se pudo leer el archivo seleccionado.")
             val rawJson = inputStream.use { stream ->
                 BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).readText()
             }
-            parseOrdersFromJson(rawJson).getOrThrow()
+            parseBackupFromJson(rawJson).getOrThrow()
         }
     }
 

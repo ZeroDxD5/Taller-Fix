@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">TallerFix</string>
+    <string name="widget_name">Resumen TallerFix</string>
+    <string name="widget_description">Muestra pendientes, entregas para hoy y acceso directo a nueva orden.</string>
 </resources>

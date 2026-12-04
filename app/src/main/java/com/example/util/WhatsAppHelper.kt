@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import com.example.model.CheckItemKey
 import com.example.model.CheckStatus
+import com.example.model.OrderStatus
 import com.example.model.RepairOrder
 import com.example.model.WARRANTY_CONDITIONS_TEXT
 
@@ -52,17 +53,63 @@ object WhatsAppHelper {
         }
     }
 
-    fun sanitizePhoneForWhatsApp(rawPhone: String): String {
-        val digitsOnly = rawPhone.filter { it.isDigit() }
-        return digitsOnly
+    fun buildStatusNotificationMessage(
+        order: RepairOrder,
+        statusOverride: OrderStatus = order.status,
+        priceOverride: Double = order.estimatedBudget
+    ): String {
+        return when (statusOverride) {
+            OrderStatus.RECIBIDO,
+            OrderStatus.EN_DIAGNOSTICO,
+            OrderStatus.EN_REPARACION ->
+                "Hola ${order.clientName}, te informamos que tu ${order.deviceModel} (Orden #${order.orderCode}) ya está siendo revisado en nuestro taller."
+
+            OrderStatus.ESPERANDO_REPUESTO ->
+                "Hola ${order.clientName}, ya gestionamos el repuesto para tu ${order.deviceModel} (Orden #${order.orderCode}). Te avisamos apenas llegue."
+
+            OrderStatus.LISTO_PARA_ENTREGAR ->
+                "Hola ${order.clientName}, ¡buenas noticias! Tu ${order.deviceModel} (Orden #${order.orderCode}) ya está reparado y probado. El total es ${Formatters.formatCurrency(priceOverride)}. ¡Te esperamos para retirarlo!"
+
+            OrderStatus.ENTREGADO ->
+                "Hola ${order.clientName}, gracias por retirar tu ${order.deviceModel} (Orden #${order.orderCode}). Recuerda que cuentas con 30 días de garantía sobre la reparación realizada."
+        }
     }
 
-    fun openWhatsAppReceipt(context: Context, order: RepairOrder): Result<Unit> {
-        val sanitizedPhone = sanitizePhoneForWhatsApp(order.clientPhone)
+    fun sanitizePhoneForWhatsApp(rawPhone: String): String =
+        rawPhone.filter { it.isDigit() }
+
+    fun openWhatsAppReceipt(context: Context, order: RepairOrder): Result<Unit> =
+        launchWhatsAppWithMessage(
+            context = context,
+            rawPhone = order.clientPhone,
+            message = buildReceiptMessage(order)
+        )
+
+    fun openWhatsAppStatusNotification(
+        context: Context,
+        order: RepairOrder,
+        statusOverride: OrderStatus = order.status,
+        priceOverride: Double = order.estimatedBudget
+    ): Result<Unit> =
+        launchWhatsAppWithMessage(
+            context = context,
+            rawPhone = order.clientPhone,
+            message = buildStatusNotificationMessage(
+                order = order,
+                statusOverride = statusOverride,
+                priceOverride = priceOverride
+            )
+        )
+
+    private fun launchWhatsAppWithMessage(
+        context: Context,
+        rawPhone: String,
+        message: String
+    ): Result<Unit> {
+        val sanitizedPhone = sanitizePhoneForWhatsApp(rawPhone)
         if (sanitizedPhone.isBlank()) {
             return Result.failure(IllegalArgumentException("El número de teléfono del cliente no es válido."))
         }
-        val message = buildReceiptMessage(order)
         val encodedText = Uri.encode(message)
         val uri = Uri.parse("https://wa.me/$sanitizedPhone?text=$encodedText")
 
@@ -79,7 +126,6 @@ object WhatsAppHelper {
             context.startActivity(baseIntent)
             Result.success(Unit)
         } catch (_: ActivityNotFoundException) {
-            // Fallback without package restriction (opens browser or any capable handler)
             try {
                 val fallbackIntent = Intent(Intent.ACTION_VIEW, uri).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

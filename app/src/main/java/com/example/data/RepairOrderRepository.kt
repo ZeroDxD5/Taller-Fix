@@ -1,8 +1,10 @@
 package com.example.data
 
+import androidx.room.withTransaction
 import com.example.model.OrderCodeGenerator
 import com.example.model.OrderStatus
 import com.example.model.RepairOrder
+import com.example.model.SparePart
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -14,10 +16,16 @@ enum class RestoreMode {
 data class RestoreSummary(
     val importedCount: Int,
     val skippedDuplicatesCount: Int,
+    val importedSparePartsCount: Int,
     val mode: RestoreMode
 )
 
-class RepairOrderRepository(private val dao: RepairOrderDao) {
+class RepairOrderRepository(
+    private val dao: RepairOrderDao,
+    private val sparePartDao: SparePartDao? = null,
+    private val database: TallerFixDatabase? = null,
+    private val onOrdersChanged: (() -> Unit)? = null
+) {
     val allOrders: Flow<List<RepairOrder>> =
         dao.getAllOrders().map { entities -> entities.map { it.toDomain() } }
 
@@ -33,7 +41,21 @@ class RepairOrderRepository(private val dao: RepairOrderDao) {
     }
 
     suspend fun createOrder(order: RepairOrder): Long {
-        return dao.insertOrder(order.toEntity())
+        val block: suspend () -> Long = {
+            val insertedId = dao.insertOrder(order.toEntity())
+            val partId = order.usedSparePartId
+            if (partId != null && sparePartDao != null) {
+                sparePartDao.decrementStockIfAvailable(partId, System.currentTimeMillis())
+            }
+            insertedId
+        }
+        val newId = if (database != null) {
+            database.withTransaction { block() }
+        } else {
+            block()
+        }
+        onOrdersChanged?.invoke()
+        return newId
     }
 
     suspend fun updateTechnicalDetails(
@@ -41,55 +63,126 @@ class RepairOrderRepository(private val dao: RepairOrderDao) {
         newStatus: OrderStatus,
         repairNotes: String,
         estimatedBudget: Double,
-        internalPartCost: Double
+        internalPartCost: Double,
+        newlySelectedSparePartId: Long? = null,
+        newlySelectedSparePartName: String? = null
     ) {
-        val current = dao.getOrderById(orderId) ?: return
-        dao.updateOrder(
-            current.copy(
-                status = newStatus,
-                repairNotes = repairNotes,
-                estimatedBudget = estimatedBudget,
-                internalPartCost = internalPartCost,
-                updatedAtMillis = System.currentTimeMillis()
-            )
-        )
+        val block: suspend () -> Unit = {
+            val current = dao.getOrderById(orderId)
+            if (current != null) {
+                var finalPartId = current.usedSparePartId
+                var finalPartName = current.usedSparePartName
+
+                if (newlySelectedSparePartId != null &&
+                    newlySelectedSparePartId != current.usedSparePartId
+                ) {
+                    sparePartDao?.decrementStockIfAvailable(
+                        newlySelectedSparePartId,
+                        System.currentTimeMillis()
+                    )
+                    finalPartId = newlySelectedSparePartId
+                    finalPartName = newlySelectedSparePartName.orEmpty()
+                } else if (newlySelectedSparePartId == null && newlySelectedSparePartName == "") {
+                    finalPartId = null
+                    finalPartName = ""
+                }
+
+                dao.updateOrder(
+                    current.copy(
+                        status = newStatus,
+                        repairNotes = repairNotes,
+                        estimatedBudget = estimatedBudget,
+                        internalPartCost = internalPartCost,
+                        usedSparePartId = finalPartId,
+                        usedSparePartName = finalPartName,
+                        updatedAtMillis = System.currentTimeMillis()
+                    )
+                )
+            }
+        }
+        if (database != null) {
+            database.withTransaction { block() }
+        } else {
+            block()
+        }
+        onOrdersChanged?.invoke()
     }
 
-    suspend fun restoreOrders(orders: List<RepairOrder>, mode: RestoreMode): RestoreSummary {
+    suspend fun restoreOrders(
+        orders: List<RepairOrder>,
+        spareParts: List<SparePart>,
+        mode: RestoreMode
+    ): RestoreSummary {
         val normalizedEntities = orders
             .distinctBy { it.orderCode.trim().uppercase() }
             .map { it.copy(id = 0L, orderCode = it.orderCode.trim().uppercase()).toEntity() }
 
-        return when (mode) {
-            RestoreMode.MERGE_SKIP_DUPLICATES -> {
-                val existingCodes = dao.getAllOrderCodes().map { it.trim().uppercase() }.toSet()
-                val toInsert = normalizedEntities.filter { it.orderCode !in existingCodes }
-                val insertedIds = if (toInsert.isNotEmpty()) {
-                    dao.insertOrdersIgnore(toInsert)
-                } else {
-                    emptyList()
+        val block: suspend () -> RestoreSummary = {
+            var importedParts = 0
+            if (sparePartDao != null && spareParts.isNotEmpty()) {
+                when (mode) {
+                    RestoreMode.REPLACE_ALL -> {
+                        sparePartDao.deleteAll()
+                        sparePartDao.insertSpareParts(spareParts.map { it.copy(id = 0L).toEntity() })
+                        importedParts = spareParts.size
+                    }
+                    RestoreMode.MERGE_SKIP_DUPLICATES -> {
+                        val existingKeys = sparePartDao.getAllSparePartsSnapshot()
+                            .map { "${it.name.trim().lowercase()}|${it.compatibleModel.trim().lowercase()}" }
+                            .toSet()
+                        val newParts = spareParts.filter {
+                            "${it.name.trim().lowercase()}|${it.compatibleModel.trim().lowercase()}" !in existingKeys
+                        }
+                        if (newParts.isNotEmpty()) {
+                            sparePartDao.insertSpareParts(newParts.map { it.copy(id = 0L).toEntity() })
+                        }
+                        importedParts = newParts.size
+                    }
                 }
-                val importedCount = insertedIds.count { it > 0L }
-                val skippedCount = orders.size - importedCount
-                RestoreSummary(
-                    importedCount = importedCount,
-                    skippedDuplicatesCount = skippedCount.coerceAtLeast(0),
-                    mode = mode
-                )
             }
 
-            RestoreMode.REPLACE_ALL -> {
-                dao.replaceAllOrders(normalizedEntities)
-                RestoreSummary(
-                    importedCount = normalizedEntities.size,
-                    skippedDuplicatesCount = (orders.size - normalizedEntities.size).coerceAtLeast(0),
-                    mode = mode
-                )
+            when (mode) {
+                RestoreMode.MERGE_SKIP_DUPLICATES -> {
+                    val existingCodes = dao.getAllOrderCodes().map { it.trim().uppercase() }.toSet()
+                    val toInsert = normalizedEntities.filter { it.orderCode !in existingCodes }
+                    val insertedIds = if (toInsert.isNotEmpty()) {
+                        dao.insertOrdersIgnore(toInsert)
+                    } else {
+                        emptyList()
+                    }
+                    val importedCount = insertedIds.count { it > 0L }
+                    val skippedCount = orders.size - importedCount
+                    RestoreSummary(
+                        importedCount = importedCount,
+                        skippedDuplicatesCount = skippedCount.coerceAtLeast(0),
+                        importedSparePartsCount = importedParts,
+                        mode = mode
+                    )
+                }
+
+                RestoreMode.REPLACE_ALL -> {
+                    dao.replaceAllOrders(normalizedEntities)
+                    RestoreSummary(
+                        importedCount = normalizedEntities.size,
+                        skippedDuplicatesCount = (orders.size - normalizedEntities.size).coerceAtLeast(0),
+                        importedSparePartsCount = importedParts,
+                        mode = mode
+                    )
+                }
             }
         }
+
+        val summary = if (database != null) {
+            database.withTransaction { block() }
+        } else {
+            block()
+        }
+        onOrdersChanged?.invoke()
+        return summary
     }
 
     suspend fun deleteOrder(orderId: Long) {
         dao.deleteOrderById(orderId)
+        onOrdersChanged?.invoke()
     }
 }
