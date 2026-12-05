@@ -31,13 +31,16 @@ jobs:
           APP_RELEASE_URL: ${{ secrets.TALLERFIX_RELEASE_URL }}
           GITHUB_UPDATE_TOKEN: ${{ secrets.TALLERFIX_UPDATE_TOKEN }}
           GITHUB_RELEASE_URL: ${{ secrets.TALLERFIX_RELEASE_URL }}
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           APP_VERSION_NAME: 1.0.${{ github.run_number }}
           APP_VERSION_CODE: ${{ github.run_number }}
-
         run: |
           PROJECT_DIR=$(find . -maxdepth 3 \( -name "settings.gradle" -o -name "settings.gradle.kts" \) -printf '%h\n' | head -n 1)
           cd "$PROJECT_DIR"
-          keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -startdate "2024/01/01 00:00:00" -dname "CN=Android Debug,O=Android,C=US"
+          echo "$KEYSTORE_BASE64" | base64 -d > debug.keystore
+          keytool -changealias -keystore debug.keystore -storepass tallerfix2026 -alias tallerfix -destalias androiddebugkey -keypass tallerfix2026
+          keytool -storepasswd -keystore debug.keystore -storepass tallerfix2026 -new android
+          keytool -keypasswd -keystore debug.keystore -storepass android -alias androiddebugkey -keypass tallerfix2026 -new android
           gradle assembleDebug
 
       - name: Publish GitHub Release
