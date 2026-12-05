@@ -1,0 +1,17 @@
+name: Generar Keystore Fijo
+on:
+  workflow_dispatch:
+
+jobs:
+  crear-clave:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Generar Keystore y convertir a Base64
+        run: |
+          keytool -genkey -v -keystore tallerfix.keystore -storepass tallerfix2026 -alias tallerfix -keypass tallerfix2026 -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=TallerFix,O=TallerFix,C=AR"
+          base64 -w 0 tallerfix.keystore > keystore_base64.txt
+      - name: Subir archivo temporal
+        uses: actions/upload-artifact@v4
+        with:
+          name: firma-fija-tallerfix
+          path: keystore_base64.txt
