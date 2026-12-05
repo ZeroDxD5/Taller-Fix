@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.comparator.ComparatorFilterSorter
 import com.example.comparator.SupplierSearchEngine
 import com.example.data.DiagnosticRepository
@@ -720,7 +721,11 @@ class TallerFixViewModel(
         }
         viewModelScope.launch {
             _updateState.value = UpdateState.Checking
-            _updateState.value = updater.checkForUpdate()
+            _updateState.value = updater.checkForUpdate(
+                releaseUrl = BuildConfig.APP_RELEASE_URL,
+                token = BuildConfig.APP_UPDATE_TOKEN,
+                installedVersion = BuildConfig.VERSION_NAME
+            )
         }
     }
 
@@ -733,7 +738,11 @@ class TallerFixViewModel(
                 downloadedBytes = 0L,
                 totalBytes = release.apkAsset?.sizeBytes ?: 0L
             )
-            val result = updater.downloadApk(context.applicationContext, release) { percent, downloaded, total ->
+            val result = updater.downloadApk(
+                context = context.applicationContext,
+                release = release,
+                token = BuildConfig.APP_UPDATE_TOKEN
+            ) { percent, downloaded, total ->
                 _updateState.value = UpdateState.Downloading(
                     release = release,
                     progressPercent = percent,

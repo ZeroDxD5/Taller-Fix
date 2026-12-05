@@ -122,6 +122,15 @@ class TallerFixUnitTest {
     }
 
     @Test
+    fun buildConfig_exposesDefaultReleaseUrlAndUpdateToken() {
+        assertEquals(
+            "https://api.github.com/repos/ZeroDxD5/Taller-Fix/releases/latest",
+            BuildConfig.APP_RELEASE_URL
+        )
+        assertNotNull(BuildConfig.APP_UPDATE_TOKEN)
+    }
+
+    @Test
     fun whatsAppMessage_containsRequiredReceiptInfoAndExcludesInternalCostAndNetProfit() {
         val order = RepairOrder(
             id = 1L,

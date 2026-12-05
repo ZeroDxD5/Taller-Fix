@@ -19,6 +19,24 @@ android {
     versionCode = System.getenv("APP_VERSION_CODE")?.toIntOrNull() ?: 1
     versionName = System.getenv("APP_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.0.0"
 
+    val releaseUrl = System.getenv("APP_RELEASE_URL")?.takeIf { it.isNotBlank() }
+      ?: System.getenv("GITHUB_RELEASE_URL")?.takeIf { it.isNotBlank() }
+      ?: "https://api.github.com/repos/ZeroDxD5/Taller-Fix/releases/latest"
+    val updateToken = System.getenv("APP_UPDATE_TOKEN")?.takeIf { it.isNotBlank() }
+      ?: System.getenv("GITHUB_UPDATE_TOKEN")?.takeIf { it.isNotBlank() }
+      ?: ""
+
+    buildConfigField(
+      "String",
+      "APP_RELEASE_URL",
+      "\"${releaseUrl.replace("\\", "\\\\").replace("\"", "\\\"")}\""
+    )
+    buildConfigField(
+      "String",
+      "APP_UPDATE_TOKEN",
+      "\"${updateToken.replace("\\", "\\\\").replace("\"", "\\\"")}\""
+    )
+
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
@@ -76,6 +94,8 @@ secrets {
   propertiesFileName = ".env"
   defaultPropertiesFileName = ".env.example"
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
+  ignoreList.add("APP_RELEASE_URL")
+  ignoreList.add("APP_UPDATE_TOKEN")
 }
 
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }

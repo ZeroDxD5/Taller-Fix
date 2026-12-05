@@ -101,7 +101,8 @@ class GitHubUpdater(
 
     companion object {
         private const val USER_AGENT = "Android-App"
-        private const val PLACEHOLDER_OWNER_URL = "https://api.github.com/repos/OWNER/TallerFix/releases/latest"
+        const val DEFAULT_RELEASE_URL =
+            "https://api.github.com/repos/ZeroDxD5/Taller-Fix/releases/latest"
         private const val PLACEHOLDER_TOKEN = "YOUR_GITHUB_TOKEN"
 
         fun defaultOkHttpClient(): OkHttpClient = OkHttpClient.Builder()
@@ -117,10 +118,10 @@ class GitHubUpdater(
         token: String = BuildConfig.APP_UPDATE_TOKEN,
         installedVersion: String = BuildConfig.VERSION_NAME
     ): UpdateState = withContext(Dispatchers.IO) {
-        val trimmedUrl = releaseUrl.trim()
-        if (trimmedUrl.isBlank() || (!trimmedUrl.startsWith("https://") && !trimmedUrl.startsWith("http://"))) {
+        val trimmedUrl = releaseUrl.trim().ifBlank { DEFAULT_RELEASE_URL }
+        if (!trimmedUrl.startsWith("https://") && !trimmedUrl.startsWith("http://")) {
             return@withContext UpdateState.Error(
-                "La URL de actualizaciones (APP_RELEASE_URL) no está configurada correctamente."
+                "La URL de actualizaciones (APP_RELEASE_URL) no es válida."
             )
         }
 
@@ -139,11 +140,7 @@ class GitHubUpdater(
                 if (!response.isSuccessful) {
                     val errorMsg = when (response.code) {
                         401, 403 -> "Acceso denegado (${response.code}). Verifica APP_UPDATE_TOKEN en Secrets."
-                        404 -> if (trimmedUrl == PLACEHOLDER_OWNER_URL) {
-                            "Repositorio no configurado. Define APP_RELEASE_URL y APP_UPDATE_TOKEN en Secrets."
-                        } else {
-                            "No se encontró el release en GitHub (HTTP 404). Verifica APP_RELEASE_URL."
-                        }
+                        404 -> "No se encontró ningún release publicado en GitHub (HTTP 404)."
                         else -> "Error al consultar actualizaciones (HTTP ${response.code})."
                     }
                     return@withContext UpdateState.Error(errorMsg)
