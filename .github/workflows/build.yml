@@ -37,10 +37,9 @@ jobs:
         run: |
           PROJECT_DIR=$(find . -maxdepth 3 \( -name "settings.gradle" -o -name "settings.gradle.kts" \) -printf '%h\n' | head -n 1)
           cd "$PROJECT_DIR"
-          echo "$KEYSTORE_BASE64" | base64 -d > debug.keystore
-          keytool -changealias -keystore debug.keystore -storepass tallerfix2026 -alias tallerfix -destalias androiddebugkey -keypass tallerfix2026
-          keytool -storepasswd -keystore debug.keystore -storepass tallerfix2026 -new android
-          keytool -keypasswd -keystore debug.keystore -storepass android -alias androiddebugkey -keypass tallerfix2026 -new android
+          echo "$KEYSTORE_BASE64" | tr -d '\n\r ' | base64 -d > temp.keystore
+          keytool -importkeystore -srckeystore temp.keystore -srcstorepass tallerfix2026 -srcalias tallerfix -destkeystore debug.keystore -deststorepass android -destalias androiddebugkey -destkeypass android -noprompt
+          rm -f temp.keystore
           gradle assembleDebug
 
       - name: Publish GitHub Release
