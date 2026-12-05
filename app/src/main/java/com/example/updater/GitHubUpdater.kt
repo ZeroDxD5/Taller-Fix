@@ -100,8 +100,9 @@ class GitHubUpdater(
     private val releaseAdapter = moshi.adapter(GitHubReleaseDto::class.java)
 
     companion object {
-        private const val USER_AGENT = "Android-App"
-        const val DEFAULT_RELEASE_URL =
+        private const val USER_AGENT = "TallerFix-Android"
+        private const val GITHUB_API_VERSION = "2022-11-28"
+        const val OFFICIAL_RELEASE_URL =
             "https://api.github.com/repos/ZeroDxD5/Taller-Fix/releases/latest"
         private const val PLACEHOLDER_TOKEN = "YOUR_GITHUB_TOKEN"
 
@@ -117,6 +118,7 @@ class GitHubUpdater(
         val builder = Request.Builder()
             .url(releaseUrl)
             .header("Accept", "application/vnd.github+json")
+            .header("X-GitHub-Api-Version", GITHUB_API_VERSION)
             .header("User-Agent", USER_AGENT)
 
         val trimmedToken = token.trim()
@@ -130,6 +132,7 @@ class GitHubUpdater(
         val builder = Request.Builder()
             .url(assetUrl)
             .header("Accept", "application/octet-stream")
+            .header("X-GitHub-Api-Version", GITHUB_API_VERSION)
             .header("User-Agent", USER_AGENT)
 
         val trimmedToken = token.trim()
@@ -140,34 +143,31 @@ class GitHubUpdater(
     }
 
     suspend fun checkForUpdate(
-        releaseUrl: String = BuildConfig.APP_RELEASE_URL,
         token: String = BuildConfig.APP_UPDATE_TOKEN,
         installedVersion: String = BuildConfig.VERSION_NAME
     ): UpdateState = withContext(Dispatchers.IO) {
-        val trimmedUrl = releaseUrl.trim().ifBlank { DEFAULT_RELEASE_URL }
-        if (!trimmedUrl.startsWith("https://") && !trimmedUrl.startsWith("http://")) {
-            return@withContext UpdateState.Error(
-                "La URL de actualizaciones (APP_RELEASE_URL) no es válida."
-            )
-        }
-
-        val metadataRequest = buildMetadataRequest(releaseUrl = trimmedUrl, token = token)
+        val releaseUrl = OFFICIAL_RELEASE_URL
+        val metadataRequest = buildMetadataRequest(releaseUrl = releaseUrl, token = token)
 
         try {
             client.newCall(metadataRequest).execute().use { response ->
-                if (!response.isSuccessful) {
-                    val errorMsg = when (response.code) {
-                        401, 403 -> "Acceso denegado (${response.code}). Verifica APP_UPDATE_TOKEN en Secrets."
-                        404 -> "No se encontró ningún release publicado en GitHub (HTTP 404)."
-                        406 -> "Error HTTP 406: el servidor rechazó el encabezado Accept. Verifica APP_RELEASE_URL."
-                        else -> "Error al consultar actualizaciones (HTTP ${response.code})."
+                if (response.code != 200) {
+                    val detail = when (response.code) {
+                        401, 403 -> "Acceso denegado. Verifica APP_UPDATE_TOKEN en Secrets."
+                        404 -> "No se encontró un release publicado."
+                        406 -> "El servidor rechazó el encabezado Accept."
+                        else -> "Error en la respuesta del servidor."
                     }
-                    return@withContext UpdateState.Error(errorMsg)
+                    return@withContext UpdateState.Error(
+                        "HTTP ${response.code} al consultar $releaseUrl. $detail"
+                    )
                 }
 
                 val jsonString = response.body?.string().orEmpty()
                 if (jsonString.isBlank()) {
-                    return@withContext UpdateState.Error("Respuesta vacía del servidor de actualizaciones.")
+                    return@withContext UpdateState.Error(
+                        "Respuesta vacía del servidor al consultar $releaseUrl."
+                    )
                 }
 
                 val release = parseReleaseJson(jsonString)
@@ -185,7 +185,7 @@ class GitHubUpdater(
             }
         } catch (e: Exception) {
             UpdateState.Error(
-                "No se pudo conectar para buscar actualizaciones: ${e.localizedMessage ?: "Error de red"}"
+                "No se pudo conectar a $releaseUrl: ${e.localizedMessage ?: "Error de red"}"
             )
         }
     }
@@ -214,7 +214,7 @@ class GitHubUpdater(
             client.newCall(downloadRequest).execute().use { response ->
                 if (!response.isSuccessful) {
                     return@withContext Result.failure(
-                        IllegalStateException("Error al descargar el APK (HTTP ${response.code}).")
+                        IllegalStateException("HTTP ${response.code} al descargar el APK desde $downloadUrl.")
                     )
                 }
 

@@ -722,7 +722,6 @@ class TallerFixViewModel(
         viewModelScope.launch {
             _updateState.value = UpdateState.Checking
             _updateState.value = updater.checkForUpdate(
-                releaseUrl = BuildConfig.APP_RELEASE_URL,
                 token = BuildConfig.APP_UPDATE_TOKEN,
                 installedVersion = BuildConfig.VERSION_NAME
             )

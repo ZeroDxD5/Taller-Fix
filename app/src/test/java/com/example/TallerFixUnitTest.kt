@@ -25,10 +25,17 @@ import com.example.model.WARRANTY_CONDITIONS_TEXT
 import com.example.notifications.DeliveryAlertNotifier
 import com.example.notifications.DeliveryAlertScheduler
 import com.example.updater.GitHubUpdater
+import com.example.updater.UpdateState
 import com.example.updater.VersionComparator
 import com.example.util.BackupManager
 import com.example.util.WhatsAppHelper
 import com.example.widget.TallerSummaryWidgetProvider
+import kotlinx.coroutines.runBlocking
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -134,22 +141,55 @@ class TallerFixUnitTest {
     fun gitHubUpdater_separatesHeadersBetweenMetadataAndAssetDownload() {
         val updater = GitHubUpdater()
         val metadataReq = updater.buildMetadataRequest(
-            releaseUrl = "https://api.github.com/repos/ZeroDxD5/Taller-Fix/releases/latest",
+            releaseUrl = GitHubUpdater.OFFICIAL_RELEASE_URL,
             token = "ghp_test123"
         )
-        assertEquals(setOf("Accept", "User-Agent", "Authorization"), metadataReq.headers.names())
+        assertEquals(
+            setOf("Accept", "X-GitHub-Api-Version", "User-Agent", "Authorization"),
+            metadataReq.headers.names()
+        )
         assertEquals("application/vnd.github+json", metadataReq.header("Accept"))
-        assertEquals("Android-App", metadataReq.header("User-Agent"))
+        assertEquals("2022-11-28", metadataReq.header("X-GitHub-Api-Version"))
+        assertEquals("TallerFix-Android", metadataReq.header("User-Agent"))
         assertEquals("Bearer ghp_test123", metadataReq.header("Authorization"))
 
         val downloadReq = updater.buildAssetDownloadRequest(
             assetUrl = "https://api.github.com/repos/ZeroDxD5/Taller-Fix/releases/assets/999",
             token = "ghp_test123"
         )
-        assertEquals(setOf("Accept", "User-Agent", "Authorization"), downloadReq.headers.names())
+        assertEquals(
+            setOf("Accept", "X-GitHub-Api-Version", "User-Agent", "Authorization"),
+            downloadReq.headers.names()
+        )
         assertEquals("application/octet-stream", downloadReq.header("Accept"))
-        assertEquals("Android-App", downloadReq.header("User-Agent"))
+        assertEquals("2022-11-28", downloadReq.header("X-GitHub-Api-Version"))
+        assertEquals("TallerFix-Android", downloadReq.header("User-Agent"))
         assertEquals("Bearer ghp_test123", downloadReq.header("Authorization"))
+    }
+
+    @Test
+    fun gitHubUpdater_non200ResponseIncludesExactUrlAndHttpCode() = runBlocking {
+        var capturedUrl = ""
+        val mockClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val req = chain.request()
+                capturedUrl = req.url.toString()
+                Response.Builder()
+                    .request(req)
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(404)
+                    .message("Not Found")
+                    .body("{}".toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        val state = GitHubUpdater(mockClient).checkForUpdate(token = "", installedVersion = "1.0.0")
+        assertEquals(GitHubUpdater.OFFICIAL_RELEASE_URL, capturedUrl)
+        assertTrue(state is UpdateState.Error)
+        val msg = (state as UpdateState.Error).message
+        assertTrue(msg.contains("404"))
+        assertTrue(msg.contains(GitHubUpdater.OFFICIAL_RELEASE_URL))
     }
 
     @Test
