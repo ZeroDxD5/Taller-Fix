@@ -8,16 +8,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -25,35 +22,27 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Smartphone
-import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -91,7 +80,6 @@ import com.example.ui.theme.WorkshopBackground
 import com.example.ui.theme.WorkshopSurface
 import com.example.util.Formatters
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun InventoryScreen(
     uiState: InventoryUiState,
@@ -125,61 +113,12 @@ fun InventoryScreen(
         containerColor = WorkshopBackground,
         contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = CobaltPrimary,
-                    titleContentColor = Color.White,
-                    actionIconContentColor = Color.White
-                ),
-                title = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Surface(
-                            color = Color.White.copy(alpha = 0.16f),
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Inventory2,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier
-                                    .padding(7.dp)
-                                    .size(20.dp)
-                            )
-                        }
-                        Column {
-                            Text(
-                                text = "Inventario",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                            Text(
-                                text = "${uiState.totalPartsCount} repuestos • ${uiState.lowStockCount} stock bajo",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White.copy(alpha = 0.85f)
-                            )
-                        }
-                    }
-                },
-                actions = {
-                    IconButton(onClick = onOpenUpdatesClick) {
-                        Icon(
-                            imageVector = Icons.Filled.SystemUpdate,
-                            contentDescription = "Buscar actualizaciones",
-                            tint = Color.White
-                        )
-                    }
-                    IconButton(onClick = onOpenSettingsClick) {
-                        Icon(
-                            imageVector = Icons.Filled.Settings,
-                            contentDescription = "Ajustes y respaldo",
-                            tint = Color.White
-                        )
-                    }
-                }
+            TallerFixSectionTopBar(
+                title = "Inventario",
+                subtitle = "${uiState.totalPartsCount} repuestos • ${uiState.lowStockCount} stock bajo",
+                icon = Icons.Filled.Inventory2,
+                onOpenUpdatesClick = onOpenUpdatesClick,
+                onOpenSettingsClick = onOpenSettingsClick
             )
         },
         bottomBar = bottomBar,
@@ -221,48 +160,12 @@ fun InventoryScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item {
-                    OutlinedTextField(
-                        value = uiState.searchQuery,
-                        onValueChange = onSearchQueryChange,
-                        singleLine = true,
-                        placeholder = {
-                            Text(
-                                text = "Buscar repuesto o modelo compatible...",
-                                color = InkSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Filled.Search,
-                                contentDescription = "Buscar repuesto",
-                                tint = CobaltPrimary
-                            )
-                        },
-                        trailingIcon = {
-                            if (uiState.searchQuery.isNotEmpty()) {
-                                IconButton(onClick = { onSearchQueryChange("") }) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Clear,
-                                        contentDescription = "Limpiar búsqueda",
-                                        tint = InkSecondary
-                                    )
-                                }
-                            }
-                        },
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = WorkshopSurface,
-                            unfocusedContainerColor = WorkshopSurface,
-                            focusedTextColor = InkPrimary,
-                            unfocusedTextColor = InkPrimary,
-                            focusedBorderColor = CobaltPrimary,
-                            unfocusedBorderColor = InkOutline
-                        ),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("inventory_search_input")
+                    WorkshopSearchBar(
+                        query = uiState.searchQuery,
+                        onQueryChange = onSearchQueryChange,
+                        placeholder = "Buscar repuesto o modelo compatible...",
+                        searchContentDescription = "Buscar repuesto",
+                        modifier = Modifier.testTag("inventory_search_input")
                     )
                 }
 
@@ -297,9 +200,20 @@ fun InventoryScreen(
 
                 if (uiState.parts.isEmpty()) {
                     item {
-                        EmptyInventoryCard(
-                            hasExistingParts = uiState.totalPartsCount > 0,
-                            onAddClick = { showAddDialog = true }
+                        WorkshopEmptyStateCard(
+                            icon = Icons.Filled.Inventory2,
+                            title = if (uiState.totalPartsCount > 0) {
+                                "Sin coincidencias en inventario"
+                            } else {
+                                "Tu inventario está vacío"
+                            },
+                            description = if (uiState.totalPartsCount > 0) {
+                                "Prueba con otro nombre de repuesto o modelo compatible."
+                            } else {
+                                "Agrega pantallas, baterías o pines de carga para descontarlos automáticamente en tus órdenes."
+                            },
+                            actionLabel = if (uiState.totalPartsCount == 0) "+ Agregar repuesto" else null,
+                            onActionClick = if (uiState.totalPartsCount == 0) ({ showAddDialog = true }) else null
                         )
                     }
                 } else {
@@ -501,73 +415,6 @@ private data class Quadruple<A, B, C, D>(
 )
 
 @Composable
-private fun EmptyInventoryCard(
-    hasExistingParts: Boolean,
-    onAddClick: () -> Unit
-) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = WorkshopSurface),
-        border = BorderStroke(1.dp, InkOutline),
-        shape = RoundedCornerShape(16.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(28.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(56.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(CobaltContainer),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Inventory2,
-                    contentDescription = null,
-                    tint = CobaltPrimary,
-                    modifier = Modifier.size(28.dp)
-                )
-            }
-            Text(
-                text = if (hasExistingParts) {
-                    "Sin coincidencias en inventario"
-                } else {
-                    "Tu inventario está vacío"
-                },
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = InkPrimary
-            )
-            Text(
-                text = if (hasExistingParts) {
-                    "Prueba con otro nombre de repuesto o modelo compatible."
-                } else {
-                    "Agrega pantallas, baterías o pines de carga para descontarlos automáticamente en tus órdenes."
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = InkSecondary
-            )
-            if (!hasExistingParts) {
-                Button(
-                    onClick = onAddClick,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = CobaltPrimary,
-                        contentColor = Color.White
-                    ),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Text("+ Agregar repuesto", color = Color.White, fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-    }
-}
-
-@Composable
 fun SparePartFormDialog(
     initialPart: SparePart?,
     onDismiss: () -> Unit,
@@ -602,14 +449,7 @@ fun SparePartFormDialog(
                     placeholder = { Text("Ej. Módulo pantalla OLED", color = InkSecondary) },
                     isError = validationAttempted && name.isBlank(),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = WorkshopSurface,
-                        unfocusedContainerColor = WorkshopSurface,
-                        focusedTextColor = InkPrimary,
-                        unfocusedTextColor = InkPrimary,
-                        focusedBorderColor = CobaltPrimary,
-                        unfocusedBorderColor = InkOutline
-                    ),
+                    colors = workshopTextFieldColors(),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("part_name_input")
@@ -623,14 +463,7 @@ fun SparePartFormDialog(
                     placeholder = { Text("Ej. iPhone 13 / Samsung A54", color = InkSecondary) },
                     isError = validationAttempted && compatibleModel.isBlank(),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = WorkshopSurface,
-                        unfocusedContainerColor = WorkshopSurface,
-                        focusedTextColor = InkPrimary,
-                        unfocusedTextColor = InkPrimary,
-                        focusedBorderColor = CobaltPrimary,
-                        unfocusedBorderColor = InkOutline
-                    ),
+                    colors = workshopTextFieldColors(),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("part_model_input")
@@ -644,14 +477,7 @@ fun SparePartFormDialog(
                         label = { Text("Stock *") },
                         isError = validationAttempted && (parsedStock == null || parsedStock < 0),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = WorkshopSurface,
-                            unfocusedContainerColor = WorkshopSurface,
-                            focusedTextColor = InkPrimary,
-                            unfocusedTextColor = InkPrimary,
-                            focusedBorderColor = CobaltPrimary,
-                            unfocusedBorderColor = InkOutline
-                        ),
+                        colors = workshopTextFieldColors(),
                         modifier = Modifier
                             .weight(1f)
                             .testTag("part_stock_input")
@@ -665,14 +491,7 @@ fun SparePartFormDialog(
                         placeholder = { Text("0.00", color = InkSecondary) },
                         isError = validationAttempted && (parsedCost == null || parsedCost < 0.0),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = WorkshopSurface,
-                            unfocusedContainerColor = WorkshopSurface,
-                            focusedTextColor = InkPrimary,
-                            unfocusedTextColor = InkPrimary,
-                            focusedBorderColor = CobaltPrimary,
-                            unfocusedBorderColor = InkOutline
-                        ),
+                        colors = workshopTextFieldColors(),
                         modifier = Modifier
                             .weight(1f)
                             .testTag("part_unit_cost_input")
@@ -737,23 +556,10 @@ fun SparePartPickerDialog(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    singleLine = true,
-                    placeholder = { Text("Filtrar por nombre o modelo...", color = InkSecondary) },
-                    leadingIcon = {
-                        Icon(Icons.Filled.Search, contentDescription = null, tint = CobaltPrimary)
-                    },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = WorkshopSurface,
-                        unfocusedContainerColor = WorkshopSurface,
-                        focusedTextColor = InkPrimary,
-                        unfocusedTextColor = InkPrimary,
-                        focusedBorderColor = CobaltPrimary,
-                        unfocusedBorderColor = InkOutline
-                    ),
-                    modifier = Modifier.fillMaxWidth()
+                WorkshopSearchBar(
+                    query = query,
+                    onQueryChange = { query = it },
+                    placeholder = "Filtrar por nombre o modelo..."
                 )
 
                 Surface(

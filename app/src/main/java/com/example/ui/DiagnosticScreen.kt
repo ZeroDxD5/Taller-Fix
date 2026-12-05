@@ -72,7 +72,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -177,37 +176,14 @@ fun DiagnosticScreen(
 
     if (pendingDeleteTip != null) {
         val target = pendingDeleteTip!!
-        AlertDialog(
-            onDismissRequest = { pendingDeleteTip = null },
-            containerColor = WorkshopSurface,
-            title = {
-                Text("Eliminar consejo propio", color = InkPrimary, fontWeight = FontWeight.Bold)
+        WorkshopDeleteConfirmDialog(
+            title = "Eliminar consejo propio",
+            message = "Se eliminará la nota \"${target.title}\" de ${uiState.selectedCategory.title}.",
+            onConfirm = {
+                onDeleteTip(target.id)
+                pendingDeleteTip = null
             },
-            text = {
-                Text(
-                    "Se eliminará la nota \"${target.title}\" de ${uiState.selectedCategory.title}.",
-                    color = InkSecondary
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        onDeleteTip(target.id)
-                        pendingDeleteTip = null
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = CrimsonRed,
-                        contentColor = Color.White
-                    )
-                ) {
-                    Text("Eliminar", color = Color.White)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingDeleteTip = null }) {
-                    Text("Cancelar", color = InkSecondary)
-                }
-            }
+            onDismiss = { pendingDeleteTip = null }
         )
     }
 
@@ -1121,14 +1097,7 @@ private fun TechnicianTipDialog(
                         )
                     },
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = WorkshopSurface,
-                        unfocusedContainerColor = WorkshopSurface,
-                        focusedTextColor = InkPrimary,
-                        unfocusedTextColor = InkPrimary,
-                        focusedBorderColor = CobaltPrimary,
-                        unfocusedBorderColor = InkOutline
-                    ),
+                    colors = workshopTextFieldColors(),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1151,14 +1120,7 @@ private fun TechnicianTipDialog(
                         )
                     },
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = WorkshopSurface,
-                        unfocusedContainerColor = WorkshopSurface,
-                        focusedTextColor = InkPrimary,
-                        unfocusedTextColor = InkPrimary,
-                        focusedBorderColor = CobaltPrimary,
-                        unfocusedBorderColor = InkOutline
-                    ),
+                    colors = workshopTextFieldColors(),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()

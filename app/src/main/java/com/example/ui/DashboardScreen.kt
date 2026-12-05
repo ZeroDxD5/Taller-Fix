@@ -7,13 +7,13 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -28,30 +28,20 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PendingActions
 import androidx.compose.material.icons.filled.Phone
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Smartphone
-import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Today
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -88,7 +78,6 @@ import com.example.ui.theme.WorkshopBackground
 import com.example.ui.theme.WorkshopSurface
 import com.example.util.Formatters
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DashboardScreen(
     uiState: DashboardUiState,
@@ -105,67 +94,14 @@ fun DashboardScreen(
         contentWindowInsets = WindowInsets.safeDrawing,
         bottomBar = bottomBar,
         topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = CobaltPrimary,
-                    titleContentColor = Color.White,
-                    actionIconContentColor = Color.White
-                ),
-                title = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Surface(
-                            color = Color.White.copy(alpha = 0.16f),
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Build,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier
-                                    .padding(7.dp)
-                                    .size(20.dp)
-                            )
-                        }
-                        Column {
-                            Text(
-                                text = "TallerFix",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                            Text(
-                                text = "Gestión de reparaciones • v${BuildConfig.VERSION_NAME}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White.copy(alpha = 0.85f)
-                            )
-                        }
-                    }
-                },
-                actions = {
-                    IconButton(
-                        onClick = onOpenUpdatesClick,
-                        modifier = Modifier.testTag("updates_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.SystemUpdate,
-                            contentDescription = "Buscar actualizaciones",
-                            tint = Color.White
-                        )
-                    }
-                    IconButton(
-                        onClick = onOpenSettingsClick,
-                        modifier = Modifier.testTag("settings_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Settings,
-                            contentDescription = "Ajustes y respaldo",
-                            tint = Color.White
-                        )
-                    }
-                }
+            TallerFixSectionTopBar(
+                title = "TallerFix",
+                subtitle = "Gestión de reparaciones • v${BuildConfig.VERSION_NAME}",
+                icon = Icons.Filled.Build,
+                onOpenUpdatesClick = onOpenUpdatesClick,
+                onOpenSettingsClick = onOpenSettingsClick,
+                updatesTestTag = "updates_button",
+                settingsTestTag = "settings_button"
             )
         },
         floatingActionButton = {
@@ -207,48 +143,11 @@ fun DashboardScreen(
             ) {
                 // 1. Search bar at the top
                 item {
-                    OutlinedTextField(
-                        value = uiState.searchQuery,
-                        onValueChange = onSearchQueryChange,
-                        singleLine = true,
-                        placeholder = {
-                            Text(
-                                text = "Buscar por cliente, modelo o código (ej. ORD-...)",
-                                color = InkSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Filled.Search,
-                                contentDescription = "Buscar",
-                                tint = CobaltPrimary
-                            )
-                        },
-                        trailingIcon = {
-                            if (uiState.searchQuery.isNotEmpty()) {
-                                IconButton(onClick = { onSearchQueryChange("") }) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Clear,
-                                        contentDescription = "Limpiar búsqueda",
-                                        tint = InkSecondary
-                                    )
-                                }
-                            }
-                        },
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = WorkshopSurface,
-                            unfocusedContainerColor = WorkshopSurface,
-                            focusedTextColor = InkPrimary,
-                            unfocusedTextColor = InkPrimary,
-                            focusedBorderColor = CobaltPrimary,
-                            unfocusedBorderColor = InkOutline
-                        ),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("search_input")
+                    WorkshopSearchBar(
+                        query = uiState.searchQuery,
+                        onQueryChange = onSearchQueryChange,
+                        placeholder = "Buscar por cliente, modelo o código (ej. ORD-...)",
+                        modifier = Modifier.testTag("search_input")
                     )
                 }
 
@@ -365,9 +264,20 @@ fun DashboardScreen(
 
                 if (uiState.orders.isEmpty()) {
                     item {
-                        EmptyOrdersCard(
-                            hasExistingOrders = uiState.totalOrdersCount > 0,
-                            onCreateOrder = onNewOrderClick
+                        WorkshopEmptyStateCard(
+                            icon = Icons.Filled.Smartphone,
+                            title = if (uiState.totalOrdersCount > 0) {
+                                "No hay órdenes que coincidan"
+                            } else {
+                                "Aún no hay reparaciones registradas"
+                            },
+                            description = if (uiState.totalOrdersCount > 0) {
+                                "Prueba cambiando el filtro rápido o limpiando el texto de búsqueda."
+                            } else {
+                                "Toca el botón \"+ Nueva orden\" para recibir el primer equipo y generar su boleta."
+                            },
+                            actionLabel = if (uiState.totalOrdersCount == 0) "Registrar primera orden" else null,
+                            onActionClick = if (uiState.totalOrdersCount == 0) onNewOrderClick else null
                         )
                     }
                 } else {
@@ -565,6 +475,7 @@ private fun DashboardCounterCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun OrderSummaryCard(
     order: RepairOrder,
@@ -617,6 +528,18 @@ private fun OrderSummaryCard(
                 OrderStatusBadge(status = order.status)
             }
 
+            if (order.labels.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    order.labels.forEach { label ->
+                        OrderLabelPill(label = label, compact = true)
+                    }
+                }
+            }
+
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -653,7 +576,7 @@ private fun OrderSummaryCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier.weight(1f)
                 ) {
                     Text(
@@ -680,6 +603,10 @@ private fun OrderSummaryCard(
                             color = InkSecondary
                         )
                     }
+                    PaymentStatusBadgePill(
+                        paymentStatus = order.paymentStatus,
+                        remainingBalance = order.remainingBalance
+                    )
                 }
 
                 Column(horizontalAlignment = Alignment.End) {
@@ -706,79 +633,6 @@ private fun OrderSummaryCard(
                             color = InkSecondary
                         )
                     }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun EmptyOrdersCard(
-    hasExistingOrders: Boolean,
-    onCreateOrder: () -> Unit
-) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = WorkshopSurface),
-        border = BorderStroke(1.dp, InkOutline),
-        shape = RoundedCornerShape(16.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(28.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(56.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(CobaltContainer),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Smartphone,
-                    contentDescription = null,
-                    tint = CobaltPrimary,
-                    modifier = Modifier.size(28.dp)
-                )
-            }
-            Text(
-                text = if (hasExistingOrders) {
-                    "No hay órdenes que coincidan"
-                } else {
-                    "Aún no hay reparaciones registradas"
-                },
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = InkPrimary
-            )
-            Text(
-                text = if (hasExistingOrders) {
-                    "Prueba cambiando el filtro rápido o limpiando el texto de búsqueda."
-                } else {
-                    "Toca el botón \"+ Nueva orden\" para recibir el primer equipo y generar su boleta."
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = InkSecondary
-            )
-            if (!hasExistingOrders) {
-                Spacer(modifier = Modifier.height(4.dp))
-                Surface(
-                    color = CobaltPrimary,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable(onClick = onCreateOrder)
-                ) {
-                    Text(
-                        text = "Registrar primera orden",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
-                    )
                 }
             }
         }

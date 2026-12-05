@@ -28,6 +28,25 @@ object Formatters {
         }
     }
 
+    fun formatMonthYear(year: Int, monthZeroBased: Int): String {
+        val cal = Calendar.getInstance().apply {
+            set(Calendar.YEAR, year)
+            set(Calendar.MONTH, monthZeroBased)
+            set(Calendar.DAY_OF_MONTH, 15)
+        }
+        return formatMonthYear(cal.timeInMillis)
+    }
+
+    fun shiftMonthYear(year: Int, monthZeroBased: Int, deltaMonths: Int): Pair<Int, Int> {
+        val cal = Calendar.getInstance().apply {
+            set(Calendar.YEAR, year)
+            set(Calendar.MONTH, monthZeroBased)
+            set(Calendar.DAY_OF_MONTH, 15)
+            add(Calendar.MONTH, deltaMonths)
+        }
+        return cal.get(Calendar.YEAR) to cal.get(Calendar.MONTH)
+    }
+
     fun formatBackupTimestamp(millis: Long = System.currentTimeMillis()): String {
         val formatter = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US)
         return formatter.format(Date(millis))

@@ -8,12 +8,18 @@ import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
 import com.example.comparator.ComparatorFilterSorter
 import com.example.comparator.SupplierSearchEngine
+import com.example.data.CashMovementRepository
 import com.example.data.DiagnosticRepository
 import com.example.data.RepairOrderRepository
 import com.example.data.RestoreMode
 import com.example.data.RestoreSummary
 import com.example.data.SparePartRepository
 import com.example.data.SupplierRepository
+import com.example.data.WorkshopTagRepository
+import com.example.model.CashBalanceSummary
+import com.example.model.CashFilterMode
+import com.example.model.CashMovement
+import com.example.model.CashMovementType
 import com.example.model.CheckItemKey
 import com.example.model.CheckStatus
 import com.example.model.ComparatorFilterOption
@@ -26,12 +32,18 @@ import com.example.model.DiagnosticKnowledgeBase
 import com.example.model.DiagnosticMatcher
 import com.example.model.FrequentClient
 import com.example.model.FrequentClientSuggester
+import com.example.model.MonthlyReportSummary
+import com.example.model.OrderLabel
 import com.example.model.OrderStatus
+import com.example.model.PaymentStatus
 import com.example.model.RepairOrder
 import com.example.model.SparePart
 import com.example.model.SupplierProvider
 import com.example.model.SupplierSearchStatus
+import com.example.model.TagColorOption
 import com.example.model.TechnicianTip
+import com.example.model.WorkshopStatsCalculator
+import com.example.model.WorkshopTag
 import com.example.notifications.AlertPreferences
 import com.example.notifications.AlertSettings
 import com.example.notifications.DeliveryAlertNotifier
@@ -41,6 +53,7 @@ import com.example.updater.ReleaseInfo
 import com.example.updater.UpdateState
 import com.example.util.BackupManager
 import com.example.util.Formatters
+import java.util.Calendar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -114,6 +127,24 @@ private data class DiagnosticContextMeta(
     val autoDetectedCategory: DiagnosticCategory? = null
 )
 
+data class ReportsUiState(
+    val monthlySummary: MonthlyReportSummary = WorkshopStatsCalculator.computeMonthlyReport(
+        orders = emptyList(),
+        cashMovements = emptyList(),
+        year = Calendar.getInstance().get(Calendar.YEAR),
+        monthZeroBased = Calendar.getInstance().get(Calendar.MONTH)
+    ),
+    val cashSummary: CashBalanceSummary = WorkshopStatsCalculator.computeCashBalance(
+        orders = emptyList(),
+        cashMovements = emptyList(),
+        filterMode = CashFilterMode.MES,
+        year = Calendar.getInstance().get(Calendar.YEAR),
+        monthZeroBased = Calendar.getInstance().get(Calendar.MONTH),
+        dayMillis = System.currentTimeMillis()
+    ),
+    val selectedDayMillis: Long = System.currentTimeMillis()
+)
+
 sealed interface BackupUiState {
     data object Idle : BackupUiState
     data class Processing(val message: String) : BackupUiState
@@ -121,6 +152,8 @@ sealed interface BackupUiState {
     data class RestoreConfirmPending(
         val orders: List<RepairOrder>,
         val spareParts: List<SparePart>,
+        val workshopTags: List<WorkshopTag> = emptyList(),
+        val cashMovements: List<CashMovement> = emptyList(),
         val duplicateCount: Int
     ) : BackupUiState
     data class RestoreSuccess(val summary: RestoreSummary) : BackupUiState
@@ -132,6 +165,8 @@ class TallerFixViewModel(
     private val sparePartRepository: SparePartRepository,
     private val supplierRepository: SupplierRepository? = null,
     private val diagnosticRepository: DiagnosticRepository? = null,
+    private val workshopTagRepository: WorkshopTagRepository? = null,
+    private val cashMovementRepository: CashMovementRepository? = null,
     private val searchEngine: SupplierSearchEngine = SupplierSearchEngine(),
     private val updater: GitHubUpdater = GitHubUpdater()
 ) : ViewModel() {
@@ -139,6 +174,7 @@ class TallerFixViewModel(
     init {
         viewModelScope.launch {
             supplierRepository?.ensureDefaultsSeeded()
+            workshopTagRepository?.ensureDefaultsSeeded()
         }
     }
 
@@ -217,6 +253,50 @@ class TallerFixViewModel(
             started = SharingStarted.WhileSubscribed(5_000),
             initialValue = emptyList()
         )
+
+    val workshopTags: StateFlow<List<WorkshopTag>> = (workshopTagRepository?.allTags ?: flowOf(emptyList()))
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList()
+        )
+
+    private val _reportMonthYear = MutableStateFlow(
+        Calendar.getInstance().let { cal -> cal.get(Calendar.YEAR) to cal.get(Calendar.MONTH) }
+    )
+    private val _cashFilterMode = MutableStateFlow(CashFilterMode.MES)
+    private val _cashDayMillis = MutableStateFlow(System.currentTimeMillis())
+
+    val reportsUiState: StateFlow<ReportsUiState> = combine(
+        repository.allOrders,
+        cashMovementRepository?.allMovements ?: flowOf(emptyList()),
+        _reportMonthYear,
+        _cashFilterMode,
+        _cashDayMillis
+    ) { orders, movements, monthYear, filterMode, dayMillis ->
+        val (year, monthZeroBased) = monthYear
+        ReportsUiState(
+            monthlySummary = WorkshopStatsCalculator.computeMonthlyReport(
+                orders = orders,
+                cashMovements = movements,
+                year = year,
+                monthZeroBased = monthZeroBased
+            ),
+            cashSummary = WorkshopStatsCalculator.computeCashBalance(
+                orders = orders,
+                cashMovements = movements,
+                filterMode = filterMode,
+                year = year,
+                monthZeroBased = monthZeroBased,
+                dayMillis = dayMillis
+            ),
+            selectedDayMillis = dayMillis
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = ReportsUiState()
+    )
 
     val inventoryUiState: StateFlow<InventoryUiState> = combine(
         sparePartRepository.allSpareParts,
@@ -554,9 +634,17 @@ class TallerFixViewModel(
         photoPaths: List<String>,
         usedSparePartId: Long?,
         usedSparePartName: String,
+        labels: List<OrderLabel> = emptyList(),
+        paymentStatus: PaymentStatus = PaymentStatus.PENDIENTE,
+        advancePaymentAmount: Double = 0.0,
         onSaved: (Long) -> Unit
     ) {
         viewModelScope.launch {
+            val normalizedAdvance = when (paymentStatus) {
+                PaymentStatus.PENDIENTE -> 0.0
+                PaymentStatus.SENADO -> advancePaymentAmount.coerceIn(0.0, estimatedBudget.coerceAtLeast(0.0))
+                PaymentStatus.PAGADO_TOTAL -> estimatedBudget.coerceAtLeast(0.0)
+            }
             val order = RepairOrder(
                 orderCode = orderCode,
                 createdAtMillis = createdAtMillis,
@@ -575,7 +663,10 @@ class TallerFixViewModel(
                 unlockPattern = unlockPattern,
                 photoPaths = photoPaths,
                 usedSparePartId = usedSparePartId,
-                usedSparePartName = usedSparePartName
+                usedSparePartName = usedSparePartName,
+                labels = labels,
+                paymentStatus = paymentStatus,
+                advancePaymentAmount = normalizedAdvance
             )
             val newId = repository.createOrder(order)
             onSaved(newId)
@@ -590,6 +681,8 @@ class TallerFixViewModel(
         internalPartCost: Double,
         newlySelectedSparePartId: Long? = null,
         newlySelectedSparePartName: String? = null,
+        paymentStatus: PaymentStatus? = null,
+        advancePaymentAmount: Double? = null,
         onComplete: () -> Unit = {}
     ) {
         viewModelScope.launch {
@@ -600,9 +693,82 @@ class TallerFixViewModel(
                 estimatedBudget = estimatedBudget,
                 internalPartCost = internalPartCost,
                 newlySelectedSparePartId = newlySelectedSparePartId,
-                newlySelectedSparePartName = newlySelectedSparePartName
+                newlySelectedSparePartName = newlySelectedSparePartName,
+                paymentStatus = paymentStatus,
+                advancePaymentAmount = advancePaymentAmount
             )
             onComplete()
+        }
+    }
+
+    fun toggleOrderLabel(order: RepairOrder, label: OrderLabel) {
+        viewModelScope.launch {
+            val key = label.name.trim().lowercase()
+            val updated = if (order.labels.any { it.name.trim().lowercase() == key }) {
+                order.labels.filterNot { it.name.trim().lowercase() == key }
+            } else {
+                order.labels + label
+            }
+            repository.updateOrderLabels(order.id, updated)
+        }
+    }
+
+    fun createWorkshopTag(name: String, colorOption: TagColorOption) {
+        viewModelScope.launch {
+            workshopTagRepository?.createTag(name, colorOption)
+        }
+    }
+
+    fun deleteWorkshopTag(tagId: Long) {
+        viewModelScope.launch {
+            workshopTagRepository?.deleteTag(tagId)
+        }
+    }
+
+    fun shiftReportMonth(deltaMonths: Int) {
+        _reportMonthYear.update { (year, month) ->
+            Formatters.shiftMonthYear(year, month, deltaMonths)
+        }
+    }
+
+    fun resetReportPeriodToNow() {
+        val now = Calendar.getInstance()
+        _reportMonthYear.value = now.get(Calendar.YEAR) to now.get(Calendar.MONTH)
+        _cashDayMillis.value = now.timeInMillis
+    }
+
+    fun setCashFilterMode(mode: CashFilterMode) {
+        _cashFilterMode.value = mode
+    }
+
+    fun selectCashDay(dayMillis: Long) {
+        _cashDayMillis.value = dayMillis
+    }
+
+    fun addCashMovement(
+        type: CashMovementType,
+        category: String,
+        description: String,
+        amount: Double,
+        timestampMillis: Long
+    ) {
+        if (description.isBlank() || amount <= 0.0) return
+        viewModelScope.launch {
+            cashMovementRepository?.saveMovement(
+                CashMovement(
+                    type = type,
+                    category = category.trim(),
+                    description = description.trim(),
+                    amount = amount,
+                    timestampMillis = timestampMillis
+                )
+            )
+        }
+    }
+
+    fun deleteCashMovement(movementId: Long) {
+        viewModelScope.launch {
+            cashMovementRepository?.deleteMovement(movementId)
         }
     }
 
@@ -652,7 +818,16 @@ class TallerFixViewModel(
             _backupState.value = BackupUiState.Processing("Generando archivo de respaldo...")
             val orders = repository.getAllOrdersSnapshot()
             val parts = sparePartRepository.getAllSparePartsSnapshot()
-            BackupManager.writeBackupToUri(context.applicationContext, uri, orders, parts).fold(
+            val tags = workshopTagRepository?.getAllTagsSnapshot().orEmpty()
+            val movements = cashMovementRepository?.getAllMovementsSnapshot().orEmpty()
+            BackupManager.writeBackupToUri(
+                context = context.applicationContext,
+                uri = uri,
+                orders = orders,
+                spareParts = parts,
+                workshopTags = tags,
+                cashMovements = movements
+            ).fold(
                 onSuccess = { count ->
                     _backupState.value = BackupUiState.ExportSuccess(
                         exportedCount = count,
@@ -673,7 +848,7 @@ class TallerFixViewModel(
             _backupState.value = BackupUiState.Processing("Leyendo archivo de respaldo...")
             BackupManager.readBackupFromUri(context.applicationContext, uri).fold(
                 onSuccess = { parsedData ->
-                    if (parsedData.orders.isEmpty() && parsedData.spareParts.isEmpty()) {
+                    if (parsedData.orders.isEmpty() && parsedData.spareParts.isEmpty() && parsedData.cashMovements.isEmpty()) {
                         _backupState.value = BackupUiState.Error(
                             "El archivo seleccionado no contiene órdenes ni repuestos para restaurar."
                         )
@@ -688,6 +863,8 @@ class TallerFixViewModel(
                     _backupState.value = BackupUiState.RestoreConfirmPending(
                         orders = parsedData.orders,
                         spareParts = parsedData.spareParts,
+                        workshopTags = parsedData.workshopTags,
+                        cashMovements = parsedData.cashMovements,
                         duplicateCount = duplicates
                     )
                 },
@@ -703,12 +880,20 @@ class TallerFixViewModel(
     fun confirmRestore(
         orders: List<RepairOrder>,
         spareParts: List<SparePart>,
-        mode: RestoreMode
+        mode: RestoreMode,
+        workshopTags: List<WorkshopTag> = emptyList(),
+        cashMovements: List<CashMovement> = emptyList()
     ) {
         viewModelScope.launch {
             _backupState.value = BackupUiState.Processing("Restaurando historial en la base de datos...")
             runCatching {
-                repository.restoreOrders(orders, spareParts, mode)
+                val summary = repository.restoreOrders(orders, spareParts, mode)
+                workshopTagRepository?.restoreTagsMerge(workshopTags)
+                cashMovementRepository?.restoreMovements(
+                    movements = cashMovements,
+                    replaceAll = mode == RestoreMode.REPLACE_ALL
+                )
+                summary
             }.fold(
                 onSuccess = { summary ->
                     _backupState.value = BackupUiState.RestoreSuccess(summary)
@@ -792,7 +977,9 @@ class TallerFixViewModel(
         private val repository: RepairOrderRepository,
         private val sparePartRepository: SparePartRepository,
         private val supplierRepository: SupplierRepository? = null,
-        private val diagnosticRepository: DiagnosticRepository? = null
+        private val diagnosticRepository: DiagnosticRepository? = null,
+        private val workshopTagRepository: WorkshopTagRepository? = null,
+        private val cashMovementRepository: CashMovementRepository? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -801,7 +988,9 @@ class TallerFixViewModel(
                     repository = repository,
                     sparePartRepository = sparePartRepository,
                     supplierRepository = supplierRepository,
-                    diagnosticRepository = diagnosticRepository
+                    diagnosticRepository = diagnosticRepository,
+                    workshopTagRepository = workshopTagRepository,
+                    cashMovementRepository = cashMovementRepository
                 ) as T
             }
             throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")

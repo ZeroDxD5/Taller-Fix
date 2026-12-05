@@ -5,6 +5,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -32,7 +35,6 @@ import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.LocalOffer
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Pin
@@ -52,7 +54,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -84,11 +85,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.DiagnosticMatcher
+import com.example.model.OrderLabel
 import com.example.model.OrderStatus
+import com.example.model.PaymentStatus
 import com.example.model.RepairOrder
 import com.example.model.SparePart
+import com.example.model.TagColorOption
 import com.example.model.WarrantyCalculator
 import com.example.model.WarrantyStatus
+import com.example.model.WorkshopTag
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.CobaltContainer
 import com.example.ui.theme.CobaltPrimary
@@ -116,11 +121,12 @@ import com.example.util.WhatsAppHelper
 import com.example.util.WorkshopLabelGenerator
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun OrderDetailScreen(
     order: RepairOrder?,
     spareParts: List<SparePart>,
+    workshopTags: List<WorkshopTag> = emptyList(),
     initialSavedMessage: String?,
     onSaveTechnicalDetails: (
         orderId: Long,
@@ -130,8 +136,13 @@ fun OrderDetailScreen(
         internalPartCost: Double,
         newlySelectedSparePartId: Long?,
         newlySelectedSparePartName: String?,
+        paymentStatus: PaymentStatus,
+        advancePaymentAmount: Double,
         onComplete: () -> Unit
     ) -> Unit,
+    onToggleOrderLabel: (order: RepairOrder, label: OrderLabel) -> Unit = { _, _ -> },
+    onCreateTag: (String, TagColorOption) -> Unit = { _, _ -> },
+    onDeleteTag: (Long) -> Unit = {},
     onDeleteOrder: (Long) -> Unit,
     onOpenDiagnosticGuide: (RepairOrder) -> Unit = {},
     onNewOrderForClient: (RepairOrder) -> Unit = {},
@@ -146,8 +157,11 @@ fun OrderDetailScreen(
     var repairNotes by remember { mutableStateOf("") }
     var clientPriceText by remember { mutableStateOf("") }
     var internalCostText by remember { mutableStateOf("") }
+    var selectedPaymentStatus by remember { mutableStateOf(PaymentStatus.PENDIENTE) }
+    var advancePaymentText by remember { mutableStateOf("") }
     var selectedSparePart by remember { mutableStateOf<SparePart?>(null) }
     var showSparePartPicker by remember { mutableStateOf(false) }
+    var showManageTagsDialog by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showWorkshopLabelDialog by remember { mutableStateOf(false) }
     var previewPhotoPath by remember { mutableStateOf<String?>(null) }
@@ -164,7 +178,9 @@ fun OrderDetailScreen(
         order?.repairNotes,
         order?.estimatedBudget,
         order?.internalPartCost,
-        order?.usedSparePartId
+        order?.usedSparePartId,
+        order?.paymentStatus,
+        order?.advancePaymentAmount
     ) {
         if (order != null && !techModeEnabled) {
             selectedStatus = order.status
@@ -172,6 +188,12 @@ fun OrderDetailScreen(
             clientPriceText = order.estimatedBudget.toString()
             internalCostText = if (order.internalPartCost > 0.0) {
                 order.internalPartCost.toString()
+            } else {
+                ""
+            }
+            selectedPaymentStatus = order.paymentStatus
+            advancePaymentText = if (order.advancePaymentAmount > 0.0) {
+                order.advancePaymentAmount.toString()
             } else {
                 ""
             }
@@ -192,6 +214,15 @@ fun OrderDetailScreen(
                 }
             },
             onDismiss = { showSparePartPicker = false }
+        )
+    }
+
+    if (showManageTagsDialog) {
+        ManageWorkshopTagsDialog(
+            availableTags = workshopTags,
+            onCreateTag = onCreateTag,
+            onDeleteTag = onDeleteTag,
+            onDismiss = { showManageTagsDialog = false }
         )
     }
 
@@ -240,37 +271,14 @@ fun OrderDetailScreen(
     }
 
     if (showDeleteConfirm && order != null) {
-        AlertDialog(
-            onDismissRequest = { showDeleteConfirm = false },
-            containerColor = WorkshopSurface,
-            title = {
-                Text("Eliminar orden ${order.orderCode}", color = InkPrimary)
+        WorkshopDeleteConfirmDialog(
+            title = "Eliminar orden ${order.orderCode}",
+            message = "Esta acción eliminará permanentemente la boleta de reparación de ${order.clientName}.",
+            onConfirm = {
+                showDeleteConfirm = false
+                onDeleteOrder(order.id)
             },
-            text = {
-                Text(
-                    "Esta acción eliminará permanentemente la boleta de reparación de ${order.clientName}.",
-                    color = InkSecondary
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showDeleteConfirm = false
-                        onDeleteOrder(order.id)
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = CrimsonRed,
-                        contentColor = Color.White
-                    )
-                ) {
-                    Text("Eliminar", color = Color.White)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDeleteConfirm = false }) {
-                    Text("Cancelar", color = InkSecondary)
-                }
-            }
+            onDismiss = { showDeleteConfirm = false }
         )
     }
 
@@ -384,6 +392,18 @@ fun OrderDetailScreen(
                             OrderStatusBadge(status = order.status)
                         }
 
+                        if (order.labels.isNotEmpty()) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                order.labels.forEach { label ->
+                                    OrderLabelPill(label = label)
+                                }
+                            }
+                        }
+
                         HorizontalDivider(color = InkOutline.copy(alpha = 0.6f))
 
                         DetailInfoRow(label = "Cliente", value = order.clientName)
@@ -456,26 +476,67 @@ fun OrderDetailScreen(
                             border = BorderStroke(1.dp, EmeraldGreen.copy(alpha = 0.4f)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Row(
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 14.dp, vertical = 12.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Text(
-                                    text = "Precio cobrado al cliente",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = OnEmeraldContainer
-                                )
-                                Text(
-                                    text = Formatters.formatCurrency(order.estimatedBudget),
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = EmeraldGreen
-                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Precio cobrado al cliente",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = OnEmeraldContainer
+                                    )
+                                    Text(
+                                        text = Formatters.formatCurrency(order.estimatedBudget),
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = EmeraldGreen
+                                    )
+                                }
+                                HorizontalDivider(color = EmeraldGreen.copy(alpha = 0.25f))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column {
+                                        Text(
+                                            text = "Pago: ${order.paymentStatus.label}",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = OnEmeraldContainer
+                                        )
+                                        if (order.paymentStatus == PaymentStatus.SENADO) {
+                                            Text(
+                                                text = "Seña: ${Formatters.formatCurrency(order.normalizedAdvancePayment)}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = OnEmeraldContainer
+                                            )
+                                        }
+                                    }
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text(
+                                            text = "Saldo restante",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = OnEmeraldContainer
+                                        )
+                                        Text(
+                                            text = Formatters.formatCurrency(order.remainingBalance),
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = OnEmeraldContainer
+                                        )
+                                    }
+                                }
                             }
                         }
 
@@ -495,6 +556,7 @@ fun OrderDetailScreen(
                                 onClick = { onNewOrderForClient(order) },
                                 border = BorderStroke(1.dp, CobaltPrimary),
                                 shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                                 modifier = Modifier
                                     .weight(1f)
                                     .heightIn(min = 48.dp)
@@ -504,15 +566,16 @@ fun OrderDetailScreen(
                                     imageVector = Icons.Filled.PersonAdd,
                                     contentDescription = null,
                                     tint = CobaltPrimary,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(16.dp)
                                 )
-                                Spacer(modifier = Modifier.width(6.dp))
+                                Spacer(modifier = Modifier.width(5.dp))
                                 Text(
-                                    text = "Nueva orden cliente",
-                                    style = MaterialTheme.typography.labelLarge,
+                                    text = "Nueva orden",
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = CobaltPrimary,
                                     maxLines = 1,
+                                    softWrap = false,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
@@ -521,6 +584,7 @@ fun OrderDetailScreen(
                                 onClick = { showWorkshopLabelDialog = true },
                                 border = BorderStroke(1.dp, TechCyanSecondary),
                                 shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                                 modifier = Modifier
                                     .weight(1f)
                                     .heightIn(min = 48.dp)
@@ -530,21 +594,30 @@ fun OrderDetailScreen(
                                     imageVector = Icons.Filled.LocalOffer,
                                     contentDescription = null,
                                     tint = TechCyanSecondary,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(16.dp)
                                 )
-                                Spacer(modifier = Modifier.width(6.dp))
+                                Spacer(modifier = Modifier.width(5.dp))
                                 Text(
-                                    text = "Etiqueta de taller",
-                                    style = MaterialTheme.typography.labelLarge,
+                                    text = "Etiqueta taller",
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = TechCyanSecondary,
                                     maxLines = 1,
+                                    softWrap = false,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
                     }
                 }
+
+                OrderLabelsSelectorCard(
+                    selectedLabels = order.labels,
+                    availableTags = workshopTags,
+                    enabled = true,
+                    onToggleLabel = { clickedLabel -> onToggleOrderLabel(order, clickedLabel) },
+                    onOpenManageTags = { showManageTagsDialog = true }
+                )
 
                 // Technician Mode & Status / Dynamic WhatsApp Notification / Repair Notes / Net Profit
                 Card(
@@ -585,9 +658,9 @@ fun OrderDetailScreen(
                                     )
                                     Text(
                                         text = if (techModeEnabled) {
-                                            "Modo técnico activo: puedes editar estado, notas y costos"
+                                            "Modo técnico activo: puedes editar estado, pago, notas y costos"
                                         } else {
-                                            "Activa \"Modo técnico\" para editar estado o costos"
+                                            "Activa \"Modo técnico\" para editar estado, pago o costos"
                                         },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = InkSecondary
@@ -605,6 +678,12 @@ fun OrderDetailScreen(
                                             clientPriceText = order.estimatedBudget.toString()
                                             internalCostText = if (order.internalPartCost > 0.0) {
                                                 order.internalPartCost.toString()
+                                            } else {
+                                                ""
+                                            }
+                                            selectedPaymentStatus = order.paymentStatus
+                                            advancePaymentText = if (order.advancePaymentAmount > 0.0) {
+                                                order.advancePaymentAmount.toString()
                                             } else {
                                                 ""
                                             }
@@ -668,6 +747,7 @@ fun OrderDetailScreen(
                                             .clip(shape)
                                             .clickable(enabled = techModeEnabled) {
                                                 selectedStatus = statusOption
+                                                val parsedAdvance = advancePaymentText.replace(",", ".").toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
                                                 onSaveTechnicalDetails(
                                                     order.id,
                                                     statusOption,
@@ -675,7 +755,9 @@ fun OrderDetailScreen(
                                                     currentPrice,
                                                     currentCost,
                                                     selectedSparePart?.id,
-                                                    selectedSparePart?.name
+                                                    selectedSparePart?.name,
+                                                    selectedPaymentStatus,
+                                                    parsedAdvance
                                                 ) {
                                                     coroutineScope.launch {
                                                         snackbarHostState.showSnackbar("Estado actualizado a ${statusOption.label}")
@@ -703,6 +785,12 @@ fun OrderDetailScreen(
                         }
 
                         // Dynamic Quick WhatsApp Notification by current status
+                        val activePaymentStatus = if (techModeEnabled) selectedPaymentStatus else order.paymentStatus
+                        val activeAdvance = if (techModeEnabled) {
+                            advancePaymentText.replace(",", ".").toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+                        } else {
+                            order.advancePaymentAmount
+                        }
                         Surface(
                             color = EmeraldGreenContainer.copy(alpha = 0.65f),
                             shape = RoundedCornerShape(12.dp),
@@ -717,7 +805,9 @@ fun OrderDetailScreen(
                                     text = WhatsAppHelper.buildStatusNotificationMessage(
                                         order = order,
                                         statusOverride = activeStatus,
-                                        priceOverride = currentPrice
+                                        priceOverride = currentPrice,
+                                        paymentStatusOverride = activePaymentStatus,
+                                        advanceOverride = activeAdvance
                                     ),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = OnEmeraldContainer
@@ -728,7 +818,9 @@ fun OrderDetailScreen(
                                             context = context,
                                             order = order,
                                             statusOverride = activeStatus,
-                                            priceOverride = currentPrice
+                                            priceOverride = currentPrice,
+                                            paymentStatusOverride = activePaymentStatus,
+                                            advanceOverride = activeAdvance
                                         ).onFailure { err ->
                                             coroutineScope.launch {
                                                 snackbarHostState.showSnackbar(
@@ -777,18 +869,7 @@ fun OrderDetailScreen(
                             },
                             minLines = 3,
                             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = WorkshopSurface,
-                                unfocusedContainerColor = WorkshopSurface,
-                                disabledContainerColor = WorkshopBackground,
-                                focusedTextColor = InkPrimary,
-                                unfocusedTextColor = InkPrimary,
-                                disabledTextColor = InkPrimary,
-                                focusedBorderColor = CobaltPrimary,
-                                unfocusedBorderColor = InkOutline,
-                                disabledBorderColor = InkOutline.copy(alpha = 0.7f),
-                                disabledLabelColor = InkSecondary
-                            ),
+                            colors = workshopTextFieldColors(),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -872,17 +953,7 @@ fun OrderDetailScreen(
                                 label = { Text("Precio cobrado ($)") },
                                 placeholder = { Text("0.00", color = InkSecondary) },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedContainerColor = WorkshopSurface,
-                                    unfocusedContainerColor = WorkshopSurface,
-                                    disabledContainerColor = WorkshopBackground,
-                                    focusedTextColor = InkPrimary,
-                                    unfocusedTextColor = InkPrimary,
-                                    disabledTextColor = InkPrimary,
-                                    focusedBorderColor = CobaltPrimary,
-                                    unfocusedBorderColor = InkOutline,
-                                    disabledBorderColor = InkOutline.copy(alpha = 0.7f)
-                                ),
+                                colors = workshopTextFieldColors(),
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier
                                     .weight(1f)
@@ -900,23 +971,28 @@ fun OrderDetailScreen(
                                     Text("Dato interno", color = InkSecondary)
                                 },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedContainerColor = WorkshopSurface,
-                                    unfocusedContainerColor = WorkshopSurface,
-                                    disabledContainerColor = WorkshopBackground,
-                                    focusedTextColor = InkPrimary,
-                                    unfocusedTextColor = InkPrimary,
-                                    disabledTextColor = InkPrimary,
-                                    focusedBorderColor = CobaltPrimary,
-                                    unfocusedBorderColor = InkOutline,
-                                    disabledBorderColor = InkOutline.copy(alpha = 0.7f)
-                                ),
+                                colors = workshopTextFieldColors(),
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("detail_part_cost_input")
                             )
                         }
+
+                        PaymentStatusSelectorCard(
+                            estimatedBudget = currentPrice,
+                            paymentStatus = if (techModeEnabled) selectedPaymentStatus else order.paymentStatus,
+                            advanceAmountText = if (techModeEnabled) {
+                                advancePaymentText
+                            } else if (order.advancePaymentAmount > 0.0) {
+                                order.advancePaymentAmount.toString()
+                            } else {
+                                ""
+                            },
+                            enabled = techModeEnabled,
+                            onPaymentStatusChange = { selectedPaymentStatus = it },
+                            onAdvanceAmountChange = { advancePaymentText = it }
+                        )
 
                         val isProfitPositive = netProfit >= 0.0
                         Surface(
@@ -970,6 +1046,7 @@ fun OrderDetailScreen(
                                 onClick = {
                                     val price = clientPriceText.replace(",", ".").toDoubleOrNull()
                                     val cost = internalCostText.replace(",", ".").toDoubleOrNull() ?: 0.0
+                                    val advance = advancePaymentText.replace(",", ".").toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
                                     if (price == null || price < 0.0) {
                                         coroutineScope.launch {
                                             snackbarHostState.showSnackbar("Ingresa un precio cobrado válido.")
@@ -983,7 +1060,9 @@ fun OrderDetailScreen(
                                         price,
                                         cost,
                                         selectedSparePart?.id,
-                                        selectedSparePart?.name ?: ""
+                                        selectedSparePart?.name ?: "",
+                                        selectedPaymentStatus,
+                                        advance
                                     ) {
                                         techModeEnabled = false
                                         coroutineScope.launch {

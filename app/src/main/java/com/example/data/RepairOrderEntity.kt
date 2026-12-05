@@ -4,10 +4,14 @@ import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import androidx.room.TypeConverter
+import com.example.model.CashMovementType
 import com.example.model.CheckItemKey
 import com.example.model.CheckStatus
+import com.example.model.OrderLabel
 import com.example.model.OrderStatus
+import com.example.model.PaymentStatus
 import com.example.model.RepairOrder
+import com.example.model.TagColorOption
 import com.example.model.defaultReceptionCheck
 
 @Entity(
@@ -34,7 +38,10 @@ data class RepairOrderEntity(
     val photoPathsSerialized: String = "",
     val usedSparePartId: Long? = null,
     val usedSparePartName: String = "",
-    val deliveredAtMillis: Long? = null
+    val deliveredAtMillis: Long? = null,
+    val labelsSerialized: String = "",
+    val paymentStatus: PaymentStatus = PaymentStatus.PENDIENTE,
+    val advancePaymentAmount: Double = 0.0
 )
 
 class RepairOrderConverters {
@@ -44,6 +51,63 @@ class RepairOrderConverters {
     @TypeConverter
     fun toOrderStatus(raw: String): OrderStatus =
         runCatching { OrderStatus.valueOf(raw) }.getOrDefault(OrderStatus.RECIBIDO)
+
+    @TypeConverter
+    fun fromPaymentStatus(status: PaymentStatus): String = status.name
+
+    @TypeConverter
+    fun toPaymentStatus(raw: String): PaymentStatus =
+        runCatching { PaymentStatus.valueOf(raw) }.getOrDefault(PaymentStatus.PENDIENTE)
+
+    @TypeConverter
+    fun fromTagColorOption(option: TagColorOption): String = option.name
+
+    @TypeConverter
+    fun toTagColorOption(raw: String): TagColorOption =
+        runCatching { TagColorOption.valueOf(raw) }.getOrDefault(TagColorOption.BLUE)
+
+    @TypeConverter
+    fun fromCashMovementType(type: CashMovementType): String = type.name
+
+    @TypeConverter
+    fun toCashMovementType(raw: String): CashMovementType =
+        runCatching { CashMovementType.valueOf(raw) }.getOrDefault(CashMovementType.INGRESO_EXTRA)
+}
+
+object OrderLabelsSerializer {
+    private fun escape(text: String): String =
+        text.trim()
+            .replace("%", "%25")
+            .replace("|", "%7C")
+            .replace(":", "%3A")
+
+    private fun unescape(text: String): String =
+        text.replace("%3A", ":")
+            .replace("%7C", "|")
+            .replace("%25", "%")
+
+    fun serialize(labels: List<OrderLabel>): String =
+        labels.filter { it.name.isNotBlank() }
+            .distinctBy { it.name.trim().lowercase() }
+            .joinToString(separator = "|") { label ->
+                "${escape(label.name)}:${label.colorOption.name}"
+            }
+
+    fun deserialize(raw: String): List<OrderLabel> {
+        if (raw.isBlank()) return emptyList()
+        return raw.split("|")
+            .mapNotNull { entry ->
+                val parts = entry.split(":", limit = 2)
+                if (parts.isEmpty()) return@mapNotNull null
+                val name = unescape(parts[0]).trim()
+                if (name.isBlank()) return@mapNotNull null
+                val color = parts.getOrNull(1)?.let { colorStr ->
+                    runCatching { TagColorOption.valueOf(colorStr.trim()) }.getOrNull()
+                } ?: TagColorOption.BLUE
+                OrderLabel(name = name, colorOption = color)
+            }
+            .distinctBy { it.name.lowercase() }
+    }
 }
 
 object ReceptionCheckSerializer {
@@ -110,7 +174,10 @@ fun RepairOrderEntity.toDomain(): RepairOrder = RepairOrder(
     photoPaths = PatternAndPhotoSerializer.deserializePaths(photoPathsSerialized),
     usedSparePartId = usedSparePartId,
     usedSparePartName = usedSparePartName,
-    deliveredAtMillis = deliveredAtMillis
+    deliveredAtMillis = deliveredAtMillis,
+    labels = OrderLabelsSerializer.deserialize(labelsSerialized),
+    paymentStatus = paymentStatus,
+    advancePaymentAmount = advancePaymentAmount
 )
 
 fun RepairOrder.toEntity(): RepairOrderEntity = RepairOrderEntity(
@@ -133,5 +200,8 @@ fun RepairOrder.toEntity(): RepairOrderEntity = RepairOrderEntity(
     photoPathsSerialized = PatternAndPhotoSerializer.serializePaths(photoPaths),
     usedSparePartId = usedSparePartId,
     usedSparePartName = usedSparePartName,
-    deliveredAtMillis = deliveredAtMillis
+    deliveredAtMillis = deliveredAtMillis,
+    labelsSerialized = OrderLabelsSerializer.serialize(labels),
+    paymentStatus = paymentStatus,
+    advancePaymentAmount = advancePaymentAmount
 )

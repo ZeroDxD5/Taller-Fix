@@ -80,10 +80,27 @@ data class RepairOrder(
     val photoPaths: List<String> = emptyList(),
     val usedSparePartId: Long? = null,
     val usedSparePartName: String = "",
-    val deliveredAtMillis: Long? = null
+    val deliveredAtMillis: Long? = null,
+    val labels: List<OrderLabel> = emptyList(),
+    val paymentStatus: PaymentStatus = PaymentStatus.PENDIENTE,
+    val advancePaymentAmount: Double = 0.0
 ) {
     val netProfit: Double
         get() = estimatedBudget - internalPartCost
+
+    val normalizedAdvancePayment: Double
+        get() = when (paymentStatus) {
+            PaymentStatus.PENDIENTE -> 0.0
+            PaymentStatus.SENADO -> advancePaymentAmount.coerceIn(0.0, estimatedBudget.coerceAtLeast(0.0))
+            PaymentStatus.PAGADO_TOTAL -> estimatedBudget.coerceAtLeast(0.0)
+        }
+
+    val remainingBalance: Double
+        get() = when (paymentStatus) {
+            PaymentStatus.PENDIENTE -> estimatedBudget.coerceAtLeast(0.0)
+            PaymentStatus.SENADO -> (estimatedBudget - advancePaymentAmount.coerceAtLeast(0.0)).coerceAtLeast(0.0)
+            PaymentStatus.PAGADO_TOTAL -> 0.0
+        }
 
     val isPending: Boolean
         get() = status == OrderStatus.RECIBIDO ||

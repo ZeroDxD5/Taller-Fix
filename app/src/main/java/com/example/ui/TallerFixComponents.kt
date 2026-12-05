@@ -18,6 +18,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.CheckCircle
@@ -25,7 +27,6 @@ import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.FileOpen
-import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.NotificationsActive
@@ -39,7 +40,6 @@ import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.VerifiedUser
-import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -239,7 +239,7 @@ private fun ReceptionCheckItemCard(
     val statusIcon = when (status) {
         CheckStatus.FUNCIONA -> Icons.Filled.CheckCircle
         CheckStatus.NO_FUNCIONA -> Icons.Filled.Error
-        CheckStatus.SIN_PROBAR -> Icons.Filled.HelpOutline
+        CheckStatus.SIN_PROBAR -> Icons.AutoMirrored.Filled.HelpOutline
     }
 
     val shape = RoundedCornerShape(12.dp)
@@ -333,7 +333,7 @@ private fun CheckItemKey.icon(): ImageVector = when (this) {
     CheckItemKey.TACTIL -> Icons.Filled.TouchApp
     CheckItemKey.SENAL_SIM -> Icons.Filled.SimCard
     CheckItemKey.CARGA -> Icons.Filled.BatteryChargingFull
-    CheckItemKey.ALTAVOZ -> Icons.Filled.VolumeUp
+    CheckItemKey.ALTAVOZ -> Icons.AutoMirrored.Filled.VolumeUp
     CheckItemKey.MICROFONO -> Icons.Filled.Mic
     CheckItemKey.CAMARAS -> Icons.Filled.PhotoCamera
 }

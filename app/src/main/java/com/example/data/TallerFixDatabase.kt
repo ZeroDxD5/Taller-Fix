@@ -8,6 +8,7 @@ import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.model.DefaultSuppliers
+import com.example.model.DefaultWorkshopTags
 
 @Database(
     entities = [
@@ -15,9 +16,11 @@ import com.example.model.DefaultSuppliers
         SparePartEntity::class,
         SupplierEntity::class,
         DiagnosticChecklistEntity::class,
-        TechnicianTipEntity::class
+        TechnicianTipEntity::class,
+        WorkshopTagEntity::class,
+        CashMovementEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 @TypeConverters(RepairOrderConverters::class)
@@ -26,6 +29,8 @@ abstract class TallerFixDatabase : RoomDatabase() {
     abstract fun sparePartDao(): SparePartDao
     abstract fun supplierDao(): SupplierDao
     abstract fun diagnosticDao(): DiagnosticDao
+    abstract fun workshopTagDao(): WorkshopTagDao
+    abstract fun cashMovementDao(): CashMovementDao
 
     companion object {
         @Volatile
@@ -109,6 +114,22 @@ abstract class TallerFixDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE repair_orders ADD COLUMN labelsSerialized TEXT NOT NULL DEFAULT ''"
+                )
+                db.execSQL(
+                    "ALTER TABLE repair_orders ADD COLUMN paymentStatus TEXT NOT NULL DEFAULT 'PENDIENTE'"
+                )
+                db.execSQL(
+                    "ALTER TABLE repair_orders ADD COLUMN advancePaymentAmount REAL NOT NULL DEFAULT 0.0"
+                )
+                createAndSeedWorkshopTagsTable(db)
+                createCashMovementsTable(db)
+            }
+        }
+
         private fun createAndSeedSuppliersTable(db: SupportSQLiteDatabase) {
             db.execSQL(
                 """
@@ -143,6 +164,54 @@ abstract class TallerFixDatabase : RoomDatabase() {
             }
         }
 
+        private fun createAndSeedWorkshopTagsTable(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS workshop_tags (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    name TEXT NOT NULL,
+                    colorOption TEXT NOT NULL,
+                    createdAtMillis INTEGER NOT NULL
+                )
+                """.trimIndent()
+            )
+            db.execSQL(
+                "CREATE UNIQUE INDEX IF NOT EXISTS index_workshop_tags_name ON workshop_tags (name)"
+            )
+            val cursor = db.query("SELECT COUNT(*) FROM workshop_tags")
+            val count = cursor.use { if (it.moveToFirst()) it.getInt(0) else 0 }
+            if (count == 0) {
+                DefaultWorkshopTags.entries().forEach { tag ->
+                    db.execSQL(
+                        """
+                        INSERT OR IGNORE INTO workshop_tags (name, colorOption, createdAtMillis)
+                        VALUES (?, ?, ?)
+                        """.trimIndent(),
+                        arrayOf<Any>(
+                            tag.name,
+                            tag.colorOption.name,
+                            tag.createdAtMillis
+                        )
+                    )
+                }
+            }
+        }
+
+        private fun createCashMovementsTable(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS cash_movements (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    type TEXT NOT NULL,
+                    category TEXT NOT NULL,
+                    description TEXT NOT NULL,
+                    amount REAL NOT NULL,
+                    timestampMillis INTEGER NOT NULL
+                )
+                """.trimIndent()
+            )
+        }
+
         fun getInstance(context: Context): TallerFixDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -150,12 +219,19 @@ abstract class TallerFixDatabase : RoomDatabase() {
                     TallerFixDatabase::class.java,
                     "tallerfix_database"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(
+                        MIGRATION_1_2,
+                        MIGRATION_2_3,
+                        MIGRATION_3_4,
+                        MIGRATION_4_5,
+                        MIGRATION_5_6
+                    )
                     .addCallback(
                         object : Callback() {
                             override fun onCreate(db: SupportSQLiteDatabase) {
                                 super.onCreate(db)
                                 createAndSeedSuppliersTable(db)
+                                createAndSeedWorkshopTagsTable(db)
                             }
                         }
                     )

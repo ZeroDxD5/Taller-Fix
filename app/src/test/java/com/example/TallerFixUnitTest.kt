@@ -3,9 +3,13 @@ package com.example
 import com.example.comparator.ComparatorFilterSorter
 import com.example.comparator.TiendaNubeParser
 import com.example.data.DiagnosticRepository
+import com.example.data.OrderLabelsSerializer
 import com.example.data.PatternAndPhotoSerializer
 import com.example.data.ReceptionCheckSerializer
 import com.example.data.SupplierRepository
+import com.example.model.CashFilterMode
+import com.example.model.CashMovement
+import com.example.model.CashMovementType
 import com.example.model.CheckItemKey
 import com.example.model.CheckStatus
 import com.example.model.ComparatorFilterOption
@@ -17,14 +21,19 @@ import com.example.model.DiagnosticMatcher
 import com.example.model.FrameVariantTag
 import com.example.model.FrequentClientSuggester
 import com.example.model.OrderCodeGenerator
+import com.example.model.OrderLabel
 import com.example.model.OrderStatus
 import com.example.model.PartQualityTag
+import com.example.model.PaymentStatus
 import com.example.model.RepairOrder
 import com.example.model.SparePart
 import com.example.model.SupplierProvider
+import com.example.model.TagColorOption
 import com.example.model.WARRANTY_CONDITIONS_TEXT
 import com.example.model.WarrantyCalculator
 import com.example.model.WarrantyStatus
+import com.example.model.WorkshopStatsCalculator
+import com.example.model.WorkshopTag
 import com.example.notifications.DeliveryAlertNotifier
 import com.example.notifications.DeliveryAlertScheduler
 import com.example.updater.GitHubUpdater
@@ -32,6 +41,7 @@ import com.example.updater.UpdateState
 import com.example.updater.VersionComparator
 import com.example.util.BackupManager
 import com.example.util.WhatsAppHelper
+import com.example.util.formatearTelefonoWhatsApp
 import com.example.widget.TallerSummaryWidgetProvider
 import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
@@ -792,5 +802,218 @@ class TallerFixUnitTest {
         val json = BackupManager.serializeOrdersToJson(listOf(deliveredOrder), emptyList())
         val parsed = BackupManager.parseBackupFromJson(json).getOrThrow()
         assertEquals(deliveredAt, parsed.orders.first().deliveredAtMillis)
+    }
+
+    @Test
+    fun repairOrder_calculatesRemainingBalanceAcrossPaymentStatuses() {
+        val base = RepairOrder(
+            id = 1L,
+            orderCode = "ORD-PAY1",
+            createdAtMillis = 1764800000000L,
+            clientName = "Sofía",
+            clientPhone = "5491112345678",
+            deviceModel = "Samsung A54",
+            reportedIssue = "Módulo roto",
+            estimatedDeliveryMillis = 1764886400000L,
+            estimatedBudget = 50000.0,
+            internalPartCost = 20000.0,
+            receptionCheck = emptyMap(),
+            status = OrderStatus.LISTO_PARA_ENTREGAR,
+            repairNotes = "",
+            updatedAtMillis = 1764800000000L
+        )
+
+        val pending = base.copy(paymentStatus = PaymentStatus.PENDIENTE, advancePaymentAmount = 0.0)
+        assertEquals(50000.0, pending.remainingBalance, 0.001)
+        assertEquals(0.0, pending.normalizedAdvancePayment, 0.001)
+
+        val deposit = base.copy(paymentStatus = PaymentStatus.SENADO, advancePaymentAmount = 15000.0)
+        assertEquals(35000.0, deposit.remainingBalance, 0.001)
+        assertEquals(15000.0, deposit.normalizedAdvancePayment, 0.001)
+
+        val paid = base.copy(paymentStatus = PaymentStatus.PAGADO_TOTAL, advancePaymentAmount = 0.0)
+        assertEquals(0.0, paid.remainingBalance, 0.001)
+        assertEquals(50000.0, paid.normalizedAdvancePayment, 0.001)
+
+        val whatsAppMsg = WhatsAppHelper.buildReceiptMessage(deposit)
+        assertTrue(whatsAppMsg.contains("Señado"))
+        assertTrue(whatsAppMsg.contains("15,000.00"))
+        assertTrue(whatsAppMsg.contains("35,000.00"))
+    }
+
+    @Test
+    fun orderLabelsSerializer_roundTripsWithEscapedSpecialCharacters() {
+        val labels = listOf(
+            OrderLabel("Urgente: Hoy|YA%", TagColorOption.RED),
+            OrderLabel("Garantía", TagColorOption.BLUE),
+            OrderLabel("Cliente VIP", TagColorOption.AMBER)
+        )
+        val raw = OrderLabelsSerializer.serialize(labels)
+        val restored = OrderLabelsSerializer.deserialize(raw)
+        assertEquals(labels, restored)
+    }
+
+    @Test
+    fun workshopStatsCalculator_computesMonthlyMetricsTopFiveAndCashBalance() {
+        val dec10 = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 10, 12, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val dec12 = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 12, 15, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val nov20 = Calendar.getInstance().apply {
+            set(2026, Calendar.NOVEMBER, 20, 12, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+        fun order(
+            code: String,
+            model: String,
+            issue: String,
+            budget: Double,
+            partCost: Double,
+            status: OrderStatus,
+            whenMillis: Long
+        ) = RepairOrder(
+            id = code.hashCode().toLong(),
+            orderCode = code,
+            createdAtMillis = whenMillis,
+            clientName = "Cliente",
+            clientPhone = "123",
+            deviceModel = model,
+            reportedIssue = issue,
+            estimatedDeliveryMillis = whenMillis,
+            estimatedBudget = budget,
+            internalPartCost = partCost,
+            receptionCheck = emptyMap(),
+            status = status,
+            repairNotes = "",
+            updatedAtMillis = whenMillis,
+            deliveredAtMillis = if (status == OrderStatus.ENTREGADO) whenMillis else null
+        )
+
+        val orders = listOf(
+            order("ORD-1", "Samsung A20s", "Modulo roto", 40000.0, 15000.0, OrderStatus.ENTREGADO, dec10),
+            order("ORD-2", "samsung a20s", "modulo roto", 42000.0, 16000.0, OrderStatus.LISTO_PARA_ENTREGAR, dec12),
+            order("ORD-3", "Moto G52", "Pin de carga", 20000.0, 4000.0, OrderStatus.ENTREGADO, dec12),
+            // Pending order shouldn't count toward billed/delivered revenue
+            order("ORD-4", "iPhone 13", "Batería", 50000.0, 20000.0, OrderStatus.EN_REPARACION, dec12),
+            // Previous month shouldn't count in December KPIs
+            order("ORD-5", "Moto G52", "Pin de carga", 18000.0, 3000.0, OrderStatus.ENTREGADO, nov20)
+        )
+
+        val movements = listOf(
+            CashMovement(1L, CashMovementType.INGRESO_EXTRA, "Accesorios", "Vidrio templado", 5000.0, dec10),
+            CashMovement(2L, CashMovementType.EGRESO_GASTO, "Insumos", "Estaño y flux", 7000.0, dec12),
+            CashMovement(3L, CashMovementType.INGRESO_EXTRA, "Accesorios", "Cable USB-C", 3000.0, nov20)
+        )
+
+        val monthly = WorkshopStatsCalculator.computeMonthlyReport(
+            orders = orders,
+            cashMovements = movements,
+            year = 2026,
+            monthZeroBased = Calendar.DECEMBER
+        )
+
+        assertEquals(3, monthly.repairedAndDeliveredCount)
+        assertEquals(2, monthly.deliveredCount)
+        assertEquals(1, monthly.readyForPickupCount)
+        assertEquals(102000.0, monthly.totalBilled, 0.001)
+        assertEquals(35000.0, monthly.totalPartCost, 0.001)
+        assertEquals(67000.0, monthly.netRepairProfit, 0.001)
+        assertEquals(5000.0, monthly.extraIncome, 0.001)
+        assertEquals(7000.0, monthly.workshopExpenses, 0.001)
+        assertEquals(65000.0, monthly.realCashBalance, 0.001)
+
+        // All-time Top 5 rankings group case-insensitively
+        assertEquals("Modulo roto", monthly.allTimeTopIssues.first().name.replaceFirstChar { it.uppercase() })
+        assertEquals(2, monthly.allTimeTopIssues.first().count)
+        assertEquals(2, monthly.allTimeTopModels.first().count)
+
+        val dayCash = WorkshopStatsCalculator.computeCashBalance(
+            orders = orders,
+            cashMovements = movements,
+            filterMode = CashFilterMode.DIA,
+            year = 2026,
+            monthZeroBased = Calendar.DECEMBER,
+            dayMillis = dec10
+        )
+        // On Dec 10: ORD-1 net (25,000) + extra (5,000) - expense (0) = 30,000
+        assertEquals(25000.0, dayCash.repairNetProfit, 0.001)
+        assertEquals(5000.0, dayCash.extraIncome, 0.001)
+        assertEquals(0.0, dayCash.workshopExpenses, 0.001)
+        assertEquals(30000.0, dayCash.realCashBalance, 0.001)
+    }
+
+    @Test
+    fun backupManager_v3PreservesLabelsPaymentStatusTagsAndCashMovements() {
+        val orders = listOf(
+            RepairOrder(
+                id = 1L,
+                orderCode = "ORD-V3",
+                createdAtMillis = 1764800000000L,
+                clientName = "Diego",
+                clientPhone = "5491199990000",
+                deviceModel = "iPhone 14",
+                reportedIssue = "Módulo",
+                estimatedDeliveryMillis = 1764886400000L,
+                estimatedBudget = 120000.0,
+                internalPartCost = 50000.0,
+                receptionCheck = emptyMap(),
+                status = OrderStatus.LISTO_PARA_ENTREGAR,
+                repairNotes = "OK",
+                updatedAtMillis = 1764800000000L,
+                labels = listOf(OrderLabel("Urgente", TagColorOption.RED)),
+                paymentStatus = PaymentStatus.SENADO,
+                advancePaymentAmount = 40000.0
+            )
+        )
+        val tags = listOf(WorkshopTag(1L, "Express", TagColorOption.PURPLE, 1764800000000L))
+        val cash = listOf(CashMovement(1L, CashMovementType.INGRESO_EXTRA, "Accesorios", "Funda", 6000.0, 1764800000000L))
+
+        val json = BackupManager.serializeOrdersToJson(
+            orders = orders,
+            spareParts = emptyList(),
+            workshopTags = tags,
+            cashMovements = cash
+        )
+        val parsed = BackupManager.parseBackupFromJson(json).getOrThrow()
+
+        assertEquals(PaymentStatus.SENADO, parsed.orders.first().paymentStatus)
+        assertEquals(40000.0, parsed.orders.first().advancePaymentAmount, 0.001)
+        assertEquals(80000.0, parsed.orders.first().remainingBalance, 0.001)
+        assertEquals("Urgente", parsed.orders.first().labels.first().name)
+        assertEquals("Express", parsed.workshopTags.first().name)
+        assertEquals(6000.0, parsed.cashMovements.first().amount, 0.001)
+    }
+
+    @Test
+    fun formatearTelefonoWhatsApp_normalizesArgentinaAndPreservesForeignNumbers() {
+        // Argentina local 10 digits, spaces, hyphens, parentheses, leading 0 and 15
+        assertEquals("5491127537869", formatearTelefonoWhatsApp("1127537869"))
+        assertEquals("5491127537869", formatearTelefonoWhatsApp("11 2753-7869"))
+        assertEquals("5491127537869", formatearTelefonoWhatsApp("(011) 2753-7869"))
+        assertEquals("5491127537869", formatearTelefonoWhatsApp("011 15 2753-7869"))
+        assertEquals("5491127537869", formatearTelefonoWhatsApp("111527537869"))
+        assertEquals("5493515123456", formatearTelefonoWhatsApp("0351 15 512-3456"))
+        assertEquals("5492323123456", formatearTelefonoWhatsApp("02323 15 12-3456"))
+
+        // Already has 54 without 9, or already has 549
+        assertEquals("5491127537869", formatearTelefonoWhatsApp("541127537869"))
+        assertEquals("5491127537869", formatearTelefonoWhatsApp("+54 11 2753-7869"))
+        assertEquals("5491127537869", formatearTelefonoWhatsApp("+54 9 11 2753-7869"))
+        assertEquals("5491127537869", formatearTelefonoWhatsApp("54111527537869"))
+        assertEquals("5491127537869", WhatsAppHelper.formatearTelefonoWhatsApp("011-2753-7869"))
+
+        // Foreign country numbers with country code must be preserved without adding 549
+        assertEquals("5511999998888", formatearTelefonoWhatsApp("+55 11 99999-8888"))
+        assertEquals("5511999998888", formatearTelefonoWhatsApp("5511999998888"))
+        assertEquals("56912345678", formatearTelefonoWhatsApp("56912345678"))
+        assertEquals("59171234567", formatearTelefonoWhatsApp("59171234567"))
+        assertEquals("591712345678", formatearTelefonoWhatsApp("591712345678"))
+        assertEquals("13055551234", formatearTelefonoWhatsApp("+1 (305) 555-1234"))
+        assertEquals("130555512345", formatearTelefonoWhatsApp("130555512345"))
     }
 }

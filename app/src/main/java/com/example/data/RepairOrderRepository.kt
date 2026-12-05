@@ -2,7 +2,9 @@ package com.example.data
 
 import androidx.room.withTransaction
 import com.example.model.OrderCodeGenerator
+import com.example.model.OrderLabel
 import com.example.model.OrderStatus
+import com.example.model.PaymentStatus
 import com.example.model.RepairOrder
 import com.example.model.SparePart
 import kotlinx.coroutines.flow.Flow
@@ -65,7 +67,10 @@ class RepairOrderRepository(
         estimatedBudget: Double,
         internalPartCost: Double,
         newlySelectedSparePartId: Long? = null,
-        newlySelectedSparePartName: String? = null
+        newlySelectedSparePartName: String? = null,
+        labels: List<OrderLabel>? = null,
+        paymentStatus: PaymentStatus? = null,
+        advancePaymentAmount: Double? = null
     ) {
         val block: suspend () -> Unit = {
             val current = dao.getOrderById(orderId)
@@ -94,6 +99,13 @@ class RepairOrderRepository(
                     else -> null
                 }
 
+                val finalPaymentStatus = paymentStatus ?: current.paymentStatus
+                val finalAdvance = when (finalPaymentStatus) {
+                    PaymentStatus.PENDIENTE -> 0.0
+                    PaymentStatus.SENADO -> (advancePaymentAmount ?: current.advancePaymentAmount).coerceAtLeast(0.0)
+                    PaymentStatus.PAGADO_TOTAL -> estimatedBudget.coerceAtLeast(0.0)
+                }
+
                 dao.updateOrder(
                     current.copy(
                         status = newStatus,
@@ -103,7 +115,11 @@ class RepairOrderRepository(
                         usedSparePartId = finalPartId,
                         usedSparePartName = finalPartName,
                         updatedAtMillis = nowMillis,
-                        deliveredAtMillis = updatedDeliveredAt
+                        deliveredAtMillis = updatedDeliveredAt,
+                        labelsSerialized = labels?.let { OrderLabelsSerializer.serialize(it) }
+                            ?: current.labelsSerialized,
+                        paymentStatus = finalPaymentStatus,
+                        advancePaymentAmount = finalAdvance
                     )
                 )
             }
@@ -113,6 +129,38 @@ class RepairOrderRepository(
         } else {
             block()
         }
+        onOrdersChanged?.invoke()
+    }
+
+    suspend fun updateOrderLabels(orderId: Long, labels: List<OrderLabel>) {
+        val current = dao.getOrderById(orderId) ?: return
+        dao.updateOrder(
+            current.copy(
+                labelsSerialized = OrderLabelsSerializer.serialize(labels),
+                updatedAtMillis = System.currentTimeMillis()
+            )
+        )
+        onOrdersChanged?.invoke()
+    }
+
+    suspend fun updatePaymentDetails(
+        orderId: Long,
+        paymentStatus: PaymentStatus,
+        advancePaymentAmount: Double
+    ) {
+        val current = dao.getOrderById(orderId) ?: return
+        val normalizedAdvance = when (paymentStatus) {
+            PaymentStatus.PENDIENTE -> 0.0
+            PaymentStatus.SENADO -> advancePaymentAmount.coerceIn(0.0, current.estimatedBudget.coerceAtLeast(0.0))
+            PaymentStatus.PAGADO_TOTAL -> current.estimatedBudget.coerceAtLeast(0.0)
+        }
+        dao.updateOrder(
+            current.copy(
+                paymentStatus = paymentStatus,
+                advancePaymentAmount = normalizedAdvance,
+                updatedAtMillis = System.currentTimeMillis()
+            )
+        )
         onOrdersChanged?.invoke()
     }
 

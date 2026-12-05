@@ -13,6 +13,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CompareArrows
 import androidx.compose.material.icons.filled.Inventory2
@@ -33,6 +34,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -42,11 +44,13 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.example.data.CashMovementRepository
 import com.example.data.DiagnosticRepository
 import com.example.data.RepairOrderRepository
 import com.example.data.SparePartRepository
 import com.example.data.SupplierRepository
 import com.example.data.TallerFixDatabase
+import com.example.data.WorkshopTagRepository
 import com.example.model.FrequentClient
 import com.example.model.PrefilledComparatorPart
 import com.example.ui.BackupStatusDialog
@@ -57,6 +61,7 @@ import com.example.ui.DiagnosticScreen
 import com.example.ui.InventoryScreen
 import com.example.ui.NewOrderScreen
 import com.example.ui.OrderDetailScreen
+import com.example.ui.ReportsScreen
 import com.example.ui.SettingsDialog
 import com.example.ui.TallerFixViewModel
 import com.example.ui.UpdateDialog
@@ -78,6 +83,7 @@ const val ROUTE_DASHBOARD = "dashboard"
 const val ROUTE_INVENTORY = "inventory"
 const val ROUTE_COMPARATOR = "comparator"
 const val ROUTE_DIAGNOSTIC = "diagnostic"
+const val ROUTE_REPORTS = "reports"
 const val ROUTE_NEW_ORDER = "new_order"
 const val ROUTE_ORDER_DETAIL = "order_detail/{orderId}"
 const val ROUTE_ORDER_DIAGNOSTIC = "order_diagnostic/{orderId}"
@@ -108,6 +114,8 @@ class MainActivity : ComponentActivity() {
         val sparePartRepository = SparePartRepository(database.sparePartDao())
         val supplierRepository = SupplierRepository(database.supplierDao())
         val diagnosticRepository = DiagnosticRepository(database.diagnosticDao())
+        val workshopTagRepository = WorkshopTagRepository(database.workshopTagDao())
+        val cashMovementRepository = CashMovementRepository(database.cashMovementDao())
         val repository = RepairOrderRepository(
             dao = database.repairOrderDao(),
             sparePartDao = database.sparePartDao(),
@@ -118,7 +126,9 @@ class MainActivity : ComponentActivity() {
             repository = repository,
             sparePartRepository = sparePartRepository,
             supplierRepository = supplierRepository,
-            diagnosticRepository = diagnosticRepository
+            diagnosticRepository = diagnosticRepository,
+            workshopTagRepository = workshopTagRepository,
+            cashMovementRepository = cashMovementRepository
         )
         val updater = GitHubUpdater()
 
@@ -132,8 +142,10 @@ class MainActivity : ComponentActivity() {
                 val inventoryState by viewModel.inventoryUiState.collectAsStateWithLifecycle()
                 val comparatorState by viewModel.comparatorUiState.collectAsStateWithLifecycle()
                 val diagnosticState by viewModel.diagnosticUiState.collectAsStateWithLifecycle()
+                val reportsState by viewModel.reportsUiState.collectAsStateWithLifecycle()
                 val allSpareParts by viewModel.allSpareParts.collectAsStateWithLifecycle()
                 val frequentClients by viewModel.frequentClients.collectAsStateWithLifecycle()
+                val workshopTags by viewModel.workshopTags.collectAsStateWithLifecycle()
                 val updateState by viewModel.updateState.collectAsStateWithLifecycle()
                 val backupState by viewModel.backupState.collectAsStateWithLifecycle()
                 val alertSettings by viewModel.alertSettings.collectAsStateWithLifecycle()
@@ -296,6 +308,7 @@ class MainActivity : ComponentActivity() {
                 }
 
                 if (backupState !is BackupUiState.Idle) {
+                    val pendingBackup = backupState as? BackupUiState.RestoreConfirmPending
                     BackupStatusDialog(
                         backupState = backupState,
                         onDismiss = { viewModel.resetBackupState() },
@@ -309,7 +322,13 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                         onConfirmRestore = { orders, spareParts, mode ->
-                            viewModel.confirmRestore(orders, spareParts, mode)
+                            viewModel.confirmRestore(
+                                orders = orders,
+                                spareParts = spareParts,
+                                mode = mode,
+                                workshopTags = pendingBackup?.workshopTags.orEmpty(),
+                                cashMovements = pendingBackup?.cashMovements.orEmpty()
+                            )
                         }
                     )
                 }
@@ -527,16 +546,56 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
+                    composable(ROUTE_REPORTS) {
+                        ReportsScreen(
+                            monthlySummary = reportsState.monthlySummary,
+                            cashSummary = reportsState.cashSummary,
+                            selectedDayMillis = reportsState.selectedDayMillis,
+                            onShiftMonth = viewModel::shiftReportMonth,
+                            onResetToCurrentPeriod = viewModel::resetReportPeriodToNow,
+                            onCashFilterModeChange = viewModel::setCashFilterMode,
+                            onSelectCashDay = viewModel::selectCashDay,
+                            onAddCashMovement = viewModel::addCashMovement,
+                            onDeleteCashMovement = viewModel::deleteCashMovement,
+                            onOpenUpdatesClick = {
+                                showUpdateDialog = true
+                                viewModel.checkForUpdates()
+                            },
+                            onOpenSettingsClick = {
+                                showSettingsDialog = true
+                            },
+                            bottomBar = {
+                                TallerFixBottomBar(
+                                    selectedRoute = ROUTE_REPORTS,
+                                    onNavigate = { targetRoute ->
+                                        if (targetRoute != ROUTE_REPORTS) {
+                                            navController.navigate(targetRoute) {
+                                                popUpTo(navController.graph.findStartDestination().id) {
+                                                    saveState = true
+                                                }
+                                                launchSingleTop = true
+                                                restoreState = true
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+                        )
+                    }
+
                     composable(ROUTE_NEW_ORDER) {
                         NewOrderScreen(
                             spareParts = allSpareParts,
                             frequentClients = frequentClients,
+                            workshopTags = workshopTags,
+                            onCreateTag = viewModel::createWorkshopTag,
+                            onDeleteTag = viewModel::deleteWorkshopTag,
                             prefilledClient = pendingPrefilledClient,
                             onConsumePrefilledClient = { pendingPrefilledClient = null },
                             prefilledPart = pendingPrefilledPart,
                             onConsumePrefilledPart = { pendingPrefilledPart = null },
                             generateUniqueCode = { viewModel.generateUniqueOrderCode() },
-                            onSaveOrder = { orderCode, createdAt, clientName, clientPhone, deviceModel, reportedIssue, deliveryMillis, budget, partCost, receptionCheck, unlockPin, unlockPattern, photoPaths, sparePartId, sparePartName ->
+                            onSaveOrder = { orderCode, createdAt, clientName, clientPhone, deviceModel, reportedIssue, deliveryMillis, budget, partCost, receptionCheck, unlockPin, unlockPattern, photoPaths, sparePartId, sparePartName, labels, paymentStatus, advancePaymentAmount ->
                                 viewModel.createOrder(
                                     orderCode = orderCode,
                                     createdAtMillis = createdAt,
@@ -552,7 +611,10 @@ class MainActivity : ComponentActivity() {
                                     unlockPattern = unlockPattern,
                                     photoPaths = photoPaths,
                                     usedSparePartId = sparePartId,
-                                    usedSparePartName = sparePartName
+                                    usedSparePartName = sparePartName,
+                                    labels = labels,
+                                    paymentStatus = paymentStatus,
+                                    advancePaymentAmount = advancePaymentAmount
                                 ) { newOrderId ->
                                     recentlySavedOrderCode = orderCode
                                     navController.navigate("order_detail/$newOrderId") {
@@ -577,10 +639,11 @@ class MainActivity : ComponentActivity() {
                         OrderDetailScreen(
                             order = order,
                             spareParts = allSpareParts,
+                            workshopTags = workshopTags,
                             initialSavedMessage = recentlySavedOrderCode?.let { code ->
                                 "Boleta $code guardada correctamente"
                             },
-                            onSaveTechnicalDetails = { id, status, notes, price, cost, partId, partName, onComplete ->
+                            onSaveTechnicalDetails = { id, status, notes, price, cost, partId, partName, paymentStatus, advanceAmount, onComplete ->
                                 viewModel.updateTechnicalDetails(
                                     orderId = id,
                                     newStatus = status,
@@ -589,9 +652,14 @@ class MainActivity : ComponentActivity() {
                                     internalPartCost = cost,
                                     newlySelectedSparePartId = partId,
                                     newlySelectedSparePartName = partName,
+                                    paymentStatus = paymentStatus,
+                                    advancePaymentAmount = advanceAmount,
                                     onComplete = onComplete
                                 )
                             },
+                            onToggleOrderLabel = viewModel::toggleOrderLabel,
+                            onCreateTag = viewModel::createWorkshopTag,
+                            onDeleteTag = viewModel::deleteWorkshopTag,
                             onDeleteOrder = { id ->
                                 viewModel.deleteOrder(id) {
                                     navController.popBackStack()
@@ -653,6 +721,13 @@ private fun TallerFixBottomBar(
     selectedRoute: String,
     onNavigate: (String) -> Unit
 ) {
+    val itemColors = NavigationBarItemDefaults.colors(
+        selectedIconColor = CobaltPrimary,
+        selectedTextColor = CobaltPrimary,
+        indicatorColor = CobaltContainer,
+        unselectedIconColor = InkSecondary,
+        unselectedTextColor = InkSecondary
+    )
     NavigationBar(
         containerColor = WorkshopSurface,
         tonalElevation = 3.dp,
@@ -670,16 +745,12 @@ private fun TallerFixBottomBar(
             label = {
                 Text(
                     text = "Órdenes",
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     fontWeight = if (selectedRoute == ROUTE_DASHBOARD) FontWeight.Bold else FontWeight.Medium
                 )
             },
-            colors = NavigationBarItemDefaults.colors(
-                selectedIconColor = CobaltPrimary,
-                selectedTextColor = CobaltPrimary,
-                indicatorColor = CobaltContainer,
-                unselectedIconColor = InkSecondary,
-                unselectedTextColor = InkSecondary
-            ),
+            colors = itemColors,
             modifier = Modifier.testTag("nav_orders_tab")
         )
         NavigationBarItem(
@@ -693,17 +764,13 @@ private fun TallerFixBottomBar(
             },
             label = {
                 Text(
-                    text = "Inventario",
+                    text = "Stock",
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     fontWeight = if (selectedRoute == ROUTE_INVENTORY) FontWeight.Bold else FontWeight.Medium
                 )
             },
-            colors = NavigationBarItemDefaults.colors(
-                selectedIconColor = CobaltPrimary,
-                selectedTextColor = CobaltPrimary,
-                indicatorColor = CobaltContainer,
-                unselectedIconColor = InkSecondary,
-                unselectedTextColor = InkSecondary
-            ),
+            colors = itemColors,
             modifier = Modifier.testTag("nav_inventory_tab")
         )
         NavigationBarItem(
@@ -719,16 +786,11 @@ private fun TallerFixBottomBar(
                 Text(
                     text = "Comparar",
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     fontWeight = if (selectedRoute == ROUTE_COMPARATOR) FontWeight.Bold else FontWeight.Medium
                 )
             },
-            colors = NavigationBarItemDefaults.colors(
-                selectedIconColor = CobaltPrimary,
-                selectedTextColor = CobaltPrimary,
-                indicatorColor = CobaltContainer,
-                unselectedIconColor = InkSecondary,
-                unselectedTextColor = InkSecondary
-            ),
+            colors = itemColors,
             modifier = Modifier.testTag("nav_comparator_tab")
         )
         NavigationBarItem(
@@ -744,17 +806,32 @@ private fun TallerFixBottomBar(
                 Text(
                     text = "Guía",
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     fontWeight = if (selectedRoute == ROUTE_DIAGNOSTIC) FontWeight.Bold else FontWeight.Medium
                 )
             },
-            colors = NavigationBarItemDefaults.colors(
-                selectedIconColor = CobaltPrimary,
-                selectedTextColor = CobaltPrimary,
-                indicatorColor = CobaltContainer,
-                unselectedIconColor = InkSecondary,
-                unselectedTextColor = InkSecondary
-            ),
+            colors = itemColors,
             modifier = Modifier.testTag("nav_diagnostic_tab")
+        )
+        NavigationBarItem(
+            selected = selectedRoute == ROUTE_REPORTS,
+            onClick = { onNavigate(ROUTE_REPORTS) },
+            icon = {
+                Icon(
+                    imageVector = Icons.Filled.Assessment,
+                    contentDescription = "Reportes y Caja"
+                )
+            },
+            label = {
+                Text(
+                    text = "Reportes",
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    fontWeight = if (selectedRoute == ROUTE_REPORTS) FontWeight.Bold else FontWeight.Medium
+                )
+            },
+            colors = itemColors,
+            modifier = Modifier.testTag("nav_reports_tab")
         )
     }
 }

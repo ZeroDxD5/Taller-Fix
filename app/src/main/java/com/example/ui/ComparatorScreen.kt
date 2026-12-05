@@ -38,16 +38,13 @@ import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.CompareArrows
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.ManageSearch
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Storefront
-import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -55,7 +52,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -64,7 +60,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -73,8 +68,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -130,7 +123,6 @@ import com.example.ui.theme.WorkshopSurface
 import com.example.util.Formatters
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ComparatorScreen(
     uiState: ComparatorUiState,
@@ -212,48 +204,13 @@ fun ComparatorScreen(
         contentWindowInsets = WindowInsets.safeDrawing,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = CobaltPrimary,
-                    titleContentColor = Color.White,
-                    actionIconContentColor = Color.White
-                ),
-                title = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Surface(
-                            color = Color.White.copy(alpha = 0.16f),
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.CompareArrows,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier
-                                    .padding(7.dp)
-                                    .size(20.dp)
-                            )
-                        }
-                        Column {
-                            Text(
-                                text = "Comparador de Repuestos",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "$activeSuppliersCount tienda(s) activa(s)",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White.copy(alpha = 0.85f)
-                            )
-                        }
-                    }
-                },
-                actions = {
+            TallerFixSectionTopBar(
+                title = "Comparador de Repuestos",
+                subtitle = "$activeSuppliersCount tienda(s) activa(s)",
+                icon = Icons.Filled.CompareArrows,
+                onOpenUpdatesClick = onOpenUpdatesClick,
+                onOpenSettingsClick = onOpenSettingsClick,
+                extraActions = {
                     IconButton(
                         onClick = { showManageSuppliers = true },
                         modifier = Modifier.testTag("manage_suppliers_top_button")
@@ -261,20 +218,6 @@ fun ComparatorScreen(
                         Icon(
                             imageVector = Icons.Filled.Storefront,
                             contentDescription = "Gestionar proveedores",
-                            tint = Color.White
-                        )
-                    }
-                    IconButton(onClick = onOpenUpdatesClick) {
-                        Icon(
-                            imageVector = Icons.Filled.SystemUpdate,
-                            contentDescription = "Buscar actualizaciones",
-                            tint = Color.White
-                        )
-                    }
-                    IconButton(onClick = onOpenSettingsClick) {
-                        Icon(
-                            imageVector = Icons.Filled.Settings,
-                            contentDescription = "Ajustes y respaldo",
                             tint = Color.White
                         )
                     }
@@ -308,36 +251,12 @@ fun ComparatorScreen(
                             modifier = Modifier.padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            OutlinedTextField(
-                                value = uiState.query,
-                                onValueChange = onQueryChange,
-                                singleLine = true,
-                                placeholder = {
-                                    Text(
-                                        text = "Ej. Modulo Samsung A20s",
-                                        color = InkSecondary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Filled.Search,
-                                        contentDescription = "Buscar repuesto",
-                                        tint = CobaltPrimary
-                                    )
-                                },
-                                trailingIcon = {
-                                    if (uiState.query.isNotEmpty()) {
-                                        IconButton(onClick = { onQueryChange("") }) {
-                                            Icon(
-                                                imageVector = Icons.Filled.Clear,
-                                                contentDescription = "Limpiar",
-                                                tint = InkSecondary
-                                            )
-                                        }
-                                    }
-                                },
+                            WorkshopSearchBar(
+                                query = uiState.query,
+                                onQueryChange = onQueryChange,
+                                placeholder = "Ej. Modulo Samsung A20s",
+                                searchContentDescription = "Buscar repuesto",
+                                containerColor = WorkshopBackground,
                                 keyboardOptions = KeyboardOptions(
                                     capitalization = KeyboardCapitalization.Words,
                                     imeAction = ImeAction.Search
@@ -348,18 +267,7 @@ fun ComparatorScreen(
                                         onSearchSubmit()
                                     }
                                 ),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedContainerColor = WorkshopBackground,
-                                    unfocusedContainerColor = WorkshopBackground,
-                                    focusedTextColor = InkPrimary,
-                                    unfocusedTextColor = InkPrimary,
-                                    focusedBorderColor = CobaltPrimary,
-                                    unfocusedBorderColor = InkOutline
-                                ),
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("comparator_search_input")
+                                modifier = Modifier.testTag("comparator_search_input")
                             )
 
                             Button(
@@ -1198,14 +1106,7 @@ private fun ManageSuppliersDialog(
                     label = { Text("Nombre de la tienda *") },
                     placeholder = { Text("Ej. Repuestos Sur", color = InkSecondary) },
                     isError = validationAttempted && newName.isBlank(),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = WorkshopSurface,
-                        unfocusedContainerColor = WorkshopSurface,
-                        focusedTextColor = InkPrimary,
-                        unfocusedTextColor = InkPrimary,
-                        focusedBorderColor = CobaltPrimary,
-                        unfocusedBorderColor = InkOutline
-                    ),
+                    colors = workshopTextFieldColors(),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("supplier_name_input")
@@ -1220,14 +1121,7 @@ private fun ManageSuppliersDialog(
                         Text("https://tienda.com/search/?q={QUERY}", color = InkSecondary)
                     },
                     isError = validationAttempted && newUrl.isBlank(),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = WorkshopSurface,
-                        unfocusedContainerColor = WorkshopSurface,
-                        focusedTextColor = InkPrimary,
-                        unfocusedTextColor = InkPrimary,
-                        focusedBorderColor = CobaltPrimary,
-                        unfocusedBorderColor = InkOutline
-                    ),
+                    colors = workshopTextFieldColors(),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("supplier_url_input")

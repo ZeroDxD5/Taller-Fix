@@ -7,6 +7,9 @@
         name="labels"
         path="labels/" />
     <cache-path
+        name="reports"
+        path="reports/" />
+    <cache-path
         name="updates"
         path="updates/" />
     <files-path

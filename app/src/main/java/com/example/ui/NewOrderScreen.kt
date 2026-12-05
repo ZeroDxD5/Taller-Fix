@@ -55,8 +55,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -87,8 +85,12 @@ import com.example.model.CheckStatus
 import com.example.model.FrequentClient
 import com.example.model.FrequentClientSuggester
 import com.example.model.OrderCodeGenerator
+import com.example.model.OrderLabel
+import com.example.model.PaymentStatus
 import com.example.model.PrefilledComparatorPart
 import com.example.model.SparePart
+import com.example.model.TagColorOption
+import com.example.model.WorkshopTag
 import com.example.model.defaultReceptionCheck
 import java.util.Locale
 import com.example.ui.theme.CobaltContainer
@@ -118,6 +120,9 @@ import java.io.File
 fun NewOrderScreen(
     spareParts: List<SparePart>,
     frequentClients: List<FrequentClient> = emptyList(),
+    workshopTags: List<WorkshopTag> = emptyList(),
+    onCreateTag: (String, TagColorOption) -> Unit = { _, _ -> },
+    onDeleteTag: (Long) -> Unit = {},
     prefilledClient: FrequentClient? = null,
     onConsumePrefilledClient: () -> Unit = {},
     prefilledPart: PrefilledComparatorPart? = null,
@@ -138,7 +143,10 @@ fun NewOrderScreen(
         unlockPattern: List<Int>,
         photoPaths: List<String>,
         usedSparePartId: Long?,
-        usedSparePartName: String
+        usedSparePartName: String,
+        labels: List<OrderLabel>,
+        paymentStatus: PaymentStatus,
+        advancePaymentAmount: Double
     ) -> Unit,
     onBackClick: () -> Unit
 ) {
@@ -207,6 +215,10 @@ fun NewOrderScreen(
     var pendingCameraFile by remember { mutableStateOf<File?>(null) }
 
     var receptionCheck by remember { mutableStateOf(defaultReceptionCheck()) }
+    var selectedLabels by remember { mutableStateOf<List<OrderLabel>>(emptyList()) }
+    var showManageTagsDialog by remember { mutableStateOf(false) }
+    var paymentStatus by remember { mutableStateOf(PaymentStatus.PENDIENTE) }
+    var advancePaymentText by remember { mutableStateOf("") }
     var showDatePicker by remember { mutableStateOf(false) }
     var validationAttempted by remember { mutableStateOf(false) }
     var isSaving by remember { mutableStateOf(false) }
@@ -265,6 +277,15 @@ fun NewOrderScreen(
                 }
             },
             onDismiss = { showSparePartPicker = false }
+        )
+    }
+
+    if (showManageTagsDialog) {
+        ManageWorkshopTagsDialog(
+            availableTags = workshopTags,
+            onCreateTag = onCreateTag,
+            onDeleteTag = onDeleteTag,
+            onDismiss = { showManageTagsDialog = false }
         )
     }
 
@@ -964,6 +985,30 @@ fun NewOrderScreen(
                     }
                 }
 
+                OrderLabelsSelectorCard(
+                    selectedLabels = selectedLabels,
+                    availableTags = workshopTags,
+                    enabled = true,
+                    onToggleLabel = { clickedLabel ->
+                        val key = clickedLabel.name.trim().lowercase()
+                        selectedLabels = if (selectedLabels.any { it.name.trim().lowercase() == key }) {
+                            selectedLabels.filterNot { it.name.trim().lowercase() == key }
+                        } else {
+                            selectedLabels + clickedLabel
+                        }
+                    },
+                    onOpenManageTags = { showManageTagsDialog = true }
+                )
+
+                PaymentStatusSelectorCard(
+                    estimatedBudget = parsedBudget ?: 0.0,
+                    paymentStatus = paymentStatus,
+                    advanceAmountText = advancePaymentText,
+                    enabled = true,
+                    onPaymentStatusChange = { paymentStatus = it },
+                    onAdvanceAmountChange = { advancePaymentText = it }
+                )
+
                 WarrantyConditionsCard()
 
                 Button(
@@ -977,6 +1022,7 @@ fun NewOrderScreen(
                             parsedBudget >= 0.0
                         if (valid && !isSaving) {
                             isSaving = true
+                            val advanceParsed = advancePaymentText.replace(",", ".").toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
                             onSaveOrder(
                                 orderCode,
                                 createdAtMillis,
@@ -992,7 +1038,10 @@ fun NewOrderScreen(
                                 unlockPattern,
                                 photoPaths,
                                 selectedSparePart?.id,
-                                selectedSparePart?.name.orEmpty()
+                                selectedSparePart?.name.orEmpty(),
+                                selectedLabels,
+                                paymentStatus,
+                                advanceParsed
                             )
                         }
                     },
@@ -1028,55 +1077,4 @@ fun NewOrderScreen(
             }
         }
     }
-}
-
-@Composable
-private fun WorkshopTextField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    label: String,
-    placeholder: String,
-    modifier: Modifier = Modifier,
-    leadingIcon: @Composable (() -> Unit)? = null,
-    isError: Boolean = false,
-    errorText: String? = null,
-    supportingText: String? = null,
-    singleLine: Boolean = true,
-    minLines: Int = 1,
-    keyboardOptions: KeyboardOptions = KeyboardOptions.Default
-) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        label = { Text(label) },
-        placeholder = { Text(placeholder, color = InkSecondary) },
-        leadingIcon = leadingIcon,
-        singleLine = singleLine,
-        minLines = minLines,
-        isError = isError,
-        supportingText = when {
-            isError && errorText != null -> {
-                { Text(errorText, color = CrimsonRed) }
-            }
-            supportingText != null -> {
-                { Text(supportingText, color = InkSecondary) }
-            }
-            else -> null
-        },
-        keyboardOptions = keyboardOptions,
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedContainerColor = WorkshopSurface,
-            unfocusedContainerColor = WorkshopSurface,
-            focusedTextColor = InkPrimary,
-            unfocusedTextColor = InkPrimary,
-            focusedBorderColor = CobaltPrimary,
-            unfocusedBorderColor = InkOutline,
-            focusedLabelColor = CobaltPrimary,
-            unfocusedLabelColor = InkSecondary,
-            errorBorderColor = CrimsonRed,
-            errorLabelColor = CrimsonRed
-        ),
-        shape = RoundedCornerShape(12.dp),
-        modifier = modifier.fillMaxWidth()
-    )
 }

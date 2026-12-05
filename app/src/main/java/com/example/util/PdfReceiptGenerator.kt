@@ -14,6 +14,7 @@ import android.text.TextPaint
 import androidx.core.content.FileProvider
 import com.example.model.CheckItemKey
 import com.example.model.CheckStatus
+import com.example.model.PaymentStatus
 import com.example.model.RepairOrder
 import com.example.model.WARRANTY_CONDITIONS_TEXT
 import java.io.File
@@ -238,8 +239,9 @@ object PdfReceiptGenerator {
         val totalRows = (items.size + 1) / 2
         y += totalRows * (cellHeight + 8f) + 14f
 
-        // Section: Presupuesto estimado (never includes internal part cost!)
-        val budgetRect = RectF(MARGIN, y, PAGE_WIDTH - MARGIN, y + 48f)
+        // Section: Presupuesto y Estado de Pago (never includes internal part cost!)
+        val budgetBoxHeight = if (order.paymentStatus == PaymentStatus.SENADO) 78f else 62f
+        val budgetRect = RectF(MARGIN, y, PAGE_WIDTH - MARGIN, y + budgetBoxHeight)
         val budgetBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#ECFDF5") }
         val budgetBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#15803D")
@@ -251,25 +253,53 @@ object PdfReceiptGenerator {
 
         val budgetTitlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#14532D")
-            textSize = 12f
+            textSize = 11.5f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
-        canvas.drawText("PRESUPUESTO ESTIMADO", MARGIN + 14f, y + 29f, budgetTitlePaint)
+        canvas.drawText("TOTAL PRESUPUESTO", MARGIN + 14f, y + 22f, budgetTitlePaint)
+
+        val budgetSubPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#1E293B")
+            textSize = 10f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        canvas.drawText("Estado de pago: ${order.paymentStatus.label}", MARGIN + 14f, y + 38f, budgetSubPaint)
+        if (order.paymentStatus == PaymentStatus.SENADO) {
+            canvas.drawText(
+                "Seña adelantada: ${Formatters.formatCurrency(order.normalizedAdvancePayment)}",
+                MARGIN + 14f,
+                y + 54f,
+                budgetSubPaint
+            )
+        }
 
         val budgetAmountPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#15803D")
-            textSize = 18f
+            textSize = 16f
             textAlign = Paint.Align.RIGHT
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
         }
         canvas.drawText(
             Formatters.formatCurrency(order.estimatedBudget),
             PAGE_WIDTH - MARGIN - 14f,
-            y + 31f,
+            y + 24f,
             budgetAmountPaint
         )
 
-        y += 66f
+        val balancePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (order.remainingBalance > 0.0) Color.parseColor("#0F4C81") else Color.parseColor("#15803D")
+            textSize = 11f
+            textAlign = Paint.Align.RIGHT
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+        }
+        canvas.drawText(
+            "SALDO RESTANTE: ${Formatters.formatCurrency(order.remainingBalance)}",
+            PAGE_WIDTH - MARGIN - 14f,
+            y + budgetBoxHeight - 14f,
+            balancePaint
+        )
+
+        y += budgetBoxHeight + 16f
 
         // Warranty footer box (pinned cleanly below content or near bottom)
         val warrantyY = maxOf(y, PAGE_HEIGHT - 110f)
