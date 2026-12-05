@@ -113,6 +113,32 @@ class GitHubUpdater(
             .build()
     }
 
+    internal fun buildMetadataRequest(releaseUrl: String, token: String): Request {
+        val builder = Request.Builder()
+            .url(releaseUrl)
+            .header("Accept", "application/vnd.github+json")
+            .header("User-Agent", USER_AGENT)
+
+        val trimmedToken = token.trim()
+        if (trimmedToken.isNotBlank() && trimmedToken != PLACEHOLDER_TOKEN) {
+            builder.header("Authorization", "Bearer $trimmedToken")
+        }
+        return builder.build()
+    }
+
+    internal fun buildAssetDownloadRequest(assetUrl: String, token: String): Request {
+        val builder = Request.Builder()
+            .url(assetUrl)
+            .header("Accept", "application/octet-stream")
+            .header("User-Agent", USER_AGENT)
+
+        val trimmedToken = token.trim()
+        if (trimmedToken.isNotBlank() && trimmedToken != PLACEHOLDER_TOKEN) {
+            builder.header("Authorization", "Bearer $trimmedToken")
+        }
+        return builder.build()
+    }
+
     suspend fun checkForUpdate(
         releaseUrl: String = BuildConfig.APP_RELEASE_URL,
         token: String = BuildConfig.APP_UPDATE_TOKEN,
@@ -125,22 +151,15 @@ class GitHubUpdater(
             )
         }
 
-        val requestBuilder = Request.Builder()
-            .url(trimmedUrl)
-            .header("Accept", "application/vnd.github+json")
-            .header("User-Agent", USER_AGENT)
-
-        val trimmedToken = token.trim()
-        if (trimmedToken.isNotBlank() && trimmedToken != PLACEHOLDER_TOKEN) {
-            requestBuilder.header("Authorization", "Bearer $trimmedToken")
-        }
+        val metadataRequest = buildMetadataRequest(releaseUrl = trimmedUrl, token = token)
 
         try {
-            client.newCall(requestBuilder.build()).execute().use { response ->
+            client.newCall(metadataRequest).execute().use { response ->
                 if (!response.isSuccessful) {
                     val errorMsg = when (response.code) {
                         401, 403 -> "Acceso denegado (${response.code}). Verifica APP_UPDATE_TOKEN en Secrets."
                         404 -> "No se encontró ningún release publicado en GitHub (HTTP 404)."
+                        406 -> "Error HTTP 406: el servidor rechazó el encabezado Accept. Verifica APP_RELEASE_URL."
                         else -> "Error al consultar actualizaciones (HTTP ${response.code})."
                     }
                     return@withContext UpdateState.Error(errorMsg)
@@ -189,18 +208,10 @@ class GitHubUpdater(
         val tempFile = File(updatesDir, "TallerFix-update.apk.tmp")
         val finalFile = File(updatesDir, "TallerFix-${release.versionName.replace("/", "_")}.apk")
 
-        val requestBuilder = Request.Builder()
-            .url(downloadUrl)
-            .header("Accept", "application/octet-stream")
-            .header("User-Agent", USER_AGENT)
-
-        val trimmedToken = token.trim()
-        if (trimmedToken.isNotBlank() && trimmedToken != PLACEHOLDER_TOKEN) {
-            requestBuilder.header("Authorization", "Bearer $trimmedToken")
-        }
+        val downloadRequest = buildAssetDownloadRequest(assetUrl = downloadUrl, token = token)
 
         try {
-            client.newCall(requestBuilder.build()).execute().use { response ->
+            client.newCall(downloadRequest).execute().use { response ->
                 if (!response.isSuccessful) {
                     return@withContext Result.failure(
                         IllegalStateException("Error al descargar el APK (HTTP ${response.code}).")

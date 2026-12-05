@@ -131,6 +131,28 @@ class TallerFixUnitTest {
     }
 
     @Test
+    fun gitHubUpdater_separatesHeadersBetweenMetadataAndAssetDownload() {
+        val updater = GitHubUpdater()
+        val metadataReq = updater.buildMetadataRequest(
+            releaseUrl = "https://api.github.com/repos/ZeroDxD5/Taller-Fix/releases/latest",
+            token = "ghp_test123"
+        )
+        assertEquals(setOf("Accept", "User-Agent", "Authorization"), metadataReq.headers.names())
+        assertEquals("application/vnd.github+json", metadataReq.header("Accept"))
+        assertEquals("Android-App", metadataReq.header("User-Agent"))
+        assertEquals("Bearer ghp_test123", metadataReq.header("Authorization"))
+
+        val downloadReq = updater.buildAssetDownloadRequest(
+            assetUrl = "https://api.github.com/repos/ZeroDxD5/Taller-Fix/releases/assets/999",
+            token = "ghp_test123"
+        )
+        assertEquals(setOf("Accept", "User-Agent", "Authorization"), downloadReq.headers.names())
+        assertEquals("application/octet-stream", downloadReq.header("Accept"))
+        assertEquals("Android-App", downloadReq.header("User-Agent"))
+        assertEquals("Bearer ghp_test123", downloadReq.header("Authorization"))
+    }
+
+    @Test
     fun whatsAppMessage_containsRequiredReceiptInfoAndExcludesInternalCostAndNetProfit() {
         val order = RepairOrder(
             id = 1L,
