@@ -24,6 +24,8 @@ import com.example.model.DiagnosticCategory
 import com.example.model.DiagnosticGuide
 import com.example.model.DiagnosticKnowledgeBase
 import com.example.model.DiagnosticMatcher
+import com.example.model.FrequentClient
+import com.example.model.FrequentClientSuggester
 import com.example.model.OrderStatus
 import com.example.model.RepairOrder
 import com.example.model.SparePart
@@ -49,6 +51,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -201,6 +204,14 @@ class TallerFixViewModel(
     )
 
     val allSpareParts: StateFlow<List<SparePart>> = sparePartRepository.allSpareParts
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList()
+        )
+
+    val frequentClients: StateFlow<List<FrequentClient>> = repository.allOrders
+        .map { orders -> FrequentClientSuggester.extractFrequentClients(orders) }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),

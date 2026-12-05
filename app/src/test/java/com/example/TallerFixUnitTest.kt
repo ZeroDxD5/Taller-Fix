@@ -15,6 +15,7 @@ import com.example.model.DiagnosticCategory
 import com.example.model.DiagnosticKnowledgeBase
 import com.example.model.DiagnosticMatcher
 import com.example.model.FrameVariantTag
+import com.example.model.FrequentClientSuggester
 import com.example.model.OrderCodeGenerator
 import com.example.model.OrderStatus
 import com.example.model.PartQualityTag
@@ -22,6 +23,8 @@ import com.example.model.RepairOrder
 import com.example.model.SparePart
 import com.example.model.SupplierProvider
 import com.example.model.WARRANTY_CONDITIONS_TEXT
+import com.example.model.WarrantyCalculator
+import com.example.model.WarrantyStatus
 import com.example.notifications.DeliveryAlertNotifier
 import com.example.notifications.DeliveryAlertScheduler
 import com.example.updater.GitHubUpdater
@@ -670,5 +673,124 @@ class TallerFixUnitTest {
             "order_42|WATER_DAMAGE|2",
             DiagnosticRepository.buildStepProgressId("order_42", DiagnosticCategory.WATER_DAMAGE, 2)
         )
+    }
+
+    @Test
+    fun frequentClientSuggester_extractsDeduplicatesAndSuggestsByNameOrPhone() {
+        val base = RepairOrder(
+            id = 1L,
+            orderCode = "ORD-C1",
+            createdAtMillis = 1764800000000L,
+            clientName = "María López",
+            clientPhone = "+54 9 11 5555-1234",
+            deviceModel = "iPhone 13",
+            reportedIssue = "Pantalla",
+            estimatedDeliveryMillis = 1764886400000L,
+            estimatedBudget = 100.0,
+            internalPartCost = 40.0,
+            receptionCheck = emptyMap(),
+            status = OrderStatus.ENTREGADO,
+            repairNotes = "",
+            updatedAtMillis = 1764800000000L
+        )
+        val orders = listOf(
+            base,
+            base.copy(
+                id = 2L,
+                orderCode = "ORD-C2",
+                createdAtMillis = 1764890000000L,
+                clientName = "Maria Lopez",
+                clientPhone = "5491155551234"
+            ),
+            base.copy(
+                id = 3L,
+                orderCode = "ORD-C3",
+                createdAtMillis = 1764850000000L,
+                clientName = "Carlos Gómez",
+                clientPhone = "+54 9 11 7777-8888"
+            )
+        )
+
+        val frequent = FrequentClientSuggester.extractFrequentClients(orders)
+        assertEquals(2, frequent.size)
+        assertEquals("Maria Lopez", frequent.first().clientName)
+        assertEquals(2, frequent.first().orderCount)
+
+        val byName = FrequentClientSuggester.findSuggestions(frequent, nameQuery = "mar", phoneQuery = "")
+        assertEquals(1, byName.size)
+        assertEquals("Maria Lopez", byName.first().clientName)
+
+        val byPhone = FrequentClientSuggester.findSuggestions(frequent, nameQuery = "", phoneQuery = "7777")
+        assertEquals(1, byPhone.size)
+        assertEquals("Carlos Gómez", byPhone.first().clientName)
+
+        val exactMatch = FrequentClientSuggester.findSuggestions(
+            frequent,
+            nameQuery = "Carlos Gómez",
+            phoneQuery = "+54 9 11 7777-8888"
+        )
+        assertTrue(exactMatch.isEmpty())
+    }
+
+    @Test
+    fun warrantyCalculator_computesActiveAndExpiredDaysAccurately() {
+        val delivered = Calendar.getInstance().apply {
+            set(2026, Calendar.NOVEMBER, 1, 14, 30, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+        val sameDay = WarrantyCalculator.evaluate(delivered, delivered)
+        assertTrue(sameDay is WarrantyStatus.Active)
+        assertEquals(30, (sameDay as WarrantyStatus.Active).remainingDays)
+
+        val day15 = Calendar.getInstance().apply {
+            set(2026, Calendar.NOVEMBER, 16, 10, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val midWarranty = WarrantyCalculator.evaluate(delivered, day15)
+        assertTrue(midWarranty is WarrantyStatus.Active)
+        assertEquals(15, (midWarranty as WarrantyStatus.Active).remainingDays)
+
+        val day30 = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 1, 9, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val expiredToday = WarrantyCalculator.evaluate(delivered, day30)
+        assertTrue(expiredToday is WarrantyStatus.Expired)
+        assertEquals(0, (expiredToday as WarrantyStatus.Expired).daysExpired)
+
+        val day35 = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 6, 18, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val expiredFiveDays = WarrantyCalculator.evaluate(delivered, day35)
+        assertTrue(expiredFiveDays is WarrantyStatus.Expired)
+        assertEquals(5, (expiredFiveDays as WarrantyStatus.Expired).daysExpired)
+    }
+
+    @Test
+    fun backupManager_preservesDeliveredAtMillisForDeliveredOrders() {
+        val deliveredAt = 1764822222000L
+        val deliveredOrder = RepairOrder(
+            id = 5L,
+            orderCode = "ORD-GAR1",
+            createdAtMillis = 1764800000000L,
+            clientName = "Pedro Ruiz",
+            clientPhone = "5491144445555",
+            deviceModel = "Motorola Edge 40",
+            reportedIssue = "Cambio de módulo",
+            estimatedDeliveryMillis = 1764886400000L,
+            estimatedBudget = 110.0,
+            internalPartCost = 45.0,
+            receptionCheck = emptyMap(),
+            status = OrderStatus.ENTREGADO,
+            repairNotes = "Módulo cambiado y probado",
+            updatedAtMillis = deliveredAt,
+            deliveredAtMillis = deliveredAt
+        )
+
+        val json = BackupManager.serializeOrdersToJson(listOf(deliveredOrder), emptyList())
+        val parsed = BackupManager.parseBackupFromJson(json).getOrThrow()
+        assertEquals(deliveredAt, parsed.orders.first().deliveredAtMillis)
     }
 }

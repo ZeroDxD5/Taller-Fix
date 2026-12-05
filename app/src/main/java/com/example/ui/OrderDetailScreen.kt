@@ -26,13 +26,19 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.GppBad
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Lightbulb
+import androidx.compose.material.icons.filled.LocalOffer
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Pin
+import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -44,6 +50,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
@@ -72,11 +79,16 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.model.DiagnosticMatcher
 import com.example.model.OrderStatus
 import com.example.model.RepairOrder
 import com.example.model.SparePart
+import com.example.model.WarrantyCalculator
+import com.example.model.WarrantyStatus
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.CobaltContainer
 import com.example.ui.theme.CobaltPrimary
@@ -94,12 +106,14 @@ import com.example.ui.theme.OnCrimsonContainer
 import com.example.ui.theme.OnEmeraldContainer
 import com.example.ui.theme.SlateNeutral
 import com.example.ui.theme.SlateNeutralContainer
+import com.example.ui.theme.TechCyanSecondary
 import com.example.ui.theme.WhatsAppGreen
 import com.example.ui.theme.WorkshopBackground
 import com.example.ui.theme.WorkshopSurface
 import com.example.util.Formatters
 import com.example.util.PdfReceiptGenerator
 import com.example.util.WhatsAppHelper
+import com.example.util.WorkshopLabelGenerator
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -120,6 +134,7 @@ fun OrderDetailScreen(
     ) -> Unit,
     onDeleteOrder: (Long) -> Unit,
     onOpenDiagnosticGuide: (RepairOrder) -> Unit = {},
+    onNewOrderForClient: (RepairOrder) -> Unit = {},
     onBackClick: () -> Unit
 ) {
     val context = LocalContext.current
@@ -134,6 +149,7 @@ fun OrderDetailScreen(
     var selectedSparePart by remember { mutableStateOf<SparePart?>(null) }
     var showSparePartPicker by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var showWorkshopLabelDialog by remember { mutableStateOf(false) }
     var previewPhotoPath by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(initialSavedMessage) {
@@ -183,6 +199,43 @@ fun OrderDetailScreen(
         FullScreenPhotoDialog(
             photoPath = previewPhotoPath!!,
             onDismiss = { previewPhotoPath = null }
+        )
+    }
+
+    if (showWorkshopLabelDialog && order != null) {
+        WorkshopLabelDialog(
+            order = order,
+            onShareImage = {
+                WorkshopLabelGenerator.shareLabelImage(context, order)
+                    .onFailure { err ->
+                        coroutineScope.launch {
+                            snackbarHostState.showSnackbar(
+                                "Error al compartir imagen: ${err.localizedMessage ?: "Desconocido"}"
+                            )
+                        }
+                    }
+            },
+            onSharePdf = {
+                WorkshopLabelGenerator.shareLabelPdf(context, order)
+                    .onFailure { err ->
+                        coroutineScope.launch {
+                            snackbarHostState.showSnackbar(
+                                "Error al compartir PDF: ${err.localizedMessage ?: "Desconocido"}"
+                            )
+                        }
+                    }
+            },
+            onPrint = {
+                WorkshopLabelGenerator.printLabel(context, order)
+                    .onFailure { err ->
+                        coroutineScope.launch {
+                            snackbarHostState.showSnackbar(
+                                "Error al imprimir: ${err.localizedMessage ?: "Desconocido"}"
+                            )
+                        }
+                    }
+            },
+            onDismiss = { showWorkshopLabelDialog = false }
         )
     }
 
@@ -422,6 +475,71 @@ fun OrderDetailScreen(
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = EmeraldGreen
+                                )
+                            }
+                        }
+
+                        if (order.status == OrderStatus.ENTREGADO) {
+                            val deliveredAt = order.deliveredAtMillis ?: order.updatedAtMillis
+                            val warrantyStatus = remember(deliveredAt) {
+                                WarrantyCalculator.evaluate(deliveredAt)
+                            }
+                            WarrantyStatusBadgeCard(warrantyStatus = warrantyStatus)
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = { onNewOrderForClient(order) },
+                                border = BorderStroke(1.dp, CobaltPrimary),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("new_order_for_client_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.PersonAdd,
+                                    contentDescription = null,
+                                    tint = CobaltPrimary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Nueva orden cliente",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = CobaltPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            OutlinedButton(
+                                onClick = { showWorkshopLabelDialog = true },
+                                border = BorderStroke(1.dp, TechCyanSecondary),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("workshop_label_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.LocalOffer,
+                                    contentDescription = null,
+                                    tint = TechCyanSecondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Etiqueta de taller",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TechCyanSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -1157,4 +1275,340 @@ private fun DetailInfoRow(label: String, value: String) {
             modifier = Modifier.weight(0.58f)
         )
     }
+}
+
+@Composable
+private fun WarrantyStatusBadgeCard(warrantyStatus: WarrantyStatus) {
+    when (warrantyStatus) {
+        is WarrantyStatus.Active -> {
+            val daysText = if (warrantyStatus.remainingDays == 1) "día" else "días"
+            Surface(
+                color = EmeraldGreenContainer,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, EmeraldGreen.copy(alpha = 0.45f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("warranty_status_badge")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.VerifiedUser,
+                        contentDescription = "Garantía vigente",
+                        tint = EmeraldGreen,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Garantía vigente: quedan ${warrantyStatus.remainingDays} $daysText",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = OnEmeraldContainer
+                        )
+                        Text(
+                            text = "Entregado: ${Formatters.formatDate(warrantyStatus.deliveredAtMillis)} • Vence: ${Formatters.formatDate(warrantyStatus.expiresAtMillis)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = OnEmeraldContainer
+                        )
+                    }
+                }
+            }
+        }
+
+        is WarrantyStatus.Expired -> {
+            val isToday = warrantyStatus.daysExpired == 0
+            val containerColor = if (isToday) SlateNeutralContainer else CrimsonRedContainer
+            val borderColor = if (isToday) SlateNeutral else CrimsonRed
+            val contentColor = if (isToday) InkPrimary else OnCrimsonContainer
+            val titleText = if (isToday) {
+                "Garantía vencida hoy (30 días)"
+            } else {
+                val daysText = if (warrantyStatus.daysExpired == 1) "día" else "días"
+                "Garantía vencida hace ${warrantyStatus.daysExpired} $daysText"
+            }
+            Surface(
+                color = containerColor,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, borderColor.copy(alpha = 0.5f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("warranty_status_badge")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.GppBad,
+                        contentDescription = "Garantía vencida",
+                        tint = borderColor,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = titleText,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = contentColor
+                        )
+                        Text(
+                            text = "Entregado: ${Formatters.formatDate(warrantyStatus.deliveredAtMillis)} • Venció: ${Formatters.formatDate(warrantyStatus.expiresAtMillis)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = contentColor
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WorkshopLabelDialog(
+    order: RepairOrder,
+    onShareImage: () -> Unit,
+    onSharePdf: () -> Unit,
+    onPrint: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = WorkshopSurface,
+        title = {
+            Text(
+                text = "Etiqueta de taller",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = InkPrimary
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Surface(
+                    color = WorkshopSurface,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(2.dp, InkPrimary),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("workshop_label_preview_card")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Surface(
+                            color = CobaltPrimary,
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "TALLERFIX",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                                Text(
+                                    text = "ETIQUETA DE EQUIPO",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = CobaltContainer
+                                )
+                            }
+                        }
+
+                        Surface(
+                            color = CobaltContainer,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, CobaltPrimary),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 8.dp, horizontal = 10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = "CÓDIGO DE ORDEN",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = OnCobaltContainer
+                                )
+                                Text(
+                                    text = order.orderCode,
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontSize = 26.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = InkPrimary,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+
+                        Surface(
+                            color = WorkshopBackground,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, InkOutline),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "MODELO DEL EQUIPO",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = InkSecondary
+                                )
+                                Text(
+                                    text = order.deviceModel,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = InkPrimary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                HorizontalDivider(color = InkOutline.copy(alpha = 0.7f))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "CLIENTE",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = InkSecondary
+                                        )
+                                        Text(
+                                            text = order.clientName,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = InkPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text(
+                                            text = "ENTREGA EST.",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = InkSecondary
+                                        )
+                                        Text(
+                                            text = Formatters.formatDate(order.estimatedDeliveryMillis),
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = CobaltPrimary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = onShareImage,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = CobaltPrimary,
+                            contentColor = Color.White
+                        ),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("label_share_image_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Image,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Compartir como imagen (PNG)",
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                    }
+
+                    Button(
+                        onClick = onSharePdf,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = TechCyanSecondary,
+                            contentColor = Color.White
+                        ),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("label_share_pdf_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.PictureAsPdf,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Compartir como PDF",
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = onPrint,
+                        border = BorderStroke(1.dp, InkPrimary),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("label_print_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Print,
+                            contentDescription = null,
+                            tint = InkPrimary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Imprimir etiqueta",
+                            fontWeight = FontWeight.Bold,
+                            color = InkPrimary
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cerrar", color = CobaltPrimary, fontWeight = FontWeight.Bold)
+            }
+        }
+    )
 }

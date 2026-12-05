@@ -35,7 +35,8 @@ data class BackupOrderDto(
     val unlockPattern: List<Int> = emptyList(),
     val photoPaths: List<String> = emptyList(),
     val usedSparePartId: Long? = null,
-    val usedSparePartName: String = ""
+    val usedSparePartName: String = "",
+    val deliveredAtMillis: Long? = null
 )
 
 @JsonClass(generateAdapter = true)
@@ -95,7 +96,8 @@ object BackupManager {
                 unlockPattern = order.unlockPattern,
                 photoPaths = order.photoPaths,
                 usedSparePartId = order.usedSparePartId,
-                usedSparePartName = order.usedSparePartName
+                usedSparePartName = order.usedSparePartName,
+                deliveredAtMillis = order.deliveredAtMillis
             )
         }
         val dtoParts = spareParts.map { part ->
@@ -143,6 +145,12 @@ object BackupManager {
                 val parsedStatus = runCatching { OrderStatus.valueOf(dto.status) }
                     .getOrDefault(OrderStatus.RECIBIDO)
 
+                val restoredDeliveredAt = when {
+                    dto.deliveredAtMillis != null -> dto.deliveredAtMillis
+                    parsedStatus == OrderStatus.ENTREGADO -> dto.updatedAtMillis
+                    else -> null
+                }
+
                 RepairOrder(
                     id = 0L,
                     orderCode = dto.orderCode.trim().uppercase(),
@@ -162,7 +170,8 @@ object BackupManager {
                     unlockPattern = dto.unlockPattern.filter { it in 0..8 },
                     photoPaths = dto.photoPaths.filter { it.isNotBlank() },
                     usedSparePartId = dto.usedSparePartId,
-                    usedSparePartName = dto.usedSparePartName
+                    usedSparePartName = dto.usedSparePartName,
+                    deliveredAtMillis = restoredDeliveredAt
                 )
             }
 

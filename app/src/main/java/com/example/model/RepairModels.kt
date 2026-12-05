@@ -79,7 +79,8 @@ data class RepairOrder(
     val unlockPattern: List<Int> = emptyList(),
     val photoPaths: List<String> = emptyList(),
     val usedSparePartId: Long? = null,
-    val usedSparePartName: String = ""
+    val usedSparePartName: String = "",
+    val deliveredAtMillis: Long? = null
 ) {
     val netProfit: Double
         get() = estimatedBudget - internalPartCost
@@ -95,6 +96,146 @@ data class RepairOrder(
 
     val isCompletedOrReady: Boolean
         get() = status == OrderStatus.LISTO_PARA_ENTREGAR || status == OrderStatus.ENTREGADO
+}
+
+data class FrequentClient(
+    val clientName: String,
+    val clientPhone: String,
+    val orderCount: Int = 1,
+    val lastOrderMillis: Long = 0L
+)
+
+object FrequentClientSuggester {
+    private fun normalizeDigits(phone: String): String =
+        phone.filter { it.isDigit() }
+
+    private fun normalizeName(name: String): String =
+        name.trim().lowercase().replace(Regex("""\s+"""), " ")
+
+    fun extractFrequentClients(orders: List<RepairOrder>): List<FrequentClient> {
+        if (orders.isEmpty()) return emptyList()
+        val sortedOrders = orders.sortedByDescending { it.createdAtMillis }
+        val grouped = linkedMapOf<String, MutableList<RepairOrder>>()
+        sortedOrders.forEach { order ->
+            val name = order.clientName.trim()
+            val phone = order.clientPhone.trim()
+            if (name.isBlank() && phone.isBlank()) return@forEach
+            val digits = normalizeDigits(phone)
+            val key = if (digits.length >= 6) {
+                "phone:$digits"
+            } else {
+                "name:${normalizeName(name)}"
+            }
+            grouped.getOrPut(key) { mutableListOf() }.add(order)
+        }
+        return grouped.values.map { group ->
+            val latest = group.first()
+            FrequentClient(
+                clientName = latest.clientName.trim(),
+                clientPhone = latest.clientPhone.trim(),
+                orderCount = group.size,
+                lastOrderMillis = latest.createdAtMillis
+            )
+        }.sortedWith(
+            compareByDescending<FrequentClient> { it.orderCount }
+                .thenByDescending { it.lastOrderMillis }
+        )
+    }
+
+    fun findSuggestions(
+        clients: List<FrequentClient>,
+        nameQuery: String,
+        phoneQuery: String,
+        maxResults: Int = 5
+    ): List<FrequentClient> {
+        val trimmedName = normalizeName(nameQuery)
+        val trimmedPhoneRaw = phoneQuery.trim().lowercase()
+        val queryDigits = normalizeDigits(phoneQuery)
+
+        if (trimmedName.length < 2 && queryDigits.length < 3 && trimmedPhoneRaw.length < 3) {
+            return emptyList()
+        }
+
+        // Hide suggestions if the user already filled an exact match
+        val alreadyExactMatch = clients.any { client ->
+            normalizeName(client.clientName) == trimmedName &&
+                client.clientPhone.trim().equals(phoneQuery.trim(), ignoreCase = true)
+        }
+        if (alreadyExactMatch) return emptyList()
+
+        return clients.filter { client ->
+            val nameMatches = trimmedName.length >= 2 &&
+                normalizeName(client.clientName).contains(trimmedName)
+            val phoneMatches = (queryDigits.length >= 3 && normalizeDigits(client.clientPhone).contains(queryDigits)) ||
+                (trimmedPhoneRaw.length >= 3 && client.clientPhone.lowercase().contains(trimmedPhoneRaw))
+            nameMatches || phoneMatches
+        }.take(maxResults)
+    }
+}
+
+sealed interface WarrantyStatus {
+    val deliveredAtMillis: Long
+    val expiresAtMillis: Long
+
+    data class Active(
+        val remainingDays: Int,
+        override val deliveredAtMillis: Long,
+        override val expiresAtMillis: Long
+    ) : WarrantyStatus
+
+    data class Expired(
+        val daysExpired: Int,
+        override val deliveredAtMillis: Long,
+        override val expiresAtMillis: Long
+    ) : WarrantyStatus
+}
+
+object WarrantyCalculator {
+    const val WARRANTY_DAYS = 30
+
+    fun evaluate(
+        deliveredAtMillis: Long,
+        nowMillis: Long = System.currentTimeMillis()
+    ): WarrantyStatus {
+        val deliveredDayStart = localDayStartMillis(deliveredAtMillis)
+        val todayStart = localDayStartMillis(nowMillis)
+        val elapsedDays = ((todayStart - deliveredDayStart) / 86_400_000L).toInt().coerceAtLeast(0)
+        val expiresAtMillis = addDays(deliveredAtMillis, WARRANTY_DAYS)
+        val remainingDays = WARRANTY_DAYS - elapsedDays
+
+        return if (remainingDays > 0) {
+            WarrantyStatus.Active(
+                remainingDays = remainingDays,
+                deliveredAtMillis = deliveredAtMillis,
+                expiresAtMillis = expiresAtMillis
+            )
+        } else {
+            WarrantyStatus.Expired(
+                daysExpired = (elapsedDays - WARRANTY_DAYS).coerceAtLeast(0),
+                deliveredAtMillis = deliveredAtMillis,
+                expiresAtMillis = expiresAtMillis
+            )
+        }
+    }
+
+    private fun localDayStartMillis(millis: Long): Long {
+        val cal = java.util.Calendar.getInstance().apply {
+            timeInMillis = millis
+            set(java.util.Calendar.HOUR_OF_DAY, 0)
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        return cal.timeInMillis
+    }
+
+    private fun addDays(millis: Long, days: Int): Long {
+        val cal = java.util.Calendar.getInstance().apply {
+            timeInMillis = millis
+            add(java.util.Calendar.DAY_OF_YEAR, days)
+        }
+        return cal.timeInMillis
+    }
 }
 
 fun defaultReceptionCheck(): Map<CheckItemKey, CheckStatus> =

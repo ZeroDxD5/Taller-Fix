@@ -17,7 +17,7 @@ import com.example.model.DefaultSuppliers
         DiagnosticChecklistEntity::class,
         TechnicianTipEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 @TypeConverters(RepairOrderConverters::class)
@@ -98,6 +98,17 @@ abstract class TallerFixDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE repair_orders ADD COLUMN deliveredAtMillis INTEGER"
+                )
+                db.execSQL(
+                    "UPDATE repair_orders SET deliveredAtMillis = updatedAtMillis WHERE status = 'ENTREGADO' AND deliveredAtMillis IS NULL"
+                )
+            }
+        }
+
         private fun createAndSeedSuppliersTable(db: SupportSQLiteDatabase) {
             db.execSQL(
                 """
@@ -139,7 +150,7 @@ abstract class TallerFixDatabase : RoomDatabase() {
                     TallerFixDatabase::class.java,
                     "tallerfix_database"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .addCallback(
                         object : Callback() {
                             override fun onCreate(db: SupportSQLiteDatabase) {

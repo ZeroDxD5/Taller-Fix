@@ -33,7 +33,8 @@ data class RepairOrderEntity(
     val unlockPatternSerialized: String = "",
     val photoPathsSerialized: String = "",
     val usedSparePartId: Long? = null,
-    val usedSparePartName: String = ""
+    val usedSparePartName: String = "",
+    val deliveredAtMillis: Long? = null
 )
 
 class RepairOrderConverters {
@@ -108,7 +109,8 @@ fun RepairOrderEntity.toDomain(): RepairOrder = RepairOrder(
     unlockPattern = PatternAndPhotoSerializer.deserializePattern(unlockPatternSerialized),
     photoPaths = PatternAndPhotoSerializer.deserializePaths(photoPathsSerialized),
     usedSparePartId = usedSparePartId,
-    usedSparePartName = usedSparePartName
+    usedSparePartName = usedSparePartName,
+    deliveredAtMillis = deliveredAtMillis
 )
 
 fun RepairOrder.toEntity(): RepairOrderEntity = RepairOrderEntity(
@@ -130,5 +132,6 @@ fun RepairOrder.toEntity(): RepairOrderEntity = RepairOrderEntity(
     unlockPatternSerialized = PatternAndPhotoSerializer.serializePattern(unlockPattern),
     photoPathsSerialized = PatternAndPhotoSerializer.serializePaths(photoPaths),
     usedSparePartId = usedSparePartId,
-    usedSparePartName = usedSparePartName
+    usedSparePartName = usedSparePartName,
+    deliveredAtMillis = deliveredAtMillis
 )

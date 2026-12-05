@@ -47,6 +47,7 @@ import com.example.data.RepairOrderRepository
 import com.example.data.SparePartRepository
 import com.example.data.SupplierRepository
 import com.example.data.TallerFixDatabase
+import com.example.model.FrequentClient
 import com.example.model.PrefilledComparatorPart
 import com.example.ui.BackupStatusDialog
 import com.example.ui.BackupUiState
@@ -132,6 +133,7 @@ class MainActivity : ComponentActivity() {
                 val comparatorState by viewModel.comparatorUiState.collectAsStateWithLifecycle()
                 val diagnosticState by viewModel.diagnosticUiState.collectAsStateWithLifecycle()
                 val allSpareParts by viewModel.allSpareParts.collectAsStateWithLifecycle()
+                val frequentClients by viewModel.frequentClients.collectAsStateWithLifecycle()
                 val updateState by viewModel.updateState.collectAsStateWithLifecycle()
                 val backupState by viewModel.backupState.collectAsStateWithLifecycle()
                 val alertSettings by viewModel.alertSettings.collectAsStateWithLifecycle()
@@ -146,6 +148,7 @@ class MainActivity : ComponentActivity() {
                 var showSettingsDialog by remember { mutableStateOf(false) }
                 var recentlySavedOrderCode by remember { mutableStateOf<String?>(null) }
                 var pendingPrefilledPart by remember { mutableStateOf<PrefilledComparatorPart?>(null) }
+                var pendingPrefilledClient by remember { mutableStateOf<FrequentClient?>(null) }
 
                 val exportBackupLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.CreateDocument("application/json")
@@ -527,6 +530,9 @@ class MainActivity : ComponentActivity() {
                     composable(ROUTE_NEW_ORDER) {
                         NewOrderScreen(
                             spareParts = allSpareParts,
+                            frequentClients = frequentClients,
+                            prefilledClient = pendingPrefilledClient,
+                            onConsumePrefilledClient = { pendingPrefilledClient = null },
                             prefilledPart = pendingPrefilledPart,
                             onConsumePrefilledPart = { pendingPrefilledPart = null },
                             generateUniqueCode = { viewModel.generateUniqueOrderCode() },
@@ -594,6 +600,15 @@ class MainActivity : ComponentActivity() {
                             onOpenDiagnosticGuide = { selectedOrder ->
                                 viewModel.openDiagnosticAssistant(selectedOrder)
                                 navController.navigate("order_diagnostic/${selectedOrder.id}")
+                            },
+                            onNewOrderForClient = { selectedOrder ->
+                                pendingPrefilledClient = FrequentClient(
+                                    clientName = selectedOrder.clientName,
+                                    clientPhone = selectedOrder.clientPhone
+                                )
+                                navController.navigate(ROUTE_NEW_ORDER) {
+                                    launchSingleTop = true
+                                }
                             },
                             onBackClick = { navController.popBackStack() }
                         )

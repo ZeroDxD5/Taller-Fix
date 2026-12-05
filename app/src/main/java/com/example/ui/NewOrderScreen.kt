@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -83,6 +84,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.model.CheckItemKey
 import com.example.model.CheckStatus
+import com.example.model.FrequentClient
+import com.example.model.FrequentClientSuggester
 import com.example.model.OrderCodeGenerator
 import com.example.model.PrefilledComparatorPart
 import com.example.model.SparePart
@@ -114,6 +117,9 @@ import java.io.File
 @Composable
 fun NewOrderScreen(
     spareParts: List<SparePart>,
+    frequentClients: List<FrequentClient> = emptyList(),
+    prefilledClient: FrequentClient? = null,
+    onConsumePrefilledClient: () -> Unit = {},
     prefilledPart: PrefilledComparatorPart? = null,
     onConsumePrefilledPart: () -> Unit = {},
     generateUniqueCode: suspend () -> String,
@@ -146,8 +152,8 @@ fun NewOrderScreen(
         orderCode = generateUniqueCode()
     }
 
-    var clientName by remember { mutableStateOf("") }
-    var clientPhone by remember { mutableStateOf("") }
+    var clientName by remember { mutableStateOf(prefilledClient?.clientName.orEmpty()) }
+    var clientPhone by remember { mutableStateOf(prefilledClient?.clientPhone.orEmpty()) }
     var deviceModel by remember { mutableStateOf(prefilledPart?.queryHint.orEmpty()) }
     var reportedIssue by remember {
         mutableStateOf(
@@ -174,6 +180,22 @@ fun NewOrderScreen(
         if (prefilledPart != null) {
             onConsumePrefilledPart()
         }
+    }
+
+    LaunchedEffect(prefilledClient) {
+        if (prefilledClient != null) {
+            clientName = prefilledClient.clientName
+            clientPhone = prefilledClient.clientPhone
+            onConsumePrefilledClient()
+        }
+    }
+
+    val clientSuggestions = remember(frequentClients, clientName, clientPhone) {
+        FrequentClientSuggester.findSuggestions(
+            clients = frequentClients,
+            nameQuery = clientName,
+            phoneQuery = clientPhone
+        )
     }
 
     var accessSectionExpanded by remember { mutableStateOf(false) }
@@ -505,6 +527,80 @@ fun NewOrderScreen(
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                             modifier = Modifier.testTag("client_phone_input")
                         )
+
+                        if (clientSuggestions.isNotEmpty()) {
+                            Surface(
+                                color = CobaltContainer.copy(alpha = 0.65f),
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, CobaltPrimary.copy(alpha = 0.45f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("frequent_client_suggestions_card")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = "Clientes frecuentes (toca para completar)",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = OnCobaltContainer
+                                    )
+                                    clientSuggestions.forEachIndexed { index, suggestion ->
+                                        Surface(
+                                            color = WorkshopSurface,
+                                            shape = RoundedCornerShape(10.dp),
+                                            border = BorderStroke(1.dp, InkOutline),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(min = 48.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .clickable {
+                                                    clientName = suggestion.clientName
+                                                    clientPhone = suggestion.clientPhone
+                                                }
+                                                .testTag("client_suggestion_$index")
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = suggestion.clientName.ifBlank { "Sin nombre" },
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = InkPrimary
+                                                    )
+                                                    Text(
+                                                        text = suggestion.clientPhone.ifBlank { "Sin teléfono" },
+                                                        fontFamily = JetBrainsMonoFontFamily,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = InkSecondary
+                                                    )
+                                                }
+                                                Surface(
+                                                    color = CobaltContainer,
+                                                    shape = RoundedCornerShape(8.dp)
+                                                ) {
+                                                    Text(
+                                                        text = "${suggestion.orderCount} ${if (suggestion.orderCount == 1) "orden" else "órdenes"}",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = OnCobaltContainer,
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
 
                         WorkshopTextField(
                             value = deviceModel,

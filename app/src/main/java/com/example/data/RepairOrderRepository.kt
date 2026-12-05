@@ -87,6 +87,13 @@ class RepairOrderRepository(
                     finalPartName = ""
                 }
 
+                val nowMillis = System.currentTimeMillis()
+                val updatedDeliveredAt = when {
+                    newStatus == OrderStatus.ENTREGADO ->
+                        current.deliveredAtMillis ?: nowMillis
+                    else -> null
+                }
+
                 dao.updateOrder(
                     current.copy(
                         status = newStatus,
@@ -95,7 +102,8 @@ class RepairOrderRepository(
                         internalPartCost = internalPartCost,
                         usedSparePartId = finalPartId,
                         usedSparePartName = finalPartName,
-                        updatedAtMillis = System.currentTimeMillis()
+                        updatedAtMillis = nowMillis,
+                        deliveredAtMillis = updatedDeliveredAt
                     )
                 )
             }
