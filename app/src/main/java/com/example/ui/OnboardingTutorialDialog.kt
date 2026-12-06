@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -127,7 +128,7 @@ object OnboardingContent {
             badge = "Paso 4 · Herramientas",
             title = "Inventario, Cotizador y Diagnóstico",
             description = "Controla tu stock de repuestos, compara precios entre proveedores web y consulta guías técnicas paso a paso para cada falla.",
-            highlights = listOf("Alerta de stock bajo", "Comparador de tiendas", "12 guías técnicas offline"),
+            highlights = listOf("Alerta de stock bajo", "Comparador de tiendas", "16 guías técnicas offline"),
             icon = Icons.Filled.Inventory2,
             accentColor = AmberWarning,
             softContainer = AmberWarningContainer
@@ -141,6 +142,20 @@ object OnboardingContent {
             icon = Icons.Filled.Assessment,
             accentColor = EmeraldGreen,
             softContainer = EmeraldGreenContainer
+        ),
+        OnboardingStep(
+            stepNumber = 6,
+            badge = "Paso 6 · iPhone y Android",
+            title = "Instalar y Actualizar TallerFix",
+            description = "Lleva tu taller a todos lados. En iPhone (Safari), toca Compartir → Agregar a inicio para usarlo sin internet, y en Android actualiza desde el botón superior.",
+            highlights = listOf(
+                "iPhone Safari: toca Compartir → Agregar a inicio",
+                "Android: usa el botón superior de actualización",
+                "Tus datos se sincronizan vía respaldo .json"
+            ),
+            icon = Icons.Filled.SystemUpdate,
+            accentColor = CobaltPrimary,
+            softContainer = CobaltContainer
         )
     )
 }

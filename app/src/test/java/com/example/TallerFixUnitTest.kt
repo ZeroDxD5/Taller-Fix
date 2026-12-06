@@ -34,6 +34,7 @@ import com.example.model.WarrantyCalculator
 import com.example.model.WarrantyStatus
 import com.example.model.WorkshopStatsCalculator
 import com.example.model.WorkshopTag
+import com.example.model.WorkshopTips
 import com.example.notifications.DeliveryAlertNotifier
 import com.example.notifications.DeliveryAlertScheduler
 import com.example.ui.OnboardingContent
@@ -659,21 +660,47 @@ class TallerFixUnitTest {
             DiagnosticMatcher.detectCategory("Conector FPC de pantalla dañado, requiere microsoldadura en placa madre")
         )
         assertEquals(
+            DiagnosticCategory.DATA_RECOVERY,
+            DiagnosticMatcher.detectCategory("Equipo destruido, solo quiere recuperar fotos y contactos con OTG")
+        )
+        assertEquals(
+            DiagnosticCategory.IDLE_DRAIN_HEAT,
+            DiagnosticMatcher.detectCategory("Consumo excesivo en reposo, se descarga apagado y calienta mucho")
+        )
+        assertEquals(
+            DiagnosticCategory.WIRELESS_NFC_SENSORS,
+            DiagnosticMatcher.detectCategory("Falla carga inalámbrica y NFC, marca temperatura baja en termistor")
+        )
+        assertEquals(
+            DiagnosticCategory.PREVENTIVE_MAINTENANCE,
+            DiagnosticMatcher.detectCategory("Mantenimiento preventivo: pelusa en puerto y cambio de pasta térmica")
+        )
+        assertEquals(
             DiagnosticCategory.NO_POWER,
             DiagnosticMatcher.detectCategory("No enciende ni responde al botón power")
         )
     }
 
     @Test
-    fun diagnosticKnowledgeBase_hasAllTwelveCategoriesWithFourBlocks() {
+    fun diagnosticKnowledgeBase_hasAllSixteenCategoriesWithFourBlocks() {
         val guides = DiagnosticKnowledgeBase.allGuides()
-        assertEquals(12, guides.size)
+        assertEquals(16, guides.size)
         guides.forEach { guide ->
             assertTrue("Causes empty for ${guide.category}", guide.possibleCauses.isNotEmpty())
             assertTrue("Measurements empty for ${guide.category}", guide.measurementAndDiagnosis.isNotEmpty())
             assertTrue("Tools empty for ${guide.category}", guide.requiredTools.isNotEmpty())
             assertTrue("Steps empty for ${guide.category}", guide.safeStepByStep.size >= 5)
         }
+    }
+
+    @Test
+    fun workshopTips_hasSevenRotatingTips() {
+        val tips = WorkshopTips.tips
+        assertEquals(7, tips.size)
+        assertEquals(listOf(1, 2, 3, 4, 5, 6, 7), tips.map { it.number })
+        assertTrue(tips.all { it.title.isNotBlank() && it.message.isNotBlank() })
+        assertEquals(1, WorkshopTips.nextIndex(0))
+        assertEquals(0, WorkshopTips.nextIndex(6))
     }
 
     @Test
@@ -1019,15 +1046,19 @@ class TallerFixUnitTest {
     }
 
     @Test
-    fun onboardingContent_hasFiveStructuredTutorialSteps() {
+    fun onboardingContent_hasSixStructuredTutorialSteps() {
         val steps = OnboardingContent.steps
-        assertEquals(5, steps.size)
-        assertEquals(listOf(1, 2, 3, 4, 5), steps.map { it.stepNumber })
+        assertEquals(6, steps.size)
+        assertEquals(listOf(1, 2, 3, 4, 5, 6), steps.map { it.stepNumber })
         assertTrue(steps.all { it.title.isNotBlank() && it.description.isNotBlank() && it.highlights.isNotEmpty() })
         assertTrue(steps[0].description.contains("código único"))
         assertTrue(steps[1].description.contains("patrón de desbloqueo"))
         assertTrue(steps[2].description.contains("WhatsApp"))
         assertTrue(steps[3].description.contains("stock de repuestos"))
+        assertTrue(steps[3].highlights.any { it.contains("16 guías") })
         assertTrue(steps[4].description.contains(".json"))
+        assertTrue(steps[5].description.contains("Safari"))
+        assertTrue(steps[5].description.contains("Agregar a inicio"))
+        assertTrue(steps[5].description.contains("Android"))
     }
 }

@@ -66,6 +66,26 @@ enum class DiagnosticCategory(
         shortTitle = "Microsoldadura",
         title = "Microsoldadura y Placas",
         subtitle = "FPC, filtros, líneas abiertas o blindajes"
+    ),
+    DATA_RECOVERY(
+        shortTitle = "Datos / Placa",
+        title = "Recuperación de Datos y Placas Muertas",
+        subtitle = "Equipos destruidos donde el cliente solo quiere fotos/contactos"
+    ),
+    IDLE_DRAIN_HEAT(
+        shortTitle = "Fuga / Calor",
+        title = "Consumo Excesivo / Calentamiento en Reposo",
+        subtitle = "Equipos que se descargan apagados o calientan mucho"
+    ),
+    WIRELESS_NFC_SENSORS(
+        shortTitle = "Wireless / NFC",
+        title = "Carga Inalámbrica, NFC y Sensores de Tapa",
+        subtitle = "Fallas tras abrir tapas de vidrio en Samsung, iPhone o Motorola"
+    ),
+    PREVENTIVE_MAINTENANCE(
+        shortTitle = "Limpieza / Mant.",
+        title = "Mantenimiento Preventivo y Limpieza General",
+        subtitle = "Recalentamiento en juegos, carga floja por pelusa o audio bajo"
     )
 }
 
@@ -117,6 +137,16 @@ object DiagnosticMatcher {
             return DiagnosticCategory.WATER_DAMAGE
         }
 
+        // Priority 1b: Data recovery on destroyed/dead devices
+        val dataRecoveryKeywords = listOf(
+            "recuperacion de datos", "recuperar datos", "recuperar fotos", "rescatar fotos",
+            "rescatar datos", "placa muerta", "solo quiere fotos", "solo contactos",
+            "swap", "trasplante", "otg", "mouse usb", "ufs", "emmc"
+        )
+        if (matchesAny(text, dataRecoveryKeywords)) {
+            return DiagnosticCategory.DATA_RECOVERY
+        }
+
         // Priority 2: Glass / Visor / OCA (when screen still displays image and touch works)
         val glassKeywords = listOf(
             "glass", "visor", "oca", "solo vidrio", "solo cristal", "hilo de molibdeno", "autoclave"
@@ -160,6 +190,35 @@ object DiagnosticMatcher {
         )
         if (matchesAny(text, buttonsFingerprintKeywords)) {
             return DiagnosticCategory.BUTTONS_FINGERPRINT
+        }
+
+        // Priority 5b: Wireless Charging, NFC & Back-Cover Sensors
+        val wirelessNfcKeywords = listOf(
+            "carga inalambrica", "inalambrica", "wireless", "bobina", "nfc",
+            "termistor", "temperatura baja", "temperatura alta", "sensor de temperatura"
+        )
+        if (matchesAny(text, wirelessNfcKeywords)) {
+            return DiagnosticCategory.WIRELESS_NFC_SENSORS
+        }
+
+        // Priority 5c: Preventive Maintenance & General Cleaning
+        val maintenanceKeywords = listOf(
+            "mantenimiento", "preventivo", "limpieza general", "limpieza de puerto",
+            "pasta termica", "recalienta en juegos", "pelusa", "malla anti-polvo",
+            "malla antipolvo", "rejillas", "carga flojo", "disipador", "camara de vapor"
+        )
+        if (matchesAny(text, maintenanceKeywords)) {
+            return DiagnosticCategory.PREVENTIVE_MAINTENANCE
+        }
+
+        // Priority 5d: Idle Drain / Overheating in Sleep Mode
+        val idleDrainKeywords = listOf(
+            "consumo excesivo", "consumo en reposo", "se descarga apagado", "descarga apagado",
+            "calienta en reposo", "calentamiento", "sobrecalienta", "calienta mucho",
+            "fuga", "corto parcial", "tristar", "hydra", "rosin", "colofonia", "camara termica"
+        )
+        if (matchesAny(text, idleDrainKeywords)) {
+            return DiagnosticCategory.IDLE_DRAIN_HEAT
         }
 
         // Priority 6: Battery
@@ -597,6 +656,126 @@ object DiagnosticKnowledgeBase {
                 "Limpiar siempre todos los restos de flux con alcohol isopropílico y cepillo suave al finalizar.",
                 "Medir nuevamente caída de tensión (escala de diodos) en cada pin respecto a tierra para confirmar soldadura perfecta antes de energizar."
             )
+        ),
+        DiagnosticGuide(
+            category = DiagnosticCategory.DATA_RECOVERY,
+            urgentWarning = "REGLA CRÍTICA DE DATOS: NUNCA restaures ni flashees software si el cliente necesita fotos o contactos (borra y reescribe las llaves de cifrado UFS/eMMC de forma irreversible).",
+            possibleCauses = listOf(
+                "Equipo destruido físicamente (pantalla estallada o chasis doblado) con placa madre funcional.",
+                "Cortocircuito en línea secundaria o periférico (cámara/flex de carga) impidiendo el arranque.",
+                "Pantalla que da imagen pero tiene táctil dañado tras caída.",
+                "Placa madre fisurada o dañada con memoria UFS/eMMC y CPU físicamente sanos."
+            ),
+            measurementAndDiagnosis = listOf(
+                "Verificar bajo microscopio que la memoria interna (UFS/eMMC) y el procesador (CPU) no estén fisurados ni con soldaduras reventadas por impacto.",
+                "Medir con multímetro en escala de diodo/continuidad que no haya cortos en líneas principales (VBAT/VPH_PWR) antes de intentar encender temporalmente.",
+                "Probar consumo en fuente de laboratorio desconectando todos los periféricos (cámaras, subplaca, botones) dejando solo placa base + pantalla de prueba."
+            ),
+            requiredTools = listOf(
+                "Fuente de laboratorio regulada",
+                "Multímetro digital",
+                "Pantalla de prueba (test screen)",
+                "Batería funcional cargada",
+                "Adaptador OTG + mouse USB (si da imagen sin táctil)"
+            ),
+            safeStepByStep = listOf(
+                "NO restaurar, NO formatear ni flashear software bajo ninguna circunstancia (eliminaría la información de forma definitiva).",
+                "Desarmar y desconectar periféricos prescindibles (cámaras, subplaca) y medir líneas principales para descartar cortos antes de energizar.",
+                "Conectar una pantalla de prueba y batería funcional cargada para verificar si el equipo logra iniciar al sistema.",
+                "Si la pantalla da imagen pero el táctil no responde, conectar un adaptador OTG con un mouse USB de PC para ingresar el PIN y respaldar archivos a la nube o PC.",
+                "Si la placa está muerta por corto externo, reparar únicamente lo mínimo indispensable para que logre encender y extraer el respaldo.",
+                "En placas partidas o irrecuperables con CPU/memoria sanos, evaluar swap (trasplante) de CPU + memoria UFS/eMMC emparejados a una placa donante sana."
+            )
+        ),
+        DiagnosticGuide(
+            category = DiagnosticCategory.IDLE_DRAIN_HEAT,
+            urgentWarning = "PELIGRO DE DAÑO AL CPU: NUNCA inyectes voltaje alto en líneas de CPU/RAM. Usa máximo 1.0V a 1.8V con corriente baja limitada para no quemar el procesador.",
+            possibleCauses = listOf(
+                "Capacitores cerámicos con fuga parcial en líneas principales (VBAT / VDD_MAIN / VPH_PWR).",
+                "IC de carga dañado por cargadores genéricos o picos de tensión (Tristar/Hydra en iPhone, OVP/PMIC en Android).",
+                "Amplificadores de señal (PA) o IC de Wi-Fi en corto parcial consumiendo batería apagado.",
+                "Residuos conductivos de humedad bajo blindajes generando fuga continua."
+            ),
+            measurementAndDiagnosis = listOf(
+                "Conectar la placa madre a la fuente regulada en 4.0V SIN pulsar Power: si marca consumo mayor a 0.00A-0.01A, existe una fuga o corto parcial.",
+                "Observar con cámara térmica o aplicar humo de Rosin / alcohol isopropílico para detectar el primer punto que evapora o calienta.",
+                "Medir caída de tensión (escala de diodos) en las líneas sospechosas antes y después de retirar cada componente."
+            ),
+            requiredTools = listOf(
+                "Cámara térmica o técnica de Rosin (colofonia) / alcohol isopropílico",
+                "Fuente de alimentación de laboratorio regulable",
+                "Multímetro digital (escala de diodos y amperímetro)",
+                "Microscopio de inspección",
+                "Estación de aire caliente y cautín"
+            ),
+            safeStepByStep = listOf(
+                "Conectar solo la placa base a la fuente regulada (4.0V) sin pulsar el botón de encendido y confirmar el consumo anómalo en reposo.",
+                "Aplicar Rosin o alcohol isopropílico (o revisar con cámara térmica) para identificar qué componente calienta primero (capacitores principales, Tristar/Hydra, OVP/PMIC o PA).",
+                "Si se requiere inyección de tensión controlada en una línea con fuga, respetar estrictamente un máximo de 1.0V-1.8V con corriente baja en líneas de CPU.",
+                "Retirar el capacitor o circuito integrado sospechoso con temperatura controlada protegiendo componentes vecinos.",
+                "Medir obligatoriamente en escala de diodos sobre los pads donde estaba el componente para confirmar que volvió la lectura normal.",
+                "Verificar en la fuente regulada que el consumo en reposo haya caído a 0.00A antes de rearmar el equipo."
+            )
+        ),
+        DiagnosticGuide(
+            category = DiagnosticCategory.WIRELESS_NFC_SENSORS,
+            urgentWarning = "CUIDADO AL ABRIR TAPAS DE VIDRIO: Introduce la púa plástica máximo 2 a 3 mm por el borde. Si la metes más adentro cortarás la bobina NFC/carga inalámbrica o el flex del termistor.",
+            possibleCauses = listOf(
+                "Bobina de carga inalámbrica / NFC cortada o rasgada al abrir tapa trasera de vidrio (Samsung S/Note, iPhone, Motorola Edge).",
+                "Flex del termistor de batería dañado o desconectado (el teléfono muestra alerta de 'Temperatura baja/alta' y detiene la carga).",
+                "Pines dorados de contacto entre la placa madre y la tapa trasera sulfatados, doblados o sin presión por tornillos flojos.",
+                "Carcasa o tapa trasera de reemplazo sin lámina de cobre/bobina NFC transferida."
+            ),
+            measurementAndDiagnosis = listOf(
+                "Medir continuidad con multímetro entre los pads de la bobina de carga inalámbrica y NFC: si marca abierto (OL), la pista de cobre está cortada.",
+                "Revisar visualmente bajo lupa el estado del flex del termistor (muy común cuando el equipo avisa temperatura extrema al enchufar el cargador).",
+                "Verificar que los contactos dorados elásticos de la placa madre estén limpios y alineados con los pads de la bobina."
+            ),
+            requiredTools = listOf(
+                "Multímetro digital en modo continuidad",
+                "Lupa o microscopio",
+                "Cinta Kapton térmica",
+                "Plancha calentadora (75-80°C)",
+                "Púa plástica fina y alcohol isopropílico"
+            ),
+            safeStepByStep = listOf(
+                "Calentar la tapa trasera de vidrio en plancha a 75-80°C para ablandar el adhesivo de fábrica.",
+                "Deslizar la púa plástica introduciendo máximo 2-3 mm en los bordes para no cortar la bobina NFC/wireless ni el flex del termistor.",
+                "Inspeccionar la bobina y medir continuidad entre sus pads con multímetro para confirmar que no esté abierta.",
+                "Si aparece el cartel 'Temperatura baja/alta' al cargar, revisar el flex del termistor y su conector en placa o subplaca.",
+                "Limpiar los pines dorados de contacto de la placa madre con alcohol isopropílico y asegurar el respaldo con cinta Kapton si es necesario.",
+                "Colocar y ajustar TODOS los tornillos del marco medio (son los que hacen presión contra los contactos) antes de probar carga inalámbrica y NFC."
+            )
+        ),
+        DiagnosticGuide(
+            category = DiagnosticCategory.PREVENTIVE_MAINTENANCE,
+            urgentWarning = "NO raspes los pines centrales del puerto USB-C/Lightning ni perfores micrófonos con agujas. Trabaja siempre sin batería conectada o con el equipo apagado.",
+            possibleCauses = listOf(
+                "Pelusa, tierra o residuos compactados en el fondo del puerto USB-C/Lightning impidiendo que el cable trabe y cargue firme.",
+                "Rejillas de auricular y altavoz obstruidas por polvo, grasa o limaduras metálicas.",
+                "Pasta térmica seca o desplazada en equipos gamer / gama alta provocando estrangulamiento térmico y recalentamiento en juegos.",
+                "Mallas anti-polvo rotas o ausentes dejando ingresar suciedad a lentes y parlantes."
+            ),
+            measurementAndDiagnosis = listOf(
+                "Inspeccionar bajo lupa o microscopio el fondo del conector de carga buscando pelusa comprimida al fondo de la cavidad.",
+                "Verificar visualmente el estado de rejillas acústicas de auricular superior y parlante inferior.",
+                "En equipos con sobrecalentamiento en juegos, revisar al abrir si la pasta térmica sobre el blindaje del procesador/cámara de vapor está reseca o cuarteada."
+            ),
+            requiredTools = listOf(
+                "Pinzas finas antiestáticas",
+                "Cepillo ESD de cerdas suaves",
+                "Alcohol isopropílico y aire comprimido",
+                "Masilla limpiadora para rejillas",
+                "Pasta térmica nueva y malla anti-polvo de repuesto"
+            ),
+            safeStepByStep = listOf(
+                "Apagar el equipo (y desconectar batería si está abierto) para trabajar sin corriente y evitar cortos en pines VBUS.",
+                "Retirar la pelusa del fondo del puerto de carga raspando suavemente el suelo del conector con pinza fina SIN doblar ni rayar la lengüeta central de pines.",
+                "Limpiar rejillas de auricular y parlante con cepillo ESD seco y masilla limpiadora (sin introducir objetos punzantes ni alcohol directo sobre micrófonos).",
+                "Reemplazar mallas anti-polvo dañadas para proteger los parlantes y cámaras de futuros ingresos de suciedad.",
+                "En equipos con disipador térmico o cámara de vapor, limpiar con alcohol la pasta térmica seca y aplicar una capa nueva uniforme antes de cerrar.",
+                "Probar firmeza del cable al cargar, volumen de parlantes/auricular y temperatura estable antes de entregar."
+            )
         )
     ).associateBy { it.category }
 
@@ -605,4 +784,53 @@ object DiagnosticKnowledgeBase {
 
     fun getGuide(category: DiagnosticCategory): DiagnosticGuide =
         guides.getValue(category)
+}
+
+data class WorkshopTip(
+    val number: Int,
+    val title: String,
+    val message: String
+)
+
+object WorkshopTips {
+    val tips: List<WorkshopTip> = listOf(
+        WorkshopTip(
+            number = 1,
+            title = "Desconecta siempre la batería primero",
+            message = "Antes de tocar pantalla, cámaras o subplaca, desconecta el flex de la batería para evitar cortos en líneas de backlight e imagen."
+        ),
+        WorkshopTip(
+            number = 2,
+            title = "Prueba módulos antes de pegar",
+            message = "Prueba toda pantalla nueva conectada por fuera (sin quitar films ni sellos de garantía) durante unos minutos antes de aplicar pegamento."
+        ),
+        WorkshopTip(
+            number = 3,
+            title = "Máximo 2-3 mm en tapas de vidrio",
+            message = "Al abrir tapas traseras con púa plástica, no la introduzcas más de 2-3 mm en los bordes para no cortar flex de huella, NFC o termistor."
+        ),
+        WorkshopTip(
+            number = 4,
+            title = "Revisa pelusa antes de cambiar el pin",
+            message = "Antes de desoldar un puerto USB-C o Lightning que carga flojo, inspecciona el fondo con lupa: muchas veces es solo pelusa compactada."
+        ),
+        WorkshopTip(
+            number = 5,
+            title = "Protege micrófonos con cinta Kapton",
+            message = "Cubre micrófonos MEMS, conectores plásticos y cámaras con cinta Kapton térmica antes de acercar la estación de aire caliente."
+        ),
+        WorkshopTip(
+            number = 6,
+            title = "Checklist completo en recepción",
+            message = "Marca el estado de pantalla, cámaras, audio, carga y señal delante del cliente al recibir el equipo para evitar reclamos posteriores."
+        ),
+        WorkshopTip(
+            number = 7,
+            title = "Protocolo inmediato en equipos mojados",
+            message = "Si entra un equipo mojado, no lo enciendas ni lo enchufes al cargador: desármalo rápido, desconecta batería y limpia con alcohol al 99%."
+        )
+    )
+
+    fun nextIndex(currentIndex: Int): Int =
+        if (tips.isEmpty()) 0 else (currentIndex + 1) % tips.size
 }

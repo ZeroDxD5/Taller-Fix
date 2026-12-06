@@ -41,7 +41,7 @@
       title: 'Inventario, Cotizador y Diagnóstico',
       description:
         'Controla tu stock de repuestos, compara precios entre proveedores web y consulta guías técnicas paso a paso para cada falla.',
-      highlights: ['Descuento automático de stock al usar repuesto', 'Alertas visuales de stock bajo (0 o 1)', '12 guías técnicas 100% offline'],
+      highlights: ['Descuento automático de stock al usar repuesto', 'Alertas visuales de stock bajo (0 o 1)', '16 guías técnicas 100% offline'],
       icon: '📦',
       accentBg: '#FEF3C7',
       accentColor: '#B45309'
@@ -55,6 +55,65 @@
       icon: '📊',
       accentBg: '#DCFCE7',
       accentColor: '#047857'
+    },
+    {
+      badge: 'Paso 6 · iPhone y Android',
+      title: 'Instalar y Actualizar TallerFix',
+      description:
+        'Lleva tu taller a todos lados. En iPhone (Safari), toca Compartir → Agregar a inicio para usarlo sin internet. En Android, usa el botón superior de actualización para obtener nuevas mejoras.',
+      highlights: [
+        'En Safari (iPhone): toca Compartir → Agregar a inicio',
+        'En Android: actualiza con el botón superior de actualización',
+        'Sincroniza ambos dispositivos con respaldo .json'
+      ],
+      icon: '📲',
+      accentBg: '#DBEAFE',
+      accentColor: '#1D4ED8'
+    }
+  ];
+
+  const WORKSHOP_TIPS = [
+    {
+      number: 1,
+      title: 'Desconecta siempre la batería primero',
+      message:
+        'Antes de tocar pantalla, cámaras o subplaca, desconecta el flex de la batería para evitar cortos en líneas de backlight e imagen.'
+    },
+    {
+      number: 2,
+      title: 'Prueba módulos antes de pegar',
+      message:
+        'Prueba toda pantalla nueva conectada por fuera (sin quitar films ni sellos de garantía) durante unos minutos antes de aplicar pegamento.'
+    },
+    {
+      number: 3,
+      title: 'Máximo 2-3 mm en tapas de vidrio',
+      message:
+        'Al abrir tapas traseras con púa plástica, no la introduzcas más de 2-3 mm en los bordes para no cortar flex de huella, NFC o termistor.'
+    },
+    {
+      number: 4,
+      title: 'Revisa pelusa antes de cambiar el pin',
+      message:
+        'Antes de desoldar un puerto USB-C o Lightning que carga flojo, inspecciona el fondo con lupa: muchas veces es solo pelusa compactada.'
+    },
+    {
+      number: 5,
+      title: 'Protege micrófonos con cinta Kapton',
+      message:
+        'Cubre micrófonos MEMS, conectores plásticos y cámaras con cinta Kapton térmica antes de acercar la estación de aire caliente.'
+    },
+    {
+      number: 6,
+      title: 'Checklist completo en recepción',
+      message:
+        'Marca el estado de pantalla, cámaras, audio, carga y señal delante del cliente al recibir el equipo para evitar reclamos posteriores.'
+    },
+    {
+      number: 7,
+      title: 'Protocolo inmediato en equipos mojados',
+      message:
+        'Si entra un equipo mojado, no lo enciendas ni lo enchufes al cargador: desármalo rápido, desconecta batería y limpia con alcohol al 99%.'
     }
   ];
 
@@ -683,7 +742,8 @@
     parseBackupPayload,
     buildReceiptWhatsAppMessage,
     buildStatusWhatsAppMessage,
-    TUTORIAL_STEPS
+    TUTORIAL_STEPS,
+    WORKSHOP_TIPS
   };
 
   if (typeof module !== 'undefined' && module.exports) {
@@ -697,6 +757,15 @@
 
   // ==================== Browser Application State ====================
   const nowDate = new Date();
+  const startOfYear = new Date(nowDate.getFullYear(), 0, 0);
+  const dayOfYear = Math.floor((nowDate - startOfYear) / 86400000);
+  let tipCollapsedPref = false;
+  try {
+    tipCollapsedPref = localStorage.getItem('tallerfix_tip_collapsed') === 'true';
+  } catch (_e) {
+    tipCollapsedPref = false;
+  }
+
   let state = loadState();
   const ui = {
     activeTab: 'orders', // 'orders' | 'inventory' | 'reports' | 'guides' | 'settings'
@@ -705,6 +774,8 @@
     prefillClient: null,
     dashboardFilter: 'TODAS',
     dashboardSearch: '',
+    tipIndex: dayOfYear % WORKSHOP_TIPS.length,
+    tipCollapsed: tipCollapsedPref,
     inventorySearch: '',
     reportsSubTab: 'monthly', // 'monthly' | 'cash'
     reportYear: nowDate.getFullYear(),
@@ -883,7 +954,7 @@
         ui.reportsSubTab === 'cash' ? 'Caja y Gastos' : 'Reportes Mensuales',
         ui.reportsSubTab === 'cash' ? 'Ingresos extra, gastos y saldo real' : 'Facturación, ganancia neta y Top 5'
       ],
-      guides: ['Asistente Técnico', '12 guías de diagnóstico 100% offline'],
+      guides: ['Asistente Técnico', '16 guías de diagnóstico 100% offline'],
       settings: ['Ajustes y Respaldo', 'Exportar/Importar JSON e instalación iOS']
     };
     const [t, s] = titles[ui.activeTab] || [workshop, 'Panel del taller'];
@@ -1072,6 +1143,33 @@
           </div>
         </div>
 
+        ${(() => {
+          const activeTip = WORKSHOP_TIPS[ui.tipIndex % WORKSHOP_TIPS.length];
+          return `
+            <section class="tip-banner" aria-label="Tip del día para el taller">
+              <button type="button" class="tip-banner-header" id="dashboard-tip-toggle" aria-expanded="${!ui.tipCollapsed}">
+                <span class="tip-banner-title-row">
+                  <span>💡</span>
+                  <strong style="font-size:0.9rem;">Tip del día para el taller</strong>
+                  <span class="tip-banner-count">${(ui.tipIndex % WORKSHOP_TIPS.length) + 1}/${WORKSHOP_TIPS.length}</span>
+                </span>
+                <span class="muted" style="font-size:0.82rem;font-weight:700;">${ui.tipCollapsed ? 'Mostrar ▾' : 'Ocultar ▴'}</span>
+              </button>
+              ${
+                !ui.tipCollapsed
+                  ? `<div class="tip-banner-body">
+                       <strong style="font-size:0.92rem;color:#92400E;">${escapeHtml(activeTip.title)}</strong>
+                       <div class="muted" style="color:#475569;">${escapeHtml(activeTip.message)}</div>
+                       <div class="tip-banner-footer">
+                         <button type="button" class="btn btn-outline btn-compact" id="dashboard-next-tip-btn">↻ Siguiente tip</button>
+                       </div>
+                     </div>`
+                  : ''
+              }
+            </section>
+          `;
+        })()}
+
         ${
           filtered.length === 0
             ? `<div class="card" style="text-align:center;padding:32px 16px;">
@@ -1180,6 +1278,27 @@
         render();
       });
     });
+
+    const tipToggleBtn = document.getElementById('dashboard-tip-toggle');
+    if (tipToggleBtn) {
+      tipToggleBtn.addEventListener('click', () => {
+        ui.tipCollapsed = !ui.tipCollapsed;
+        try {
+          localStorage.setItem('tallerfix_tip_collapsed', String(ui.tipCollapsed));
+        } catch (_e) {
+          // Ignore storage error
+        }
+        renderOrdersDashboard(container);
+      });
+    }
+
+    const nextTipBtn = document.getElementById('dashboard-next-tip-btn');
+    if (nextTipBtn) {
+      nextTipBtn.addEventListener('click', () => {
+        ui.tipIndex = (ui.tipIndex + 1) % WORKSHOP_TIPS.length;
+        renderOrdersDashboard(container);
+      });
+    }
 
     const emptyNew = document.getElementById('empty-new-order-btn');
     if (emptyNew) emptyNew.addEventListener('click', () => startNewOrder(null));
@@ -2407,7 +2526,7 @@
           <div class="card-header-row">
             <div>
               <div class="section-title">Asistente de Diagnóstico Técnico (Offline)</div>
-              <div class="muted">12 categorías completas con mediciones, herramientas y paso a paso</div>
+              <div class="muted">16 categorías completas con mediciones, herramientas y paso a paso</div>
             </div>
             <span class="badge badge-listo">100% Offline</span>
           </div>
@@ -2577,7 +2696,7 @@
         <div class="card stack">
           <h2 class="section-title">Ayuda y Guía Rápida</h2>
           <p class="muted" style="margin:0;">
-            Repasa en cualquier momento las funciones principales de TallerFix con el recorrido guiado de 5 pasos.
+            Repasa en cualquier momento las funciones principales de TallerFix con el recorrido guiado de 6 pasos.
           </p>
           <button type="button" class="btn btn-outline-primary" id="open-tutorial-btn">🎓 Ver tutorial de ayuda</button>
         </div>

@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ElectricBolt
@@ -46,6 +47,7 @@ import androidx.compose.material.icons.filled.Handyman
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.Nfc
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.PowerOff
 import androidx.compose.material.icons.filled.Refresh
@@ -53,9 +55,11 @@ import androidx.compose.material.icons.filled.ReportProblem
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SignalCellularAlt
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.material.icons.filled.Whatshot
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -462,7 +466,9 @@ fun DiagnosticScreen(
                     item {
                         val isCritical = uiState.selectedCategory == DiagnosticCategory.WATER_DAMAGE ||
                             uiState.selectedCategory == DiagnosticCategory.NO_POWER ||
-                            uiState.selectedCategory == DiagnosticCategory.MICROSOLDERING
+                            uiState.selectedCategory == DiagnosticCategory.MICROSOLDERING ||
+                            uiState.selectedCategory == DiagnosticCategory.DATA_RECOVERY ||
+                            uiState.selectedCategory == DiagnosticCategory.IDLE_DRAIN_HEAT
                         Surface(
                             color = if (isCritical) CrimsonRedContainer else AmberWarningContainer,
                             shape = RoundedCornerShape(14.dp),
@@ -1266,5 +1272,9 @@ private fun categoryIcon(category: DiagnosticCategory): ImageVector {
         DiagnosticCategory.CAMERAS_SENSORS -> Icons.Filled.CameraAlt
         DiagnosticCategory.BUTTONS_FINGERPRINT -> Icons.Filled.Fingerprint
         DiagnosticCategory.MICROSOLDERING -> Icons.Filled.Memory
+        DiagnosticCategory.DATA_RECOVERY -> Icons.Filled.Storage
+        DiagnosticCategory.IDLE_DRAIN_HEAT -> Icons.Filled.Whatshot
+        DiagnosticCategory.WIRELESS_NFC_SENSORS -> Icons.Filled.Nfc
+        DiagnosticCategory.PREVENTIVE_MAINTENANCE -> Icons.Filled.CleaningServices
     }
 }

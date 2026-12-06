@@ -1,4 +1,4 @@
-window.TALLERFIX_DIAGNOSTIC_GUIDES = [
+const TALLERFIX_DIAGNOSTIC_GUIDES = [
   {
     id: 'BATTERY',
     shortTitle: 'Batería',
@@ -398,10 +398,142 @@ window.TALLERFIX_DIAGNOSTIC_GUIDES = [
       'Limpiar todo resto de flux con alcohol isopropílico.',
       'Medir caída de tensión en cada pin antes de energizar la placa.'
     ]
+  },
+  {
+    id: 'DATA_RECOVERY',
+    shortTitle: 'Datos / Placa',
+    title: 'Recuperación de Datos y Placas Muertas',
+    subtitle: 'Equipos destruidos donde el cliente solo quiere fotos/contactos',
+    urgentWarning: 'REGLA CRÍTICA DE DATOS: NUNCA restaures ni flashees software si el cliente necesita fotos o contactos (borra y reescribe el cifrado UFS/eMMC de forma irreversible).',
+    possibleCauses: [
+      'Equipo destruido físicamente (pantalla estallada o chasis doblado) con placa madre funcional.',
+      'Cortocircuito en línea secundaria o periférico (cámara/flex de carga) impidiendo el arranque.',
+      'Pantalla que da imagen pero tiene táctil dañado tras caída.',
+      'Placa madre fisurada con memoria UFS/eMMC y CPU físicamente sanos.'
+    ],
+    measurementAndDiagnosis: [
+      'Verificar bajo microscopio que la memoria (UFS/eMMC) y el CPU no estén fisurados ni con soldaduras reventadas.',
+      'Medir con multímetro en escala de diodo/continuidad que no haya cortos en líneas principales (VBAT/VPH_PWR) antes de encender temporalmente.',
+      'Probar consumo en fuente de laboratorio desconectando periféricos prescindibles (cámaras, subplaca, botones) con pantalla de prueba.'
+    ],
+    requiredTools: [
+      'Fuente de laboratorio regulada',
+      'Multímetro digital',
+      'Pantalla de prueba (test screen)',
+      'Batería funcional cargada',
+      'Cable OTG + mouse USB (si da imagen sin táctil)'
+    ],
+    safeStepByStep: [
+      'NO restaurar, formatear ni flashear software bajo ninguna circunstancia (borra los datos de forma permanente).',
+      'Desarmar, desconectar periféricos secundarios y medir líneas principales para descartar cortos antes de energizar.',
+      'Conectar pantalla de prueba y batería funcional cargada para intentar iniciar al sistema.',
+      'Si la pantalla no da táctil pero sí imagen, conectar un adaptador OTG con un mouse USB de PC para desbloquear y subir archivos a la nube o PC.',
+      'Si la placa está muerta por corto externo, reparar lo mínimo indispensable para que logre encender y respaldar.',
+      'En placas irrecuperables con CPU/memoria sanos, evaluar swap (trasplante) de CPU + memoria a una placa donante sana.'
+    ]
+  },
+  {
+    id: 'IDLE_DRAIN_HEAT',
+    shortTitle: 'Fuga / Calor',
+    title: 'Consumo Excesivo / Calentamiento en Reposo',
+    subtitle: 'Equipos que se descargan apagados o calientan mucho',
+    urgentWarning: 'PELIGRO DE DAÑO AL CPU: NUNCA inyectes voltaje alto en líneas de CPU. Usa máximo 1.0V a 1.8V con corriente baja limitada para no quemar el procesador.',
+    possibleCauses: [
+      'Capacitores cerámicos con fuga parcial en líneas principales (VBAT / VDD_MAIN / VPH_PWR).',
+      'IC de carga dañado por cargadores genéricos o picos de tensión (Tristar/Hydra en iPhone, OVP/PMIC en Android).',
+      'Amplificadores de señal (PA) o IC Wi-Fi en corto parcial consumiendo batería apagado.',
+      'Residuos conductivos de humedad bajo blindajes generando fuga continua.'
+    ],
+    measurementAndDiagnosis: [
+      'Conectar la placa madre a fuente regulada (4.0V) SIN pulsar el botón de encendido: si consume más de 0.00A-0.01A, hay fuga o corto parcial.',
+      'Observar con cámara térmica o aplicar humo de Rosin / alcohol isopropílico para ver qué componente evapora o calienta primero.',
+      'Medir caída de tensión (escala de diodos) en las líneas sospechosas antes y después de retirar cada componente.'
+    ],
+    requiredTools: [
+      'Cámara térmica o técnica de Rosin (colofonia) / alcohol isopropílico',
+      'Fuente de laboratorio regulable',
+      'Multímetro digital (escala de diodos)',
+      'Microscopio de inspección',
+      'Estación de aire caliente y cautín'
+    ],
+    safeStepByStep: [
+      'Conectar solo la placa madre a la fuente regulada en 4.0V sin pulsar Power y confirmar consumo en reposo.',
+      'Aplicar Rosin o alcohol isopropílico (o revisar con cámara térmica) para localizar qué componente calienta (capacitores principales, Tristar/Hydra, OVP/PMIC o PA).',
+      'Si inyectas voltaje controlado, usar máximo 1.0V-1.8V con corriente baja en líneas de CPU.',
+      'Retirar el capacitor o circuito sospechoso con temperatura controlada protegiendo componentes vecinos.',
+      'Medir en escala de diodos sobre los pads al retirar el capacitor en corto para verificar que volvió la lectura normal.',
+      'Comprobar en fuente regulada que el consumo en reposo caiga a 0.00A antes de probar y cerrar.'
+    ]
+  },
+  {
+    id: 'WIRELESS_NFC_SENSORS',
+    shortTitle: 'Wireless / NFC',
+    title: 'Carga Inalámbrica, NFC y Sensores de Tapa',
+    subtitle: 'Fallas tras abrir tapas de vidrio en Samsung, iPhone o Motorola',
+    urgentWarning: 'CUIDADO AL ABRIR TAPAS DE VIDRIO: Introduce la púa plástica máximo 2-3 mm en los bordes para no cortar la bobina NFC/wireless ni el flex del termistor.',
+    possibleCauses: [
+      'Bobina de carga inalámbrica / NFC cortada o rasgada al abrir tapa trasera de vidrio (Samsung S/Note, iPhone, Motorola Edge).',
+      'Flex del termistor de batería dañado o desconectado (marca "Temperatura baja/alta" y detiene la carga).',
+      'Pines dorados de contacto entre la placa madre y la tapa trasera sulfatados o sin presión por tornillos flojos.',
+      'Tapa trasera de reemplazo sin lámina de cobre/bobina NFC transferida.'
+    ],
+    measurementAndDiagnosis: [
+      'Medir continuidad con multímetro entre los pads de la bobina de carga inalámbrica y NFC: si no da continuidad, está cortada.',
+      'Inspeccionar bajo lupa el flex del termistor de batería (especialmente si aparece alerta de temperatura baja/alta al cargar).',
+      'Verificar que los pines dorados de contacto de la placa hagan buen apoyo contra la tapa trasera.'
+    ],
+    requiredTools: [
+      'Multímetro en modo continuidad',
+      'Lupa o microscopio',
+      'Cinta Kapton térmica',
+      'Plancha calentadora (75-80°C)',
+      'Púa plástica fina y alcohol isopropílico'
+    ],
+    safeStepByStep: [
+      'Calentar la tapa trasera de vidrio en plancha a 75-80°C para ablandar el adhesivo.',
+      'Deslizar la púa plástica introduciendo máximo 2-3 mm en los bordes para no cortar la bobina NFC/wireless ni el flex del termistor.',
+      'Medir continuidad entre los pads de la bobina de carga inalámbrica para descartar corte interno.',
+      'Si marca temperatura baja/alta al cargar, revisar el flex del termistor y su conector en placa o subplaca.',
+      'Limpiar los pines dorados de contacto de la placa con alcohol isopropílico y asegurar con cinta Kapton si es necesario.',
+      'Atornillar TODOS los tornillos del marco medio para asegurar presión antes de probar carga inalámbrica y NFC.'
+    ]
+  },
+  {
+    id: 'PREVENTIVE_MAINTENANCE',
+    shortTitle: 'Limpieza / Mant.',
+    title: 'Mantenimiento Preventivo y Limpieza General',
+    subtitle: 'Recalentamiento en juegos, carga floja por pelusa o audio bajo',
+    urgentWarning: 'NO raspes ni dobles la lengüeta central de pines del puerto USB-C/Lightning ni eches alcohol directo sobre micrófonos MEMS.',
+    possibleCauses: [
+      'Pelusa compactada en el fondo del puerto USB-C/Lightning impidiendo conexión firme del cargador.',
+      'Rejillas de parlantes y auricular obstruidas por polvo o limaduras metálicas.',
+      'Pasta térmica seca en equipos gamer / gama alta provocando recalentamiento en juegos.',
+      'Mallas anti-polvo rotas dejando entrar suciedad al interior.'
+    ],
+    measurementAndDiagnosis: [
+      'Inspeccionar con microscopio o lupa el fondo del puerto de carga buscando pelusa compactada.',
+      'Revisar visualmente obstrucciones en rejillas de parlantes y auricular superior.',
+      'Al abrir equipos gamer o gama alta que recalientan en juegos, inspeccionar si la pasta térmica sobre el disipador está seca.'
+    ],
+    requiredTools: [
+      'Pinzas finas antiestáticas',
+      'Cepillo ESD de cerdas suaves',
+      'Alcohol isopropílico y aire comprimido',
+      'Masilla limpiadora para rejillas',
+      'Pasta térmica y malla anti-polvo de repuesto'
+    ],
+    safeStepByStep: [
+      'Apagar el equipo y desconectar la batería (si está abierto) para trabajar sin corriente.',
+      'Retirar pelusa del fondo del puerto de carga raspando suavemente el suelo del conector SIN doblar ni rayar la lengüeta central de pines.',
+      'Limpiar rejillas con cepillo ESD seco y masilla limpiadora (sin perforar ni echar alcohol directo a micrófonos).',
+      'Colocar malla anti-polvo de repuesto si la original está dañada o despegada.',
+      'En equipos con disipador térmico o cámara de vapor, limpiar la pasta térmica seca con alcohol y aplicar pasta nueva antes de sellar.',
+      'Probar firmeza del cable al cargar, volumen de audio y temperatura antes de entregar.'
+    ]
   }
 ];
 
-window.detectDiagnosticCategory = function detectDiagnosticCategory(reportedIssue) {
+function detectDiagnosticCategory(reportedIssue) {
   const normalized = String(reportedIssue || '')
     .toLowerCase()
     .normalize('NFD')
@@ -420,6 +552,9 @@ window.detectDiagnosticCategory = function detectDiagnosticCategory(reportedIssu
   if (matchesAny(['mojado', 'mojo', 'mojar', 'agua', 'humedad', 'humedo', 'lluvia', 'liquido', 'sulfato', 'sulfatado', 'pileta', 'inodoro', 'cafe', 'cerveza'])) {
     return 'WATER_DAMAGE';
   }
+  if (matchesAny(['recuperacion de datos', 'recuperar datos', 'recuperar fotos', 'rescatar fotos', 'rescatar datos', 'placa muerta', 'solo quiere fotos', 'solo contactos', 'swap', 'trasplante', 'otg', 'mouse usb', 'ufs', 'emmc'])) {
+    return 'DATA_RECOVERY';
+  }
   const deadSignals = ['sin imagen', 'no da imagen', 'mancha', 'rayas', 'modulo', 'negra', 'no funciona tactil'];
   if (matchesAny(['glass', 'visor', 'oca', 'solo vidrio', 'solo cristal', 'hilo de molibdeno', 'autoclave']) ||
       ((normalized.includes('vidrio roto') || normalized.includes('cristal roto')) && !matchesAny(deadSignals))) {
@@ -433,6 +568,15 @@ window.detectDiagnosticCategory = function detectDiagnosticCategory(reportedIssu
   }
   if (matchesAny(['huella', 'dactilar', 'touch id', 'biometr', 'pulsador', 'micro switch', 'flex power', 'boton de encendido', 'boton encendido', 'boton volumen', 'subir volumen', 'bajar volumen', 'botones', 'boton en corto', 'boton roto', 'boton hundido'])) {
     return 'BUTTONS_FINGERPRINT';
+  }
+  if (matchesAny(['carga inalambrica', 'inalambrica', 'wireless', 'bobina', 'nfc', 'termistor', 'temperatura baja', 'temperatura alta', 'sensor de temperatura'])) {
+    return 'WIRELESS_NFC_SENSORS';
+  }
+  if (matchesAny(['mantenimiento', 'preventivo', 'limpieza general', 'limpieza de puerto', 'pasta termica', 'recalienta en juegos', 'pelusa', 'malla anti-polvo', 'malla antipolvo', 'rejillas', 'carga flojo', 'disipador', 'camara de vapor'])) {
+    return 'PREVENTIVE_MAINTENANCE';
+  }
+  if (matchesAny(['consumo excesivo', 'consumo en reposo', 'se descarga apagado', 'descarga apagado', 'calienta en reposo', 'calentamiento', 'sobrecalienta', 'calienta mucho', 'fuga', 'corto parcial', 'tristar', 'hydra', 'rosin', 'colofonia', 'camara termica'])) {
+    return 'IDLE_DRAIN_HEAT';
   }
   if (matchesAny(['bateria', 'hinchada', 'inflada', 'inflado', 'se descarga', 'descarga rapido', 'no retiene', 'dura poco', 'porcentaje', 'pila'])) {
     return 'BATTERY';
@@ -453,4 +597,15 @@ window.detectDiagnosticCategory = function detectDiagnosticCategory(reportedIssu
     return 'CAMERAS_SENSORS';
   }
   return 'NO_POWER';
-};
+}
+
+if (typeof window !== 'undefined') {
+  window.TALLERFIX_DIAGNOSTIC_GUIDES = TALLERFIX_DIAGNOSTIC_GUIDES;
+  window.detectDiagnosticCategory = detectDiagnosticCategory;
+}
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = {
+    TALLERFIX_DIAGNOSTIC_GUIDES,
+    detectDiagnosticCategory
+  };
+}
