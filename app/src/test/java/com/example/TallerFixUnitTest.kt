@@ -36,6 +36,7 @@ import com.example.model.WorkshopStatsCalculator
 import com.example.model.WorkshopTag
 import com.example.notifications.DeliveryAlertNotifier
 import com.example.notifications.DeliveryAlertScheduler
+import com.example.ui.OnboardingContent
 import com.example.updater.GitHubUpdater
 import com.example.updater.UpdateState
 import com.example.updater.VersionComparator
@@ -1015,5 +1016,18 @@ class TallerFixUnitTest {
         assertEquals("591712345678", formatearTelefonoWhatsApp("591712345678"))
         assertEquals("13055551234", formatearTelefonoWhatsApp("+1 (305) 555-1234"))
         assertEquals("130555512345", formatearTelefonoWhatsApp("130555512345"))
+    }
+
+    @Test
+    fun onboardingContent_hasFiveStructuredTutorialSteps() {
+        val steps = OnboardingContent.steps
+        assertEquals(5, steps.size)
+        assertEquals(listOf(1, 2, 3, 4, 5), steps.map { it.stepNumber })
+        assertTrue(steps.all { it.title.isNotBlank() && it.description.isNotBlank() && it.highlights.isNotEmpty() })
+        assertTrue(steps[0].description.contains("código único"))
+        assertTrue(steps[1].description.contains("patrón de desbloqueo"))
+        assertTrue(steps[2].description.contains("WhatsApp"))
+        assertTrue(steps[3].description.contains("stock de repuestos"))
+        assertTrue(steps[4].description.contains(".json"))
     }
 }

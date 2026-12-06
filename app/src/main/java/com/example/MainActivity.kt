@@ -60,6 +60,7 @@ import com.example.ui.DashboardScreen
 import com.example.ui.DiagnosticScreen
 import com.example.ui.InventoryScreen
 import com.example.ui.NewOrderScreen
+import com.example.ui.OnboardingTutorialDialog
 import com.example.ui.OrderDetailScreen
 import com.example.ui.ReportsScreen
 import com.example.ui.SettingsDialog
@@ -156,6 +157,8 @@ class MainActivity : ComponentActivity() {
                 }
                 var pendingManualAlertTestAfterGrant by remember { mutableStateOf(false) }
 
+                val alertPrefs = remember(context) { AlertPreferences(context) }
+                var showOnboardingTutorial by remember { mutableStateOf(!alertPrefs.isTutorialCompleted()) }
                 var showUpdateDialog by remember { mutableStateOf(false) }
                 var showSettingsDialog by remember { mutableStateOf(false) }
                 var recentlySavedOrderCode by remember { mutableStateOf<String?>(null) }
@@ -298,11 +301,25 @@ class MainActivity : ComponentActivity() {
                                 arrayOf("application/json", "text/plain", "*/*")
                             )
                         },
+                        onOpenTutorial = {
+                            showSettingsDialog = false
+                            viewModel.clearAlertTestFeedback()
+                            showOnboardingTutorial = true
+                        },
                         onCheckUpdates = {
                             showSettingsDialog = false
                             viewModel.clearAlertTestFeedback()
                             showUpdateDialog = true
                             viewModel.checkForUpdates()
+                        }
+                    )
+                }
+
+                if (showOnboardingTutorial) {
+                    OnboardingTutorialDialog(
+                        onCompleteOrSkip = {
+                            alertPrefs.setTutorialCompleted(true)
+                            showOnboardingTutorial = false
                         }
                     )
                 }

@@ -43,12 +43,20 @@ class AlertPreferences(context: Context) {
         prefs.edit().putBoolean(KEY_ASKED_NOTIF_PERMISSION, true).apply()
     }
 
+    fun isTutorialCompleted(): Boolean =
+        prefs.getBoolean(KEY_TUTORIAL_COMPLETED, false)
+
+    fun setTutorialCompleted(completed: Boolean = true) {
+        prefs.edit().putBoolean(KEY_TUTORIAL_COMPLETED, completed).apply()
+    }
+
     companion object {
         private const val PREFS_NAME = "tallerfix_alert_prefs"
         private const val KEY_ALERTS_ENABLED = "alerts_enabled"
         private const val KEY_ALERT_HOUR = "alert_hour"
         private const val KEY_ALERT_MINUTE = "alert_minute"
         private const val KEY_ASKED_NOTIF_PERMISSION = "asked_notif_permission"
+        private const val KEY_TUTORIAL_COMPLETED = "tutorial_completado"
         const val DEFAULT_HOUR = 9
         const val DEFAULT_MINUTE = 0
     }

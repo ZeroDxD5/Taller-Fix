@@ -388,6 +388,7 @@ fun SettingsDialog(
     onDismiss: () -> Unit,
     onExportBackup: () -> Unit,
     onRestoreBackup: () -> Unit,
+    onOpenTutorial: () -> Unit = {},
     onCheckUpdates: () -> Unit
 ) {
     var showTimePicker by remember { mutableStateOf(false) }
@@ -687,6 +688,29 @@ fun SettingsDialog(
                 }
 
                 HorizontalDivider(color = InkOutline.copy(alpha = 0.6f))
+
+                OutlinedButton(
+                    onClick = onOpenTutorial,
+                    border = BorderStroke(1.dp, TechCyanSecondary),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("settings_open_tutorial_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.HelpOutline,
+                        contentDescription = null,
+                        tint = TechCyanSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Ver tutorial de ayuda",
+                        fontWeight = FontWeight.SemiBold,
+                        color = TechCyanSecondary
+                    )
+                }
 
                 OutlinedButton(
                     onClick = onCheckUpdates,

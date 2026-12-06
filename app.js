@@ -3,6 +3,60 @@
   'use strict';
 
   const STORAGE_KEY = 'tallerfix_pwa_state_v1';
+  const TUTORIAL_STORAGE_KEY = 'tutorial_completado';
+
+  const TUTORIAL_STEPS = [
+    {
+      badge: 'Paso 1 · Órdenes',
+      title: 'Bienvenida y Órdenes',
+      description:
+        'Gestiona tu taller en un solo lugar. Crea órdenes de reparación con código único, datos del cliente, fecha de entrega y precio.',
+      highlights: ['Código único automático ORD-XXXX', 'Autocompletado de clientes frecuentes', 'Estado de pago, seña y saldo restante'],
+      icon: '🔧',
+      accentBg: '#DBEAFE',
+      accentColor: '#1D4ED8'
+    },
+    {
+      badge: 'Paso 2 · Recepción',
+      title: 'Chequeo de Recepción',
+      description:
+        'Evita reclamos marcando el estado de pantalla, carga, cámaras y audio al recibir el equipo, además de guardar el PIN o patrón de desbloqueo.',
+      highlights: ['Checklist interactivo de 8 puntos', 'PIN o contraseña de desbloqueo', 'Patrón táctil 3x3 interactivo'],
+      icon: '📋',
+      accentBg: '#E0F2FE',
+      accentColor: '#0369A1'
+    },
+    {
+      badge: 'Paso 3 · Comunicación',
+      title: 'Comprobantes y WhatsApp',
+      description:
+        'Envía comprobantes y avisos de estado por WhatsApp en un toque (con formato automático para Argentina) o genera etiquetas para el banco de trabajo.',
+      highlights: ['Formato automático +549 para Argentina', 'Etiquetas imprimibles para el equipo', 'Garantía automática de 30 días'],
+      icon: '💬',
+      accentBg: '#D1FAE5',
+      accentColor: '#128C7E'
+    },
+    {
+      badge: 'Paso 4 · Herramientas',
+      title: 'Inventario, Cotizador y Diagnóstico',
+      description:
+        'Controla tu stock de repuestos, compara precios entre proveedores web y consulta guías técnicas paso a paso para cada falla.',
+      highlights: ['Descuento automático de stock al usar repuesto', 'Alertas visuales de stock bajo (0 o 1)', '12 guías técnicas 100% offline'],
+      icon: '📦',
+      accentBg: '#FEF3C7',
+      accentColor: '#B45309'
+    },
+    {
+      badge: 'Paso 5 · Administración',
+      title: 'Caja, Reportes y Respaldo',
+      description:
+        'Lleva el control de tu ganancia neta, gastos diarios y exporta copias de seguridad (.json) desde Ajustes para nunca perder tus datos.',
+      highlights: ['Saldo real en caja por día o mes', 'Reportes mensuales y Top 5 fallas/modelos', 'Respaldo .json compatible con Android'],
+      icon: '📊',
+      accentBg: '#DCFCE7',
+      accentColor: '#047857'
+    }
+  ];
 
   const ORDER_STATUSES = [
     { key: 'RECIBIDO', label: 'Recibido', badgeClass: 'badge-recibido' },
@@ -628,7 +682,8 @@
     buildBackupPayload,
     parseBackupPayload,
     buildReceiptWhatsAppMessage,
-    buildStatusWhatsAppMessage
+    buildStatusWhatsAppMessage,
+    TUTORIAL_STEPS
   };
 
   if (typeof module !== 'undefined' && module.exports) {
@@ -2520,6 +2575,14 @@
         </div>
 
         <div class="card stack">
+          <h2 class="section-title">Ayuda y Guía Rápida</h2>
+          <p class="muted" style="margin:0;">
+            Repasa en cualquier momento las funciones principales de TallerFix con el recorrido guiado de 5 pasos.
+          </p>
+          <button type="button" class="btn btn-outline-primary" id="open-tutorial-btn">🎓 Ver tutorial de ayuda</button>
+        </div>
+
+        <div class="card stack">
           <h2 class="section-title">Datos y Mantenimiento</h2>
           <div class="grid-2">
             <button type="button" class="btn btn-outline" id="load-demo-btn">🧪 Cargar ejemplo rápido</button>
@@ -2610,6 +2673,10 @@
       };
       reader.readAsText(file);
       e.target.value = '';
+    });
+
+    document.getElementById('open-tutorial-btn').addEventListener('click', () => {
+      openOnboardingTutorial(0);
     });
 
     document.getElementById('load-demo-btn').addEventListener('click', () => {
@@ -2738,6 +2805,142 @@
       });
   }
 
+  // ==================== Onboarding Tutorial (5 Steps) ====================
+  let onboardingStepIndex = 0;
+
+  function isTutorialCompleted() {
+    try {
+      return localStorage.getItem(TUTORIAL_STORAGE_KEY) === 'true';
+    } catch (_e) {
+      return false;
+    }
+  }
+
+  function markTutorialCompleted() {
+    try {
+      localStorage.setItem(TUTORIAL_STORAGE_KEY, 'true');
+    } catch (_e) {
+      // Ignore storage quota/private mode errors
+    }
+  }
+
+  function closeOnboardingTutorial() {
+    markTutorialCompleted();
+    const rootEl = document.getElementById('onboarding-root');
+    if (rootEl) rootEl.classList.add('hidden');
+  }
+
+  function renderOnboardingStep() {
+    const step = TUTORIAL_STEPS[onboardingStepIndex] || TUTORIAL_STEPS[0];
+    const total = TUTORIAL_STEPS.length;
+    const isFirst = onboardingStepIndex === 0;
+    const isLast = onboardingStepIndex === total - 1;
+
+    const pillEl = document.getElementById('onboarding-step-pill');
+    const bodyEl = document.getElementById('onboarding-body');
+    const dotsEl = document.getElementById('onboarding-dots');
+    const footerEl = document.getElementById('onboarding-footer');
+    if (!pillEl || !bodyEl || !dotsEl || !footerEl) return;
+
+    pillEl.textContent = `Paso ${onboardingStepIndex + 1} de ${total}`;
+
+    bodyEl.innerHTML = `
+      <div class="onboarding-icon-circle" style="background:${step.accentBg};color:${step.accentColor};border-color:${step.accentColor}44;">
+        ${step.icon}
+      </div>
+      <span class="onboarding-badge" style="background:${step.accentBg};color:${step.accentColor};">${escapeHtml(step.badge)}</span>
+      <h2 id="onboarding-title" class="onboarding-title">${escapeHtml(step.title)}</h2>
+      <p class="onboarding-desc">${escapeHtml(step.description)}</p>
+      <div class="onboarding-highlights">
+        ${step.highlights.map((h) => `<div>✓ ${escapeHtml(h)}</div>`).join('')}
+      </div>
+    `;
+
+    dotsEl.innerHTML = TUTORIAL_STEPS.map(
+      (_s, idx) =>
+        `<button type="button" class="onboarding-dot ${idx === onboardingStepIndex ? 'active' : ''}" data-onb-dot="${idx}" aria-label="Ir al paso ${idx + 1}"></button>`
+    ).join('');
+
+    dotsEl.querySelectorAll('[data-onb-dot]').forEach((dot) => {
+      dot.addEventListener('click', () => {
+        onboardingStepIndex = Number(dot.getAttribute('data-onb-dot'));
+        renderOnboardingStep();
+      });
+    });
+
+    footerEl.innerHTML = `
+      ${
+        !isFirst
+          ? `<button type="button" class="btn btn-outline" id="onboarding-prev-btn" style="flex:1;">← Anterior</button>`
+          : ''
+      }
+      ${
+        !isLast
+          ? `<button type="button" class="btn btn-primary" id="onboarding-next-btn" style="flex:1.4;">Siguiente →</button>`
+          : `<button type="button" class="btn btn-emerald" id="onboarding-finish-btn" style="flex:1.6;">¡Empezar a usar TallerFix!</button>`
+      }
+    `;
+
+    const prevBtn = document.getElementById('onboarding-prev-btn');
+    if (prevBtn) {
+      prevBtn.addEventListener('click', () => {
+        if (onboardingStepIndex > 0) {
+          onboardingStepIndex -= 1;
+          renderOnboardingStep();
+        }
+      });
+    }
+
+    const nextBtn = document.getElementById('onboarding-next-btn');
+    if (nextBtn) {
+      nextBtn.addEventListener('click', () => {
+        if (onboardingStepIndex < total - 1) {
+          onboardingStepIndex += 1;
+          renderOnboardingStep();
+        }
+      });
+    }
+
+    const finishBtn = document.getElementById('onboarding-finish-btn');
+    if (finishBtn) {
+      finishBtn.addEventListener('click', closeOnboardingTutorial);
+    }
+  }
+
+  function openOnboardingTutorial(startIndex) {
+    onboardingStepIndex = Math.max(0, Math.min(TUTORIAL_STEPS.length - 1, startIndex || 0));
+    const rootEl = document.getElementById('onboarding-root');
+    if (!rootEl) return;
+    renderOnboardingStep();
+    rootEl.classList.remove('hidden');
+  }
+
+  function setupOnboardingInteractions() {
+    const skipBtn = document.getElementById('onboarding-skip-btn');
+    if (skipBtn) skipBtn.addEventListener('click', closeOnboardingTutorial);
+
+    const card = document.getElementById('onboarding-card');
+    if (card) {
+      let touchStartX = null;
+      card.addEventListener('touchstart', (e) => {
+        touchStartX = e.changedTouches && e.changedTouches[0] ? e.changedTouches[0].clientX : null;
+      }, { passive: true });
+      card.addEventListener('touchend', (e) => {
+        if (touchStartX == null || !e.changedTouches || !e.changedTouches[0]) return;
+        const dx = e.changedTouches[0].clientX - touchStartX;
+        touchStartX = null;
+        if (Math.abs(dx) < 48) return;
+        if (dx < 0 && onboardingStepIndex < TUTORIAL_STEPS.length - 1) {
+          onboardingStepIndex += 1;
+          renderOnboardingStep();
+        } else if (dx > 0 && onboardingStepIndex > 0) {
+          onboardingStepIndex -= 1;
+          renderOnboardingStep();
+        }
+      }, { passive: true });
+    }
+  }
+
   document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('desktop-new-order-btn').addEventListener('click', () => startNewOrder(null));
     document.getElementById('mobile-new-order-btn').addEventListener('click', () => startNewOrder(null));
@@ -2746,10 +2949,15 @@
       if (e.target.id === 'modal-root') closeModal();
     });
 
+    setupOnboardingInteractions();
     window.addEventListener('online', updateNetworkIndicator);
     window.addEventListener('offline', updateNetworkIndicator);
     updateNetworkIndicator();
     registerServiceWorker();
     render();
+
+    if (!isTutorialCompleted()) {
+      openOnboardingTutorial(0);
+    }
   });
 })(typeof window !== 'undefined' ? window : globalThis);
