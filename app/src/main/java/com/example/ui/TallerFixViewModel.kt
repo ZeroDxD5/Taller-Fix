@@ -48,6 +48,8 @@ import com.example.notifications.AlertPreferences
 import com.example.notifications.AlertSettings
 import com.example.notifications.DeliveryAlertNotifier
 import com.example.notifications.DeliveryAlertScheduler
+import com.example.sync.AdminLicenseGenUiState
+import com.example.sync.AdminLicensePlanType
 import com.example.sync.AuthUiState
 import com.example.sync.CloudSyncConfig
 import com.example.sync.CloudSyncStore
@@ -412,6 +414,9 @@ class TallerFixViewModel(
     private val _licenseUiState = MutableStateFlow<LicenseUiState>(LicenseUiState.Idle)
     val licenseUiState: StateFlow<LicenseUiState> = _licenseUiState.asStateFlow()
 
+    private val _adminLicenseGenState = MutableStateFlow<AdminLicenseGenUiState>(AdminLicenseGenUiState.Idle)
+    val adminLicenseGenState: StateFlow<AdminLicenseGenUiState> = _adminLicenseGenState.asStateFlow()
+
     private suspend fun runQuietStartupSync() {
         val mgr = syncManager ?: return
         _cloudSyncState.value = CloudSyncUiState.Syncing
@@ -517,6 +522,27 @@ class TallerFixViewModel(
     fun resetAccountAndLicenseFeedback() {
         _authUiState.value = AuthUiState.Idle
         _licenseUiState.value = LicenseUiState.Idle
+    }
+
+    fun generateAdminVipLicense(
+        planType: AdminLicensePlanType,
+        supabaseUrl: String? = null,
+        supabaseAnonKey: String? = null,
+        tallerId: String? = null
+    ) {
+        val mgr = syncManager ?: return
+        if (_adminLicenseGenState.value is AdminLicenseGenUiState.Loading) return
+        viewModelScope.launch {
+            if (supabaseUrl != null && supabaseAnonKey != null && tallerId != null) {
+                mgr.saveConfig(supabaseUrl, supabaseAnonKey, tallerId)
+            }
+            _adminLicenseGenState.value = AdminLicenseGenUiState.Loading
+            _adminLicenseGenState.value = mgr.generateAndInsertVipLicense(planType)
+        }
+    }
+
+    fun resetAdminLicenseGenState() {
+        _adminLicenseGenState.value = AdminLicenseGenUiState.Idle
     }
 
     private val _diagnosticMeta = MutableStateFlow(DiagnosticContextMeta())

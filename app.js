@@ -1509,6 +1509,76 @@
     };
   }
 
+  function generateRandomVipCode(tipo) {
+    const normType = String(tipo || 'MENSUAL').trim().toUpperCase();
+    const isLifetime = normType === 'VITALICIA' || normType === 'DE_POR_VIDA' || normType === 'LIFETIME';
+    const prefix = isLifetime ? 'TF-VIP-' : 'TF-MES-';
+    const num = Math.floor(10000 + Math.random() * 90000);
+    return `${prefix}${num}`;
+  }
+
+  function computeMonthlyLicenseIsoExpiry(nowMillis) {
+    const base = Number.isFinite(Number(nowMillis)) ? Number(nowMillis) : Date.now();
+    return new Date(base + 30 * 86400000).toISOString();
+  }
+
+  function buildSupabaseLicenseCreatePayload(tipo, nowMillis, codeOverride) {
+    const normRaw = String(tipo || 'MENSUAL').trim().toUpperCase();
+    const isLifetime = normRaw === 'VITALICIA' || normRaw === 'DE_POR_VIDA' || normRaw === 'LIFETIME';
+    const canonicalType = isLifetime ? 'VITALICIA' : 'MENSUAL';
+    const codigo = codeOverride
+      ? String(codeOverride).trim().toUpperCase()
+      : generateRandomVipCode(canonicalType);
+    return {
+      codigo,
+      tipo: canonicalType,
+      activa: true,
+      fecha_vencimiento: isLifetime ? null : computeMonthlyLicenseIsoExpiry(nowMillis)
+    };
+  }
+
+  function buildSupabaseLicenseCreateRequest(config, payload) {
+    const cfg = normalizeCloudConfig(config);
+    return {
+      url: `${cfg.supabaseUrl}/rest/v1/licencias`,
+      options: {
+        method: 'POST',
+        headers: {
+          Prefer: 'return=representation',
+          apikey: cfg.supabaseAnonKey,
+          Authorization: `Bearer ${cfg.supabaseAnonKey}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json'
+        },
+        body: JSON.stringify(payload)
+      }
+    };
+  }
+
+  function buildShareVipCodeMessage(codigo, tipo, fechaVencimientoIso) {
+    const cleanCode = String(codigo || '').trim().toUpperCase();
+    const isLifetime = String(tipo || '').trim().toUpperCase() === 'VITALICIA';
+    const planLabel = isLifetime
+      ? 'Licencia De Por Vida (Vitalicia)'
+      : `Licencia Mensual (30 días${fechaVencimientoIso ? `, vence el ${formatDate(parseLicenseExpiryMillis(fechaVencimientoIso))}` : ''})`;
+    return [
+      '¡Hola! Aquí tienes tu código de activación para *TallerFix PRO / VIP*:',
+      '',
+      `🔑 Código: *${cleanCode}*`,
+      `📋 Plan: ${planLabel}`,
+      '',
+      'Para activarlo:',
+      '1. Abre TallerFix e inicia sesión en *Mi Cuenta TallerFix*.',
+      '2. Entra a *TallerFix PRO / VIP* y pega este código.',
+      '¡Listo!'
+    ].join('\n');
+  }
+
+  function buildShareVipCodeWhatsAppUrl(codigo, tipo, fechaVencimientoIso) {
+    const msg = buildShareVipCodeMessage(codigo, tipo, fechaVencimientoIso);
+    return `https://api.whatsapp.com/send?text=${encodeURIComponent(msg)}`;
+  }
+
   function mergeRemoteDataIntoLocalState(localState, remoteSnapshot, tallerId) {
     const cleanTaller = String(tallerId || DEFAULT_TALLER_ID).trim() || DEFAULT_TALLER_ID;
     const remoteOrders = Array.isArray(remoteSnapshot && remoteSnapshot.ordenes) ? remoteSnapshot.ordenes : [];
@@ -1715,6 +1785,12 @@
     buildSupabaseLicenseFetchRequest,
     buildSupabaseUserLicensesFetchRequest,
     buildSupabaseLicenseClaimRequest,
+    generateRandomVipCode,
+    computeMonthlyLicenseIsoExpiry,
+    buildSupabaseLicenseCreatePayload,
+    buildSupabaseLicenseCreateRequest,
+    buildShareVipCodeMessage,
+    buildShareVipCodeWhatsAppUrl,
     TUTORIAL_STEPS,
     WORKSHOP_TIPS
   };
@@ -1756,7 +1832,13 @@
     authMessage: '',
     licenseBusy: false,
     licenseType: 'idle',
-    licenseMessage: ''
+    licenseMessage: '',
+    genBusy: false,
+    genType: 'idle', // 'idle' | 'success' | 'error'
+    genMessage: '',
+    generatedCode: '',
+    generatedPlanType: '',
+    generatedExpiresIso: null
   };
   const ui = {
     activeTab: 'orders', // 'orders' | 'inventory' | 'reports' | 'guides' | 'settings'
@@ -4972,6 +5054,65 @@
                   : ''
             }
 
+            <div class="admin-license-gen-box stack" id="admin-license-gen-box">
+              <div class="card-header-row">
+                <div>
+                  <div style="font-weight:800;font-size:0.95rem;">🔑 Generador Rápido de Licencias</div>
+                  <div class="muted" style="font-size:0.78rem;">Crea un código único y lo registra automáticamente en Supabase.</div>
+                </div>
+                <span class="badge badge-pro">VIP GEN</span>
+              </div>
+
+              <div class="grid-2">
+                <button
+                  type="button"
+                  class="btn btn-primary"
+                  id="admin-gen-monthly-btn"
+                  ${accountRuntime.genBusy ? 'disabled' : ''}
+                >
+                  ${accountRuntime.genBusy ? '⏳ Creando...' : '📅 Crear Código Mensual (30 días)'}
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-vip-gold"
+                  id="admin-gen-lifetime-btn"
+                  ${accountRuntime.genBusy ? 'disabled' : ''}
+                >
+                  ${accountRuntime.genBusy ? '⏳ Creando...' : '👑 Crear Código De Por Vida (Vitalicio)'}
+                </button>
+              </div>
+
+              ${
+                accountRuntime.generatedCode
+                  ? `<div class="generated-license-card stack" id="admin-generated-license-result">
+                       <div class="card-header-row">
+                         <div>
+                           <div class="muted" style="font-size:0.76rem;">Código generado y activo en Supabase</div>
+                           <div class="mono generated-license-code" id="admin-generated-code-text">${escapeHtml(accountRuntime.generatedCode)}</div>
+                         </div>
+                         <span class="badge badge-listo">${accountRuntime.generatedPlanType === 'VITALICIA' ? 'VITALICIA' : 'MENSUAL'}</span>
+                       </div>
+                       <div class="muted" style="font-size:0.78rem;">
+                         ${
+                           accountRuntime.generatedPlanType === 'VITALICIA'
+                             ? 'Sin fecha de vencimiento (De por vida).'
+                             : `Válida por 30 días (vence: ${formatDate(parseLicenseExpiryMillis(accountRuntime.generatedExpiresIso))}).`
+                         }
+                       </div>
+                       <button type="button" class="btn btn-whatsapp btn-full" id="admin-copy-whatsapp-license-btn">
+                         📋📲 Copiar y enviar por WhatsApp
+                       </button>
+                     </div>`
+                  : ''
+              }
+
+              ${
+                accountRuntime.genMessage
+                  ? `<div class="sync-feedback ${accountRuntime.genType === 'success' ? 'sync-feedback-ok' : accountRuntime.genType === 'error' ? 'sync-feedback-err' : ''}">${escapeHtml(accountRuntime.genMessage)}</div>`
+                  : ''
+              }
+            </div>
+
             <div class="grid-2" style="padding-top:4px;">
               <button type="button" class="btn btn-outline" id="load-demo-btn">🧪 Cargar ejemplo rápido</button>
               <button type="button" class="btn btn-outline-danger" id="clear-all-btn">🗑️ Borrar datos locales</button>
@@ -5086,6 +5227,107 @@
         syncNowBtn.addEventListener('click', () => {
           persistCloudInputs();
           syncWithSupabase({ manual: true, requireVip: true });
+        });
+      }
+
+      async function createAndRegisterVipLicense(planType) {
+        persistCloudInputs();
+        const validationErr = validateCloudConfig(cloudConfig);
+        if (validationErr) {
+          accountRuntime.genBusy = false;
+          accountRuntime.genType = 'error';
+          accountRuntime.genMessage = validationErr;
+          renderSettings(container);
+          return;
+        }
+        accountRuntime.genBusy = true;
+        accountRuntime.genType = 'idle';
+        accountRuntime.genMessage = 'Generando y registrando licencia en Supabase...';
+        renderSettings(container);
+
+        try {
+          let createdPayload = null;
+          let lastError = null;
+          for (let attempt = 0; attempt < 2; attempt += 1) {
+            const payload = buildSupabaseLicenseCreatePayload(planType, Date.now());
+            const req = buildSupabaseLicenseCreateRequest(cloudConfig, payload);
+            const res = await fetch(req.url, req.options);
+            const text = await res.text();
+            if (res.ok) {
+              createdPayload = payload;
+              break;
+            }
+            let errMsg = `HTTP ${res.status}`;
+            try {
+              const parsed = JSON.parse(text);
+              errMsg = parsed.message || parsed.msg || parsed.hint || parsed.error_description || errMsg;
+            } catch (_e) {
+              if (text) errMsg = `${errMsg}: ${text.slice(0, 120)}`;
+            }
+            lastError = `Error al crear licencia (${errMsg})`;
+            if (res.status !== 409) break;
+          }
+
+          accountRuntime.genBusy = false;
+          if (createdPayload) {
+            accountRuntime.generatedCode = createdPayload.codigo;
+            accountRuntime.generatedPlanType = createdPayload.tipo;
+            accountRuntime.generatedExpiresIso = createdPayload.fecha_vencimiento;
+            accountRuntime.genType = 'success';
+            accountRuntime.genMessage = `Código ${createdPayload.codigo} guardado en Supabase ✓`;
+            showToast(`Licencia ${createdPayload.codigo} creada ✓`, 'success');
+          } else {
+            accountRuntime.genType = 'error';
+            accountRuntime.genMessage = lastError || 'No se pudo registrar la licencia en Supabase.';
+            showToast(accountRuntime.genMessage, 'error');
+          }
+        } catch (err) {
+          accountRuntime.genBusy = false;
+          accountRuntime.genType = 'error';
+          accountRuntime.genMessage = `Sin conexión al crear licencia: ${(err && err.message) || 'error de red'}`;
+          showToast(accountRuntime.genMessage, 'error');
+        }
+        renderSettings(container);
+      }
+
+      const genMonthlyBtn = document.getElementById('admin-gen-monthly-btn');
+      if (genMonthlyBtn) {
+        genMonthlyBtn.addEventListener('click', () => createAndRegisterVipLicense('MENSUAL'));
+      }
+      const genLifetimeBtn = document.getElementById('admin-gen-lifetime-btn');
+      if (genLifetimeBtn) {
+        genLifetimeBtn.addEventListener('click', () => createAndRegisterVipLicense('VITALICIA'));
+      }
+
+      const copyShareLicenseBtn = document.getElementById('admin-copy-whatsapp-license-btn');
+      if (copyShareLicenseBtn) {
+        copyShareLicenseBtn.addEventListener('click', async () => {
+          const code = accountRuntime.generatedCode;
+          if (!code) return;
+          try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              await navigator.clipboard.writeText(code);
+            } else {
+              const temp = document.createElement('textarea');
+              temp.value = code;
+              temp.setAttribute('readonly', '');
+              temp.style.position = 'fixed';
+              temp.style.opacity = '0';
+              document.body.appendChild(temp);
+              temp.select();
+              document.execCommand('copy');
+              temp.remove();
+            }
+            showToast(`Código ${code} copiado. Abriendo WhatsApp...`, 'success');
+          } catch (_e) {
+            showToast('Abriendo WhatsApp con el código...', 'info');
+          }
+          const waUrl = buildShareVipCodeWhatsAppUrl(
+            code,
+            accountRuntime.generatedPlanType,
+            accountRuntime.generatedExpiresIso
+          );
+          window.open(waUrl, '_blank', 'noopener');
         });
       }
 

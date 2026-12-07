@@ -1419,3 +1419,25 @@ textarea {
   cursor: pointer;
   flex-shrink: 0;
 }
+
+.admin-license-gen-box {
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-alt);
+  border: 1px solid #CBD5E1;
+}
+
+.generated-license-card {
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  background: linear-gradient(135deg, #ECFDF5 0%, #FFFBEB 100%);
+  border: 1.5px solid #10B981;
+}
+
+.generated-license-code {
+  font-size: 1.15rem;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  color: #065F46;
+  margin-top: 2px;
+}

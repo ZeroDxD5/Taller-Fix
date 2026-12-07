@@ -247,6 +247,54 @@ class SupabaseSyncManager(
         }
     }
 
+    suspend fun generateAndInsertVipLicense(
+        planType: AdminLicensePlanType,
+        nowMillis: Long = System.currentTimeMillis(),
+        random: kotlin.random.Random = kotlin.random.Random.Default
+    ): AdminLicenseGenUiState {
+        val config = store.getConfig()
+        client.validateConfig(config)?.let { return AdminLicenseGenUiState.Error(it) }
+
+        val expiresIso = when (planType) {
+            AdminLicensePlanType.MENSUAL -> AdminLicenseGenerator.computeMonthlyExpiryIso(nowMillis)
+            AdminLicensePlanType.VITALICIA -> null
+        }
+        val expiresMillis = when (planType) {
+            AdminLicensePlanType.MENSUAL -> AdminLicenseGenerator.computeMonthlyExpiryMillis(nowMillis)
+            AdminLicensePlanType.VITALICIA -> null
+        }
+
+        var lastError: AdminLicenseGenUiState.Error? = null
+        repeat(2) {
+            val code = AdminLicenseGenerator.generateCode(planType, random)
+            when (val res = client.createLicense(
+                config = config,
+                codigo = code,
+                tipo = planType.apiTipo,
+                activa = true,
+                fechaVencimiento = expiresIso
+            )) {
+                is SupabaseResult.Success -> {
+                    return AdminLicenseGenUiState.Success(
+                        codigo = code,
+                        planType = planType,
+                        fechaVencimientoIso = expiresIso,
+                        fechaVencimientoMillis = expiresMillis,
+                        message = "Código $code guardado en Supabase ✓"
+                    )
+                }
+                is SupabaseResult.Failure -> {
+                    val err = AdminLicenseGenUiState.Error(res.message)
+                    lastError = err
+                    if (res.httpCode != 409) {
+                        return err
+                    }
+                }
+            }
+        }
+        return lastError ?: AdminLicenseGenUiState.Error("No se pudo crear la licencia en Supabase.")
+    }
+
     private suspend fun restoreVipAndRecoverCloudData(
         config: CloudSyncConfig,
         session: SupabaseAuthSession,

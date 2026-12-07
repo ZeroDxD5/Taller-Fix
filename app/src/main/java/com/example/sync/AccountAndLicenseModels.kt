@@ -304,3 +304,81 @@ object VipPurchaseLinkHelper {
         return "https://api.whatsapp.com/send?phone=$targetPhone&text=$encodedText"
     }
 }
+
+enum class AdminLicensePlanType(val apiTipo: String, val prefix: String) {
+    MENSUAL(apiTipo = "MENSUAL", prefix = "TF-MES-"),
+    VITALICIA(apiTipo = "VITALICIA", prefix = "TF-VIP-")
+}
+
+sealed interface AdminLicenseGenUiState {
+    data object Idle : AdminLicenseGenUiState
+    data object Loading : AdminLicenseGenUiState
+    data class Success(
+        val codigo: String,
+        val planType: AdminLicensePlanType,
+        val fechaVencimientoIso: String?,
+        val fechaVencimientoMillis: Long?,
+        val message: String
+    ) : AdminLicenseGenUiState
+    data class Error(val message: String) : AdminLicenseGenUiState
+}
+
+object AdminLicenseGenerator {
+    private const val THIRTY_DAYS_MILLIS = 30L * 24L * 60L * 60L * 1000L
+
+    fun generateCode(
+        planType: AdminLicensePlanType,
+        random: kotlin.random.Random = kotlin.random.Random.Default
+    ): String {
+        val number = random.nextInt(10_000, 100_000)
+        return "${planType.prefix}$number"
+    }
+
+    fun computeMonthlyExpiryMillis(nowMillis: Long = System.currentTimeMillis()): Long =
+        nowMillis + THIRTY_DAYS_MILLIS
+
+    fun computeMonthlyExpiryIso(nowMillis: Long = System.currentTimeMillis()): String {
+        val expiryMillis = computeMonthlyExpiryMillis(nowMillis)
+        val sdf = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+        }
+        return sdf.format(java.util.Date(expiryMillis))
+    }
+
+    fun buildShareMessage(
+        codigo: String,
+        planType: AdminLicensePlanType,
+        fechaVencimientoMillis: Long?
+    ): String {
+        val cleanCode = codigo.trim().uppercase(Locale.ROOT)
+        val planLabel = when (planType) {
+            AdminLicensePlanType.VITALICIA -> "Licencia De Por Vida (Vitalicia)"
+            AdminLicensePlanType.MENSUAL -> if (fechaVencimientoMillis != null) {
+                "Licencia Mensual (30 días, vence el ${Formatters.formatDate(fechaVencimientoMillis)})"
+            } else {
+                "Licencia Mensual (30 días)"
+            }
+        }
+        return buildString {
+            appendLine("¡Hola! Aquí tienes tu código de activación para *TallerFix PRO / VIP*:")
+            appendLine()
+            appendLine("🔑 Código: *$cleanCode*")
+            appendLine("📋 Plan: $planLabel")
+            appendLine()
+            appendLine("Para activarlo:")
+            appendLine("1. Abre TallerFix e inicia sesión en *Mi Cuenta TallerFix*.")
+            appendLine("2. Entra a *TallerFix PRO / VIP* y pega este código.")
+            append("¡Listo!")
+        }
+    }
+
+    fun buildWhatsAppShareUrl(
+        codigo: String,
+        planType: AdminLicensePlanType,
+        fechaVencimientoMillis: Long?
+    ): String {
+        val msg = buildShareMessage(codigo, planType, fechaVencimientoMillis)
+        val encoded = URLEncoder.encode(msg, StandardCharsets.UTF_8.name())
+        return "https://api.whatsapp.com/send?text=$encoded"
+    }
+}

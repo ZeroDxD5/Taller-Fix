@@ -177,6 +177,7 @@ class MainActivity : ComponentActivity() {
                 val isVipActive by viewModel.isVipActive.collectAsStateWithLifecycle()
                 val authUiState by viewModel.authUiState.collectAsStateWithLifecycle()
                 val licenseUiState by viewModel.licenseUiState.collectAsStateWithLifecycle()
+                val adminLicenseGenState by viewModel.adminLicenseGenState.collectAsStateWithLifecycle()
 
                 var hasNotificationPermission by remember {
                     mutableStateOf(DeliveryAlertNotifier.hasNotificationPermission(context))
@@ -306,6 +307,11 @@ class MainActivity : ComponentActivity() {
                         vipLicense = vipLicense,
                         isTesterBetaMode = isTesterBetaMode,
                         deviceId = deviceId,
+                        adminLicenseGenState = adminLicenseGenState,
+                        onGenerateAdminLicense = { planType, url, key, tallerId ->
+                            viewModel.generateAdminVipLicense(planType, url, key, tallerId)
+                        },
+                        onResetAdminLicenseGenState = viewModel::resetAdminLicenseGenState,
                         onOpenAccountVip = openAccountVipModal,
                         onSaveVipPurchaseUrl = viewModel::saveVipPurchaseUrl,
                         onSaveCloudConfig = viewModel::saveCloudSyncConfig,

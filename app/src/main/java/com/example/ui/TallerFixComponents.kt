@@ -117,6 +117,9 @@ import com.example.ui.theme.SlateNeutral
 import com.example.ui.theme.SlateNeutralContainer
 import com.example.ui.theme.TechCyanSecondary
 import com.example.ui.theme.WorkshopSurface
+import com.example.sync.AdminLicenseGenUiState
+import com.example.sync.AdminLicenseGenerator
+import com.example.sync.AdminLicensePlanType
 import com.example.sync.CloudSyncConfig
 import com.example.sync.CloudSyncUiState
 import com.example.sync.ProLockedFeature
@@ -125,6 +128,15 @@ import com.example.sync.VipLicenseState
 import com.example.updater.ReleaseInfo
 import com.example.updater.UpdateState
 import com.example.util.Formatters
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.VpnKey
+import androidx.compose.ui.platform.LocalContext
 import java.io.File
 
 @Composable
@@ -409,6 +421,9 @@ fun SettingsDialog(
     vipLicense: VipLicenseState = VipLicenseState(),
     isTesterBetaMode: Boolean = false,
     deviceId: String = "",
+    adminLicenseGenState: AdminLicenseGenUiState = AdminLicenseGenUiState.Idle,
+    onGenerateAdminLicense: (AdminLicensePlanType, String, String, String) -> Unit = { _, _, _, _ -> },
+    onResetAdminLicenseGenState: () -> Unit = {},
     onOpenAccountVip: (AccountVipTab, ProLockedFeature?) -> Unit = { _, _ -> },
     onSaveVipPurchaseUrl: (String) -> Unit = {},
     onSaveCloudConfig: (String, String, String) -> Unit = { _, _, _ -> },
@@ -424,6 +439,7 @@ fun SettingsDialog(
     onOpenTutorial: () -> Unit = {},
     onCheckUpdates: () -> Unit
 ) {
+    val context = LocalContext.current
     var showTimePicker by remember { mutableStateOf(false) }
     var adminUnlocked by remember { mutableStateOf(false) }
     var showAdminPinDialog by remember { mutableStateOf(false) }
@@ -1257,6 +1273,242 @@ fun SettingsDialog(
                                     }
                                 }
                             }
+
+                            HorizontalDivider(color = InkOutline.copy(alpha = 0.45f))
+
+                            Surface(
+                                color = WorkshopSurface,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, InkOutline.copy(alpha = 0.65f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("admin_license_generator_section")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.VpnKey,
+                                            contentDescription = null,
+                                            tint = CobaltPrimary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Column {
+                                            Text(
+                                                text = "Generador Rápido de Licencias",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = InkPrimary
+                                            )
+                                            Text(
+                                                text = "Genera un código aleatorio y lo inserta en Supabase al instante.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = InkSecondary
+                                            )
+                                        }
+                                    }
+
+                                    val isGenerating = adminLicenseGenState is AdminLicenseGenUiState.Loading
+                                    Button(
+                                        onClick = {
+                                            onSaveCloudConfig(supabaseUrlInput, supabaseKeyInput, tallerIdInput)
+                                            onGenerateAdminLicense(
+                                                AdminLicensePlanType.MENSUAL,
+                                                supabaseUrlInput,
+                                                supabaseKeyInput,
+                                                tallerIdInput
+                                            )
+                                        },
+                                        enabled = !isGenerating,
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = CobaltPrimary,
+                                            contentColor = Color.White
+                                        ),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(48.dp)
+                                            .testTag("admin_gen_monthly_license_btn")
+                                    ) {
+                                        if (isGenerating) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(16.dp),
+                                                color = Color.White,
+                                                strokeWidth = 2.dp
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text("Creando en Supabase...", color = Color.White, fontWeight = FontWeight.Bold)
+                                        } else {
+                                            Text(
+                                                text = "Crear Código Mensual (30 días)",
+                                                color = Color.White,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+
+                                    Button(
+                                        onClick = {
+                                            onSaveCloudConfig(supabaseUrlInput, supabaseKeyInput, tallerIdInput)
+                                            onGenerateAdminLicense(
+                                                AdminLicensePlanType.VITALICIA,
+                                                supabaseUrlInput,
+                                                supabaseKeyInput,
+                                                tallerIdInput
+                                            )
+                                        },
+                                        enabled = !isGenerating,
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = AmberWarning,
+                                            contentColor = Color.White
+                                        ),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(48.dp)
+                                            .testTag("admin_gen_lifetime_license_btn")
+                                    ) {
+                                        Text(
+                                            text = if (isGenerating) "Creando en Supabase..." else "Crear Código De Por Vida (Vitalicio)",
+                                            color = Color.White,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+
+                                    when (adminLicenseGenState) {
+                                        is AdminLicenseGenUiState.Success -> {
+                                            Surface(
+                                                color = EmeraldGreenContainer,
+                                                shape = RoundedCornerShape(10.dp),
+                                                border = BorderStroke(1.dp, EmeraldGreen),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .testTag("admin_generated_license_card")
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier.padding(12.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Column {
+                                                            Text(
+                                                                text = "Código listo y activo en Supabase",
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = OnEmeraldContainer
+                                                            )
+                                                            Text(
+                                                                text = adminLicenseGenState.codigo,
+                                                                fontFamily = JetBrainsMonoFontFamily,
+                                                                style = MaterialTheme.typography.titleMedium,
+                                                                fontWeight = FontWeight.ExtraBold,
+                                                                color = OnEmeraldContainer
+                                                            )
+                                                        }
+                                                        ProBadgePill(
+                                                            label = if (adminLicenseGenState.planType == AdminLicensePlanType.VITALICIA) "VITALICIA" else "MENSUAL"
+                                                        )
+                                                    }
+
+                                                    Text(
+                                                        text = if (adminLicenseGenState.fechaVencimientoMillis != null) {
+                                                            "Vence el ${Formatters.formatDate(adminLicenseGenState.fechaVencimientoMillis)}"
+                                                        } else {
+                                                            "Sin vencimiento (De por vida)"
+                                                        },
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = OnEmeraldContainer
+                                                    )
+
+                                                    Button(
+                                                        onClick = {
+                                                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                                            clipboard?.setPrimaryClip(
+                                                                ClipData.newPlainText(
+                                                                    "Codigo VIP TallerFix",
+                                                                    adminLicenseGenState.codigo
+                                                                )
+                                                            )
+                                                            Toast.makeText(
+                                                                context,
+                                                                "Código ${adminLicenseGenState.codigo} copiado",
+                                                                Toast.LENGTH_SHORT
+                                                            ).show()
+                                                            val waUrl = AdminLicenseGenerator.buildWhatsAppShareUrl(
+                                                                codigo = adminLicenseGenState.codigo,
+                                                                planType = adminLicenseGenState.planType,
+                                                                fechaVencimientoMillis = adminLicenseGenState.fechaVencimientoMillis
+                                                            )
+                                                            runCatching {
+                                                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(waUrl)))
+                                                            }.onFailure {
+                                                                Toast.makeText(
+                                                                    context,
+                                                                    "No se pudo abrir WhatsApp en este dispositivo",
+                                                                    Toast.LENGTH_SHORT
+                                                                ).show()
+                                                            }
+                                                        },
+                                                        colors = ButtonDefaults.buttonColors(
+                                                            containerColor = EmeraldGreen,
+                                                            contentColor = Color.White
+                                                        ),
+                                                        shape = RoundedCornerShape(10.dp),
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .height(48.dp)
+                                                            .testTag("admin_copy_whatsapp_license_btn")
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Filled.ContentCopy,
+                                                            contentDescription = null,
+                                                            tint = Color.White,
+                                                            modifier = Modifier.size(16.dp)
+                                                        )
+                                                        Spacer(modifier = Modifier.width(8.dp))
+                                                        Text(
+                                                            text = "Copiar y enviar por WhatsApp",
+                                                            color = Color.White,
+                                                            fontWeight = FontWeight.Bold,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        is AdminLicenseGenUiState.Error -> {
+                                            Surface(
+                                                color = CrimsonRedContainer,
+                                                shape = RoundedCornerShape(8.dp),
+                                                border = BorderStroke(1.dp, CrimsonRed.copy(alpha = 0.45f)),
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Text(
+                                                    text = adminLicenseGenState.message,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = OnCrimsonContainer,
+                                                    modifier = Modifier.padding(10.dp)
+                                                )
+                                            }
+                                        }
+                                        else -> Unit
+                                    }
+                                }
+                            }
                         }
                     }
                 } else {
@@ -1292,6 +1544,7 @@ fun SettingsDialog(
                         onSaveCloudConfig(supabaseUrlInput, supabaseKeyInput, tallerIdInput)
                         onSaveVipPurchaseUrl(vipPurchaseUrlInput)
                     }
+                    onResetAdminLicenseGenState()
                     onDismiss()
                 }
             ) {

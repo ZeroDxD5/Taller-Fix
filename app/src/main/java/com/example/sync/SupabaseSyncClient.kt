@@ -351,6 +351,70 @@ class SupabaseSyncClient(
         }
     }
 
+    suspend fun createLicense(
+        config: CloudSyncConfig,
+        codigo: String,
+        tipo: String,
+        activa: Boolean = true,
+        fechaVencimiento: String? = null
+    ): SupabaseResult<RemoteLicenseDto> {
+        validateConfig(config)?.let { return SupabaseResult.Failure(null, it) }
+        val cleanCode = codigo.trim().uppercase(Locale.ROOT)
+        val cleanTipo = tipo.trim().uppercase(Locale.ROOT).ifBlank { "MENSUAL" }
+        if (cleanCode.isBlank()) {
+            return SupabaseResult.Failure(null, "El código generado no es válido.")
+        }
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val url = "${config.normalizedUrl}/rest/v1/${CloudSyncDefaults.TABLE_LICENCIAS}"
+                val key = config.normalizedKey
+                val payload = linkedMapOf<String, Any?>(
+                    "codigo" to cleanCode,
+                    "tipo" to cleanTipo,
+                    "activa" to activa,
+                    "fecha_vencimiento" to fechaVencimiento
+                )
+                val jsonBody = mapAdapter.serializeNulls().toJson(payload)
+                val request = Request.Builder()
+                    .url(url)
+                    .post(jsonBody.toRequestBody(jsonMediaType))
+                    .header("Prefer", "return=representation")
+                    .header("apikey", key)
+                    .header("Authorization", "Bearer $key")
+                    .header("Content-Type", "application/json")
+                    .header("Accept", "application/json")
+                    .build()
+
+                client.newCall(request).execute().use { response ->
+                    val bodyStr = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        SupabaseResult.Failure(
+                            httpCode = response.code,
+                            message = formatHttpError(response.code, CloudSyncDefaults.TABLE_LICENCIAS, bodyStr)
+                        )
+                    } else {
+                        val parsed = runCatching {
+                            if (bodyStr.isBlank()) null else licenseListAdapter.fromJson(bodyStr)?.firstOrNull()
+                        }.getOrNull()
+                        SupabaseResult.Success(
+                            parsed ?: RemoteLicenseDto(
+                                codigo = cleanCode,
+                                tipo = cleanTipo,
+                                activa = activa,
+                                fechaVencimiento = fechaVencimiento
+                            )
+                        )
+                    }
+                }
+            }.getOrElse { err ->
+                SupabaseResult.Failure(
+                    httpCode = null,
+                    message = "Sin conexión al crear licencia: ${err.localizedMessage ?: "error de red"}"
+                )
+            }
+        }
+    }
+
     suspend fun upsertOrders(
         config: CloudSyncConfig,
         items: List<RemoteOrderDto>,
