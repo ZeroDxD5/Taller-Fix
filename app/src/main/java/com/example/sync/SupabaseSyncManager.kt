@@ -79,19 +79,172 @@ class SupabaseSyncManager(
     private val syncMutex = Mutex()
 
     val configFlow: Flow<CloudSyncConfig> = store.configFlow
+    val authSessionFlow: Flow<SupabaseAuthSession> = store.authSessionFlow
+    val vipLicenseFlow: Flow<VipLicenseState> = store.vipLicenseFlow
 
     suspend fun getConfig(): CloudSyncConfig = store.getConfig()
+
+    suspend fun getAuthSession(): SupabaseAuthSession = store.getAuthSession()
+
+    suspend fun getVipLicense(): VipLicenseState = store.getVipLicense()
+
+    suspend fun isVipActiveNow(nowMillis: Long = System.currentTimeMillis()): Boolean =
+        store.getVipLicense().isCurrentlyActive(nowMillis)
 
     suspend fun saveConfig(supabaseUrl: String, supabaseAnonKey: String, tallerId: String) {
         store.saveConfig(supabaseUrl, supabaseAnonKey, tallerId)
     }
 
+    suspend fun saveVipPurchaseUrl(vipPurchaseUrl: String) {
+        store.saveVipPurchaseUrl(vipPurchaseUrl)
+    }
+
+    suspend fun signUp(
+        email: String,
+        password: String,
+        nowMillis: Long = System.currentTimeMillis()
+    ): AuthUiState {
+        val config = store.getConfig()
+        client.validateConfig(config)?.let { return AuthUiState.Error(it) }
+        return when (val res = client.signUp(config, email, password)) {
+            is SupabaseResult.Failure -> AuthUiState.Error(res.message)
+            is SupabaseResult.Success -> when (val data = res.data) {
+                is AuthAttemptResult.PendingEmailConfirmation -> AuthUiState.Success(data.message)
+                is AuthAttemptResult.Authenticated -> {
+                    store.saveAuthSession(data.session)
+                    val recoveryNote = restoreVipAndRecoverCloudData(config, data.session, nowMillis)
+                    AuthUiState.Success("Cuenta creada e iniciada ✓ $recoveryNote".trim())
+                }
+            }
+        }
+    }
+
+    suspend fun signIn(
+        email: String,
+        password: String,
+        nowMillis: Long = System.currentTimeMillis()
+    ): AuthUiState {
+        val config = store.getConfig()
+        client.validateConfig(config)?.let { return AuthUiState.Error(it) }
+        return when (val res = client.signIn(config, email, password)) {
+            is SupabaseResult.Failure -> AuthUiState.Error(res.message)
+            is SupabaseResult.Success -> {
+                val session = res.data
+                store.saveAuthSession(session)
+                val recoveryNote = restoreVipAndRecoverCloudData(config, session, nowMillis)
+                AuthUiState.Success("Sesión iniciada ✓ $recoveryNote".trim())
+            }
+        }
+    }
+
+    suspend fun signOut() {
+        store.clearAuthSession()
+        store.clearVipLicense()
+    }
+
+    suspend fun refreshLinkedLicense(nowMillis: Long = System.currentTimeMillis()): LicenseUiState {
+        val config = store.getConfig()
+        client.validateConfig(config)?.let { return LicenseUiState.Error(it) }
+        val session = store.getAuthSession()
+        if (!session.isLoggedIn) {
+            return LicenseUiState.Error("Inicia sesión en Mi Cuenta TallerFix para verificar tu licencia.")
+        }
+        return when (val res = client.fetchActiveLicensesByUserId(config, session.userId, session.accessToken)) {
+            is SupabaseResult.Failure -> LicenseUiState.Error(res.message)
+            is SupabaseResult.Success -> {
+                val best = LicenseValidator.pickBestActiveLicense(res.data, session.userId, nowMillis)
+                if (best != null) {
+                    store.saveVipLicense(best)
+                    LicenseUiState.Success("Licencia VIP restaurada: ${best.statusDetail(nowMillis)}")
+                } else {
+                    val current = store.getVipLicense()
+                    if (current.linkedUserId.isNotBlank() && current.linkedUserId != session.userId) {
+                        store.clearVipLicense()
+                    }
+                    LicenseUiState.Error("No se encontró una licencia VIP activa vinculada a esta cuenta.")
+                }
+            }
+        }
+    }
+
+    suspend fun activateLicenseCode(
+        rawCode: String,
+        nowMillis: Long = System.currentTimeMillis()
+    ): LicenseUiState {
+        val config = store.getConfig()
+        client.validateConfig(config)?.let { return LicenseUiState.Error(it) }
+        val cleanCode = rawCode.trim().uppercase(Locale.ROOT)
+        if (cleanCode.isBlank()) {
+            return LicenseUiState.Error("Ingresa un Código de Activación (ej. TALLER-VIP-2026).")
+        }
+        val session = store.getAuthSession()
+        if (!session.isLoggedIn) {
+            return LicenseUiState.Error("Inicia sesión o crea tu cuenta en Mi Cuenta TallerFix para vincular tu licencia.")
+        }
+
+        val lookupRes = client.fetchLicenseByCode(config, cleanCode, session.accessToken)
+        if (lookupRes is SupabaseResult.Failure) {
+            return LicenseUiState.Error(lookupRes.message)
+        }
+        val rows = (lookupRes as SupabaseResult.Success).data
+        if (rows.isEmpty()) {
+            return LicenseUiState.Error("El código \"$cleanCode\" no existe o no es válido.")
+        }
+        val row = rows.first()
+        when (val validation = LicenseValidator.validateRow(row, session.userId, nowMillis)) {
+            is LicenseValidationResult.Invalid -> return LicenseUiState.Error(validation.reason)
+            is LicenseValidationResult.Valid -> {
+                val patchRes = client.claimLicenseForUser(
+                    config = config,
+                    codigo = cleanCode,
+                    userId = session.userId,
+                    accessToken = session.accessToken
+                )
+                if (patchRes is SupabaseResult.Failure) {
+                    return LicenseUiState.Error(patchRes.message)
+                }
+                store.saveVipLicense(validation.license)
+                return LicenseUiState.Success("TallerFix VIP Activo ✓ (${validation.license.statusDetail(nowMillis)})")
+            }
+        }
+    }
+
+    private suspend fun restoreVipAndRecoverCloudData(
+        config: CloudSyncConfig,
+        session: SupabaseAuthSession,
+        nowMillis: Long
+    ): String {
+        var vipNote = ""
+        when (val licRes = client.fetchActiveLicensesByUserId(config, session.userId, session.accessToken)) {
+            is SupabaseResult.Success -> {
+                val best = LicenseValidator.pickBestActiveLicense(licRes.data, session.userId, nowMillis)
+                if (best != null) {
+                    store.saveVipLicense(best)
+                    vipNote = "• Licencia VIP restaurada (${best.statusDetail(nowMillis)})."
+                } else {
+                    val current = store.getVipLicense()
+                    if (current.linkedUserId.isNotBlank() && current.linkedUserId != session.userId) {
+                        store.clearVipLicense()
+                    }
+                }
+            }
+            is SupabaseResult.Failure -> Unit
+        }
+
+        return when (val syncRes = syncAll(nowMillis = nowMillis, requireVipForSync = false)) {
+            is CloudSyncUiState.Success -> "Datos recuperados de la nube ✓ $vipNote".trim()
+            is CloudSyncUiState.Error -> "(Respaldo pendiente: ${syncRes.message}) $vipNote".trim()
+            else -> vipNote
+        }
+    }
+
     suspend fun pushOrderUpsert(order: RepairOrder) {
         val config = store.getConfig()
-        if (!config.hasValidKey) return
+        if (!config.hasValidKey || !isVipActiveNow()) return
+        val session = store.getAuthSession()
         val dto = order.toRemoteDto(tallerId = config.normalizedTallerId, eliminado = false)
         store.enqueueOrder(dto)
-        val result = client.upsertOrders(config, listOf(dto))
+        val result = client.upsertOrders(config, listOf(dto), session.accessToken)
         if (result is SupabaseResult.Success) {
             removePendingOrder(dto.id)
         }
@@ -99,14 +252,15 @@ class SupabaseSyncManager(
 
     suspend fun pushOrderDelete(order: RepairOrder) {
         val config = store.getConfig()
-        if (!config.hasValidKey) return
+        if (!config.hasValidKey || !isVipActiveNow()) return
+        val session = store.getAuthSession()
         val dto = order.toRemoteDto(
             tallerId = config.normalizedTallerId,
             eliminado = true,
             overrideUpdatedAt = System.currentTimeMillis()
         )
         store.enqueueOrder(dto)
-        val result = client.upsertOrders(config, listOf(dto))
+        val result = client.upsertOrders(config, listOf(dto), session.accessToken)
         if (result is SupabaseResult.Success) {
             removePendingOrder(dto.id)
         }
@@ -114,10 +268,11 @@ class SupabaseSyncManager(
 
     suspend fun pushSparePartUpsert(part: SparePart) {
         val config = store.getConfig()
-        if (!config.hasValidKey) return
+        if (!config.hasValidKey || !isVipActiveNow()) return
+        val session = store.getAuthSession()
         val dto = part.toRemoteDto(tallerId = config.normalizedTallerId, eliminado = false)
         store.enqueueSparePart(dto)
-        val result = client.upsertSpareParts(config, listOf(dto))
+        val result = client.upsertSpareParts(config, listOf(dto), session.accessToken)
         if (result is SupabaseResult.Success) {
             removePendingSparePart(dto.id)
         }
@@ -125,14 +280,15 @@ class SupabaseSyncManager(
 
     suspend fun pushSparePartDelete(part: SparePart) {
         val config = store.getConfig()
-        if (!config.hasValidKey) return
+        if (!config.hasValidKey || !isVipActiveNow()) return
+        val session = store.getAuthSession()
         val dto = part.toRemoteDto(
             tallerId = config.normalizedTallerId,
             eliminado = true,
             overrideUpdatedAt = System.currentTimeMillis()
         )
         store.enqueueSparePart(dto)
-        val result = client.upsertSpareParts(config, listOf(dto))
+        val result = client.upsertSpareParts(config, listOf(dto), session.accessToken)
         if (result is SupabaseResult.Success) {
             removePendingSparePart(dto.id)
         }
@@ -140,10 +296,11 @@ class SupabaseSyncManager(
 
     suspend fun pushCashMovementUpsert(movement: CashMovement) {
         val config = store.getConfig()
-        if (!config.hasValidKey) return
+        if (!config.hasValidKey || !isVipActiveNow()) return
+        val session = store.getAuthSession()
         val dto = movement.toRemoteDto(tallerId = config.normalizedTallerId, eliminado = false)
         store.enqueueCashMovement(dto)
-        val result = client.upsertCashMovements(config, listOf(dto))
+        val result = client.upsertCashMovements(config, listOf(dto), session.accessToken)
         if (result is SupabaseResult.Success) {
             removePendingCashMovement(dto.id)
         }
@@ -151,32 +308,44 @@ class SupabaseSyncManager(
 
     suspend fun pushCashMovementDelete(movement: CashMovement) {
         val config = store.getConfig()
-        if (!config.hasValidKey) return
+        if (!config.hasValidKey || !isVipActiveNow()) return
+        val session = store.getAuthSession()
         val dto = movement.toRemoteDto(
             tallerId = config.normalizedTallerId,
             eliminado = true,
             overrideUpdatedAt = System.currentTimeMillis()
         )
         store.enqueueCashMovement(dto)
-        val result = client.upsertCashMovements(config, listOf(dto))
+        val result = client.upsertCashMovements(config, listOf(dto), session.accessToken)
         if (result is SupabaseResult.Success) {
             removePendingCashMovement(dto.id)
         }
     }
 
-    suspend fun syncAll(nowMillis: Long = System.currentTimeMillis()): CloudSyncUiState = syncMutex.withLock {
+    suspend fun syncAll(
+        nowMillis: Long = System.currentTimeMillis(),
+        requireVipForSync: Boolean = false
+    ): CloudSyncUiState = syncMutex.withLock {
         val config = store.getConfig()
         client.validateConfig(config)?.let { validationErr ->
             store.updateLastSyncStatus(0L, validationErr)
             return@withLock CloudSyncUiState.Error(validationErr)
         }
+        if (requireVipForSync && !isVipActiveNow(nowMillis)) {
+            val msg = "La sincronización automática en la nube requiere TallerFix PRO / VIP."
+            return@withLock CloudSyncUiState.Error(msg)
+        }
+
+        val session = store.getAuthSession()
+        val accessToken = session.accessToken.takeIf { it.isNotBlank() }
+        val userId = session.userId.takeIf { it.isNotBlank() }
 
         // 1. Push any queued offline mutations first
         val pending = store.getPendingQueue()
         var remainingPending = pending
 
         if (pending.orders.isNotEmpty()) {
-            when (val res = client.upsertOrders(config, pending.orders.values.toList())) {
+            when (val res = client.upsertOrders(config, pending.orders.values.toList(), accessToken)) {
                 is SupabaseResult.Failure -> {
                     store.updateLastSyncStatus(0L, res.message)
                     return@withLock CloudSyncUiState.Error(res.message)
@@ -189,7 +358,7 @@ class SupabaseSyncManager(
         }
 
         if (pending.spareParts.isNotEmpty()) {
-            when (val res = client.upsertSpareParts(config, pending.spareParts.values.toList())) {
+            when (val res = client.upsertSpareParts(config, pending.spareParts.values.toList(), accessToken)) {
                 is SupabaseResult.Failure -> {
                     store.updateLastSyncStatus(0L, res.message)
                     return@withLock CloudSyncUiState.Error(res.message)
@@ -202,7 +371,7 @@ class SupabaseSyncManager(
         }
 
         if (pending.cashMovements.isNotEmpty()) {
-            when (val res = client.upsertCashMovements(config, pending.cashMovements.values.toList())) {
+            when (val res = client.upsertCashMovements(config, pending.cashMovements.values.toList(), accessToken)) {
                 is SupabaseResult.Failure -> {
                     store.updateLastSyncStatus(0L, res.message)
                     return@withLock CloudSyncUiState.Error(res.message)
@@ -214,18 +383,18 @@ class SupabaseSyncManager(
             }
         }
 
-        // 2. Pull remote snapshots scoped by taller_id
-        val remoteOrdersRes = client.fetchOrders(config)
+        // 2. Pull remote snapshots scoped by user_id (if signed in) or taller_id
+        val remoteOrdersRes = client.fetchOrders(config, accessToken, userId)
         if (remoteOrdersRes is SupabaseResult.Failure) {
             store.updateLastSyncStatus(0L, remoteOrdersRes.message)
             return@withLock CloudSyncUiState.Error(remoteOrdersRes.message)
         }
-        val remotePartsRes = client.fetchSpareParts(config)
+        val remotePartsRes = client.fetchSpareParts(config, accessToken, userId)
         if (remotePartsRes is SupabaseResult.Failure) {
             store.updateLastSyncStatus(0L, remotePartsRes.message)
             return@withLock CloudSyncUiState.Error(remotePartsRes.message)
         }
-        val remoteMovementsRes = client.fetchCashMovements(config)
+        val remoteMovementsRes = client.fetchCashMovements(config, accessToken, userId)
         if (remoteMovementsRes is SupabaseResult.Failure) {
             store.updateLastSyncStatus(0L, remoteMovementsRes.message)
             return@withLock CloudSyncUiState.Error(remoteMovementsRes.message)
@@ -270,7 +439,7 @@ class SupabaseSyncManager(
         }.map { it.toRemoteDto(tallerId = tallerId, eliminado = false) }
 
         if (ordersToPushUp.isNotEmpty()) {
-            val pushRes = client.upsertOrders(config, ordersToPushUp)
+            val pushRes = client.upsertOrders(config, ordersToPushUp, accessToken)
             if (pushRes is SupabaseResult.Failure) {
                 store.updateLastSyncStatus(0L, pushRes.message)
                 return@withLock CloudSyncUiState.Error(pushRes.message)
@@ -307,7 +476,7 @@ class SupabaseSyncManager(
         }.map { it.toRemoteDto(tallerId = tallerId, eliminado = false) }
 
         if (partsToPushUp.isNotEmpty()) {
-            val pushRes = client.upsertSpareParts(config, partsToPushUp)
+            val pushRes = client.upsertSpareParts(config, partsToPushUp, accessToken)
             if (pushRes is SupabaseResult.Failure) {
                 store.updateLastSyncStatus(0L, pushRes.message)
                 return@withLock CloudSyncUiState.Error(pushRes.message)
@@ -348,7 +517,7 @@ class SupabaseSyncManager(
         }.map { it.toRemoteDto(tallerId = tallerId, eliminado = false) }
 
         if (movementsToPushUp.isNotEmpty()) {
-            val pushRes = client.upsertCashMovements(config, movementsToPushUp)
+            val pushRes = client.upsertCashMovements(config, movementsToPushUp, accessToken)
             if (pushRes is SupabaseResult.Failure) {
                 store.updateLastSyncStatus(0L, pushRes.message)
                 return@withLock CloudSyncUiState.Error(pushRes.message)

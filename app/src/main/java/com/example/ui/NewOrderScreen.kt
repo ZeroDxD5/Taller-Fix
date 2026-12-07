@@ -47,6 +47,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -84,6 +86,8 @@ import com.example.model.CheckItemKey
 import com.example.model.CheckStatus
 import com.example.model.FrequentClient
 import com.example.model.FrequentClientSuggester
+import com.example.model.OWNERSHIP_DECLARATION_CHECKBOX_LABEL
+import com.example.model.OWNERSHIP_FRP_DISCLAIMER_TEXT
 import com.example.model.OrderCodeGenerator
 import com.example.model.OrderLabel
 import com.example.model.PaymentStatus
@@ -146,7 +150,8 @@ fun NewOrderScreen(
         usedSparePartName: String,
         labels: List<OrderLabel>,
         paymentStatus: PaymentStatus,
-        advancePaymentAmount: Double
+        advancePaymentAmount: Double,
+        ownershipDeclared: Boolean
     ) -> Unit,
     onBackClick: () -> Unit
 ) {
@@ -219,6 +224,7 @@ fun NewOrderScreen(
     var showManageTagsDialog by remember { mutableStateOf(false) }
     var paymentStatus by remember { mutableStateOf(PaymentStatus.PENDIENTE) }
     var advancePaymentText by remember { mutableStateOf("") }
+    var ownershipDeclared by remember { mutableStateOf(true) }
     var showDatePicker by remember { mutableStateOf(false) }
     var validationAttempted by remember { mutableStateOf(false) }
     var isSaving by remember { mutableStateOf(false) }
@@ -1009,6 +1015,58 @@ fun NewOrderScreen(
                     onAdvanceAmountChange = { advancePaymentText = it }
                 )
 
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (ownershipDeclared) EmeraldGreenContainer.copy(alpha = 0.45f) else WorkshopSurface
+                    ),
+                    border = BorderStroke(
+                        1.dp,
+                        if (ownershipDeclared) EmeraldGreen.copy(alpha = 0.55f) else InkOutline
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable { ownershipDeclared = !ownershipDeclared }
+                        .testTag("ownership_declaration_card")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Checkbox(
+                            checked = ownershipDeclared,
+                            onCheckedChange = { ownershipDeclared = it },
+                            colors = CheckboxDefaults.colors(
+                                checkedColor = EmeraldGreen,
+                                uncheckedColor = InkSecondary,
+                                checkmarkColor = Color.White
+                            ),
+                            modifier = Modifier.testTag("ownership_declaration_checkbox")
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = OWNERSHIP_DECLARATION_CHECKBOX_LABEL,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = InkPrimary
+                            )
+                            Text(
+                                text = OWNERSHIP_FRP_DISCLAIMER_TEXT,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = InkSecondary
+                            )
+                        }
+                    }
+                }
+
                 WarrantyConditionsCard()
 
                 Button(
@@ -1041,7 +1099,8 @@ fun NewOrderScreen(
                                 selectedSparePart?.name.orEmpty(),
                                 selectedLabels,
                                 paymentStatus,
-                                advanceParsed
+                                advanceParsed,
+                                ownershipDeclared
                             )
                         }
                     },

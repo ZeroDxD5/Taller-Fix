@@ -3,6 +3,7 @@ package com.example.sync
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.longPreferencesKey
@@ -22,9 +23,18 @@ private val Context.cloudSyncDataStore: DataStore<Preferences> by preferencesDat
 
 interface CloudSyncStore {
     val configFlow: Flow<CloudSyncConfig>
+    val authSessionFlow: Flow<SupabaseAuthSession>
+    val vipLicenseFlow: Flow<VipLicenseState>
     suspend fun getConfig(): CloudSyncConfig
     suspend fun saveConfig(supabaseUrl: String, supabaseAnonKey: String, tallerId: String)
+    suspend fun saveVipPurchaseUrl(vipPurchaseUrl: String)
     suspend fun updateLastSyncStatus(syncedAtMillis: Long, message: String)
+    suspend fun getAuthSession(): SupabaseAuthSession
+    suspend fun saveAuthSession(session: SupabaseAuthSession)
+    suspend fun clearAuthSession()
+    suspend fun getVipLicense(): VipLicenseState
+    suspend fun saveVipLicense(license: VipLicenseState)
+    suspend fun clearVipLicense()
     suspend fun getPendingQueue(): PendingSyncQueue
     suspend fun savePendingQueue(queue: PendingSyncQueue)
     suspend fun enqueueOrder(dto: RemoteOrderDto)
@@ -44,9 +54,21 @@ class DataStoreCloudSyncStore(
         val TALLER_ID = stringPreferencesKey("taller_id")
         val LAST_SYNC_MILLIS = longPreferencesKey("last_sync_millis")
         val LAST_SYNC_MESSAGE = stringPreferencesKey("last_sync_message")
+        val VIP_PURCHASE_URL = stringPreferencesKey("vip_purchase_url")
         val PENDING_ORDERS_JSON = stringPreferencesKey("pending_orders_json")
         val PENDING_PARTS_JSON = stringPreferencesKey("pending_parts_json")
         val PENDING_MOVEMENTS_JSON = stringPreferencesKey("pending_movements_json")
+        val AUTH_ACCESS_TOKEN = stringPreferencesKey("auth_access_token")
+        val AUTH_REFRESH_TOKEN = stringPreferencesKey("auth_refresh_token")
+        val AUTH_USER_ID = stringPreferencesKey("auth_user_id")
+        val AUTH_USER_EMAIL = stringPreferencesKey("auth_user_email")
+        val AUTH_LOGGED_IN_AT = longPreferencesKey("auth_logged_in_at")
+        val VIP_IS_ACTIVE = booleanPreferencesKey("vip_is_active")
+        val VIP_CODE = stringPreferencesKey("vip_code")
+        val VIP_TYPE = stringPreferencesKey("vip_type")
+        val VIP_EXPIRES_AT = longPreferencesKey("vip_expires_at")
+        val VIP_LINKED_USER_ID = stringPreferencesKey("vip_linked_user_id")
+        val VIP_VALIDATED_AT = longPreferencesKey("vip_validated_at")
     }
 
     private val orderListAdapter = moshi.adapter<List<RemoteOrderDto>>(
@@ -74,6 +96,14 @@ class DataStoreCloudSyncStore(
         mapPrefsToConfig(prefs)
     }
 
+    override val authSessionFlow: Flow<SupabaseAuthSession> = safePreferences.map { prefs ->
+        mapPrefsToAuthSession(prefs)
+    }
+
+    override val vipLicenseFlow: Flow<VipLicenseState> = safePreferences.map { prefs ->
+        mapPrefsToVipLicense(prefs)
+    }
+
     override suspend fun getConfig(): CloudSyncConfig =
         mapPrefsToConfig(safePreferences.first())
 
@@ -85,12 +115,70 @@ class DataStoreCloudSyncStore(
         }
     }
 
+    override suspend fun saveVipPurchaseUrl(vipPurchaseUrl: String) {
+        context.cloudSyncDataStore.edit { prefs ->
+            prefs[Keys.VIP_PURCHASE_URL] = vipPurchaseUrl.trim()
+        }
+    }
+
     override suspend fun updateLastSyncStatus(syncedAtMillis: Long, message: String) {
         context.cloudSyncDataStore.edit { prefs ->
             if (syncedAtMillis > 0L) {
                 prefs[Keys.LAST_SYNC_MILLIS] = syncedAtMillis
             }
             prefs[Keys.LAST_SYNC_MESSAGE] = message
+        }
+    }
+
+    override suspend fun getAuthSession(): SupabaseAuthSession =
+        mapPrefsToAuthSession(safePreferences.first())
+
+    override suspend fun saveAuthSession(session: SupabaseAuthSession) {
+        context.cloudSyncDataStore.edit { prefs ->
+            prefs[Keys.AUTH_ACCESS_TOKEN] = session.accessToken.trim()
+            prefs[Keys.AUTH_REFRESH_TOKEN] = session.refreshToken.trim()
+            prefs[Keys.AUTH_USER_ID] = session.userId.trim()
+            prefs[Keys.AUTH_USER_EMAIL] = session.email.trim()
+            prefs[Keys.AUTH_LOGGED_IN_AT] = session.loggedInAtMillis
+        }
+    }
+
+    override suspend fun clearAuthSession() {
+        context.cloudSyncDataStore.edit { prefs ->
+            prefs.remove(Keys.AUTH_ACCESS_TOKEN)
+            prefs.remove(Keys.AUTH_REFRESH_TOKEN)
+            prefs.remove(Keys.AUTH_USER_ID)
+            prefs.remove(Keys.AUTH_USER_EMAIL)
+            prefs.remove(Keys.AUTH_LOGGED_IN_AT)
+        }
+    }
+
+    override suspend fun getVipLicense(): VipLicenseState =
+        mapPrefsToVipLicense(safePreferences.first())
+
+    override suspend fun saveVipLicense(license: VipLicenseState) {
+        context.cloudSyncDataStore.edit { prefs ->
+            prefs[Keys.VIP_IS_ACTIVE] = license.isVip
+            prefs[Keys.VIP_CODE] = license.codigo.trim()
+            prefs[Keys.VIP_TYPE] = license.tipo.trim()
+            if (license.fechaVencimientoMillis != null) {
+                prefs[Keys.VIP_EXPIRES_AT] = license.fechaVencimientoMillis
+            } else {
+                prefs.remove(Keys.VIP_EXPIRES_AT)
+            }
+            prefs[Keys.VIP_LINKED_USER_ID] = license.linkedUserId.trim()
+            prefs[Keys.VIP_VALIDATED_AT] = license.validatedAtMillis
+        }
+    }
+
+    override suspend fun clearVipLicense() {
+        context.cloudSyncDataStore.edit { prefs ->
+            prefs.remove(Keys.VIP_IS_ACTIVE)
+            prefs.remove(Keys.VIP_CODE)
+            prefs.remove(Keys.VIP_TYPE)
+            prefs.remove(Keys.VIP_EXPIRES_AT)
+            prefs.remove(Keys.VIP_LINKED_USER_ID)
+            prefs.remove(Keys.VIP_VALIDATED_AT)
         }
     }
 
@@ -154,14 +242,35 @@ class DataStoreCloudSyncStore(
             ?: CloudSyncDefaults.DEFAULT_TALLER_ID
         val lastMillis = prefs[Keys.LAST_SYNC_MILLIS] ?: 0L
         val lastMessage = prefs[Keys.LAST_SYNC_MESSAGE] ?: ""
+        val vipUrl = prefs[Keys.VIP_PURCHASE_URL] ?: ""
         return CloudSyncConfig(
             supabaseUrl = url,
             supabaseAnonKey = key,
             tallerId = tallerId,
             lastSyncMillis = lastMillis,
-            lastSyncMessage = lastMessage
+            lastSyncMessage = lastMessage,
+            vipPurchaseUrl = vipUrl
         )
     }
+
+    private fun mapPrefsToAuthSession(prefs: Preferences): SupabaseAuthSession =
+        SupabaseAuthSession(
+            accessToken = prefs[Keys.AUTH_ACCESS_TOKEN] ?: "",
+            refreshToken = prefs[Keys.AUTH_REFRESH_TOKEN] ?: "",
+            userId = prefs[Keys.AUTH_USER_ID] ?: "",
+            email = prefs[Keys.AUTH_USER_EMAIL] ?: "",
+            loggedInAtMillis = prefs[Keys.AUTH_LOGGED_IN_AT] ?: 0L
+        )
+
+    private fun mapPrefsToVipLicense(prefs: Preferences): VipLicenseState =
+        VipLicenseState(
+            isVip = prefs[Keys.VIP_IS_ACTIVE] ?: false,
+            codigo = prefs[Keys.VIP_CODE] ?: "",
+            tipo = prefs[Keys.VIP_TYPE] ?: "",
+            fechaVencimientoMillis = prefs[Keys.VIP_EXPIRES_AT],
+            linkedUserId = prefs[Keys.VIP_LINKED_USER_ID] ?: "",
+            validatedAtMillis = prefs[Keys.VIP_VALIDATED_AT] ?: 0L
+        )
 
     private fun parseOrderList(raw: String?): List<RemoteOrderDto> {
         if (raw.isNullOrBlank()) return emptyList()

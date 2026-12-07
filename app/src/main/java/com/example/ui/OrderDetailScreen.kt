@@ -95,6 +95,7 @@ import com.example.model.WarrantyCalculator
 import com.example.model.WarrantyStatus
 import com.example.model.WorkshopTag
 import com.example.ui.theme.AmberWarning
+import com.example.ui.theme.AmberWarningContainer
 import com.example.ui.theme.CobaltContainer
 import com.example.ui.theme.CobaltPrimary
 import com.example.ui.theme.CrimsonRed
@@ -106,6 +107,7 @@ import com.example.ui.theme.InkOutline
 import com.example.ui.theme.InkPrimary
 import com.example.ui.theme.InkSecondary
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.OnAmberContainer
 import com.example.ui.theme.OnCobaltContainer
 import com.example.ui.theme.OnCrimsonContainer
 import com.example.ui.theme.OnEmeraldContainer
@@ -146,6 +148,8 @@ fun OrderDetailScreen(
     onDeleteOrder: (Long) -> Unit,
     onOpenDiagnosticGuide: (RepairOrder) -> Unit = {},
     onNewOrderForClient: (RepairOrder) -> Unit = {},
+    canCreateNewOrder: Boolean = true,
+    onRequireVipForNewOrder: () -> Unit = {},
     onBackClick: () -> Unit
 ) {
     val context = LocalContext.current
@@ -417,6 +421,22 @@ fun OrderDetailScreen(
                             label = "Entrega estimada",
                             value = Formatters.formatDate(order.estimatedDeliveryMillis)
                         )
+                        if (!order.ownershipDeclared) {
+                            Surface(
+                                color = AmberWarningContainer,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, AmberWarning.copy(alpha = 0.5f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "⚠️ Cliente indicó que no recuerda claves Google / iCloud o titularidad pendiente de validar.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = OnAmberContainer,
+                                    modifier = Modifier.padding(10.dp)
+                                )
+                            }
+                        }
 
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
@@ -553,7 +573,13 @@ fun OrderDetailScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             OutlinedButton(
-                                onClick = { onNewOrderForClient(order) },
+                                onClick = {
+                                    if (canCreateNewOrder) {
+                                        onNewOrderForClient(order)
+                                    } else {
+                                        onRequireVipForNewOrder()
+                                    }
+                                },
                                 border = BorderStroke(1.dp, CobaltPrimary),
                                 shape = RoundedCornerShape(12.dp),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
@@ -578,6 +604,10 @@ fun OrderDetailScreen(
                                     softWrap = false,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                                if (!canCreateNewOrder) {
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    ProBadgePill(label = "PRO")
+                                }
                             }
 
                             OutlinedButton(

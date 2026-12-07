@@ -1,0 +1,290 @@
+package com.example.sync
+
+import com.example.model.OrderStatus
+import com.example.model.RepairOrder
+import com.example.util.Formatters
+import com.squareup.moshi.Json
+import com.squareup.moshi.JsonClass
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
+import java.util.TimeZone
+
+object PlanLimits {
+    const val FREE_ACTIVE_ORDERS_LIMIT = 15
+
+    fun countActiveOrders(orders: List<RepairOrder>): Int =
+        orders.count { it.status != OrderStatus.ENTREGADO }
+
+    fun canCreateOrder(activeOrdersCount: Int, isVipActive: Boolean): Boolean =
+        isVipActive || activeOrdersCount < FREE_ACTIVE_ORDERS_LIMIT
+}
+
+enum class ProLockedFeature(
+    val title: String,
+    val description: String
+) {
+    UNLIMITED_ORDERS(
+        title = "Órdenes ilimitadas",
+        description = "Superaste las 15 órdenes activas del Plan Gratuito. Activa TallerFix PRO para crear órdenes sin límites."
+    ),
+    MONTHLY_REPORTS(
+        title = "Reportes Mensuales y PDF",
+        description = "Accede a estadísticas financieras completas, Top 5 fallas/modelos y exportación en PDF con TallerFix PRO."
+    ),
+    CASHFLOW(
+        title = "Control de Caja y Gastos",
+        description = "Registra ingresos extra, gastos del taller y consulta tu saldo real en caja por día o por mes con TallerFix PRO."
+    ),
+    WEB_COMPARATOR(
+        title = "Comparador Web de Repuestos",
+        description = "Busca y compara precios en múltiples proveedores en segundos con TallerFix PRO."
+    ),
+    CLOUD_AUTO_SYNC(
+        title = "Sincronización automática en la nube",
+        description = "Sincroniza automáticamente tus órdenes, stock y caja en todos tus dispositivos con Supabase."
+    )
+}
+
+data class SupabaseAuthSession(
+    val accessToken: String = "",
+    val refreshToken: String = "",
+    val userId: String = "",
+    val email: String = "",
+    val loggedInAtMillis: Long = 0L
+) {
+    val isLoggedIn: Boolean
+        get() = accessToken.isNotBlank() && userId.isNotBlank()
+}
+
+data class VipLicenseState(
+    val isVip: Boolean = false,
+    val codigo: String = "",
+    val tipo: String = "",
+    val fechaVencimientoMillis: Long? = null,
+    val linkedUserId: String = "",
+    val validatedAtMillis: Long = 0L
+) {
+    val isLifetime: Boolean
+        get() {
+            val normalized = tipo.trim().uppercase(Locale.ROOT)
+            return normalized == "DE_POR_VIDA" ||
+                normalized == "VITALICIA" ||
+                normalized == "LIFETIME"
+        }
+
+    val isMonthly: Boolean
+        get() {
+            val normalized = tipo.trim().uppercase(Locale.ROOT)
+            return normalized == "MENSUAL" || normalized == "MONTHLY"
+        }
+
+    fun isCurrentlyActive(nowMillis: Long = System.currentTimeMillis()): Boolean {
+        if (!isVip || codigo.isBlank()) return false
+        if (isLifetime) return true
+        val expiry = fechaVencimientoMillis ?: return false
+        return expiry > nowMillis
+    }
+
+    fun isExpiredMonthly(nowMillis: Long = System.currentTimeMillis()): Boolean {
+        if (!isVip || !isMonthly) return false
+        val expiry = fechaVencimientoMillis ?: return true
+        return expiry <= nowMillis
+    }
+
+    fun statusHeadline(nowMillis: Long = System.currentTimeMillis()): String =
+        if (isCurrentlyActive(nowMillis)) "TallerFix VIP Activo ✓" else "Plan Gratuito"
+
+    fun statusDetail(nowMillis: Long = System.currentTimeMillis()): String = when {
+        isCurrentlyActive(nowMillis) && isLifetime -> "Licencia De Por Vida"
+        isCurrentlyActive(nowMillis) && fechaVencimientoMillis != null ->
+            "Vence el: ${Formatters.formatDate(fechaVencimientoMillis)}"
+        isExpiredMonthly(nowMillis) && fechaVencimientoMillis != null ->
+            "Licencia mensual vencida el ${Formatters.formatDate(fechaVencimientoMillis)}"
+        else -> "Hasta ${PlanLimits.FREE_ACTIVE_ORDERS_LIMIT} órdenes activas gratis"
+    }
+}
+
+sealed interface AuthUiState {
+    data object Idle : AuthUiState
+    data object Loading : AuthUiState
+    data class Success(val message: String) : AuthUiState
+    data class Error(val message: String) : AuthUiState
+}
+
+sealed interface LicenseUiState {
+    data object Idle : LicenseUiState
+    data object Loading : LicenseUiState
+    data class Success(val message: String) : LicenseUiState
+    data class Error(val message: String) : LicenseUiState
+}
+
+@JsonClass(generateAdapter = true)
+data class SupabaseAuthUserDto(
+    val id: String = "",
+    val email: String? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class SupabaseAuthResponseDto(
+    @Json(name = "access_token") val accessToken: String? = null,
+    @Json(name = "refresh_token") val refreshToken: String? = null,
+    val user: SupabaseAuthUserDto? = null,
+    val id: String? = null,
+    val email: String? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class RemoteLicenseDto(
+    val codigo: String = "",
+    val tipo: String = "MENSUAL",
+    val activa: Boolean = false,
+    @Json(name = "user_id") val userId: String? = null,
+    @Json(name = "fecha_vencimiento") val fechaVencimiento: String? = null
+)
+
+sealed interface LicenseValidationResult {
+    data class Valid(val license: VipLicenseState) : LicenseValidationResult
+    data class Invalid(val reason: String) : LicenseValidationResult
+}
+
+object LicenseValidator {
+    fun parseExpiryMillis(raw: String?): Long? {
+        val clean = raw?.trim().orEmpty()
+        if (clean.isBlank()) return null
+
+        clean.toLongOrNull()?.let { numeric ->
+            return if (numeric in 1_000_000_000L..9_999_999_999L) numeric * 1000L else numeric
+        }
+
+        // Date-only format YYYY-MM-DD -> inclusive through end of local day (23:59:59.999)
+        if (Regex("""^\d{4}-\d{2}-\d{2}$""").matches(clean)) {
+            val parts = clean.split("-")
+            val cal = Calendar.getInstance().apply {
+                set(Calendar.YEAR, parts[0].toInt())
+                set(Calendar.MONTH, parts[1].toInt() - 1)
+                set(Calendar.DAY_OF_MONTH, parts[2].toInt())
+                set(Calendar.HOUR_OF_DAY, 23)
+                set(Calendar.MINUTE, 59)
+                set(Calendar.SECOND, 59)
+                set(Calendar.MILLISECOND, 999)
+            }
+            return cal.timeInMillis
+        }
+
+        val patterns = listOf(
+            "yyyy-MM-dd'T'HH:mm:ss.SSSXXX",
+            "yyyy-MM-dd'T'HH:mm:ssXXX",
+            "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
+            "yyyy-MM-dd'T'HH:mm:ss'Z'",
+            "yyyy-MM-dd HH:mm:ss"
+        )
+        for (pattern in patterns) {
+            val parsed = runCatching {
+                SimpleDateFormat(pattern, Locale.US).apply {
+                    if (pattern.endsWith("'Z'")) {
+                        timeZone = TimeZone.getTimeZone("UTC")
+                    }
+                }.parse(clean)?.time
+            }.getOrNull()
+            if (parsed != null) return parsed
+        }
+        return null
+    }
+
+    fun validateRow(
+        dto: RemoteLicenseDto,
+        currentUserId: String,
+        nowMillis: Long = System.currentTimeMillis()
+    ): LicenseValidationResult {
+        val cleanCode = dto.codigo.trim().uppercase(Locale.ROOT)
+        if (cleanCode.isBlank()) {
+            return LicenseValidationResult.Invalid("Código de licencia inválido.")
+        }
+        if (!dto.activa) {
+            return LicenseValidationResult.Invalid("Esta licencia no está activa.")
+        }
+        val cleanCurrentUid = currentUserId.trim()
+        if (cleanCurrentUid.isBlank()) {
+            return LicenseValidationResult.Invalid("Inicia sesión en Mi Cuenta TallerFix para vincular la licencia.")
+        }
+        val assignedUid = dto.userId?.trim().orEmpty()
+        if (assignedUid.isNotBlank() && assignedUid != cleanCurrentUid) {
+            return LicenseValidationResult.Invalid("Esta licencia ya está vinculada a otra cuenta de usuario.")
+        }
+
+        val normalizedType = dto.tipo.trim().uppercase(Locale.ROOT).ifBlank { "MENSUAL" }
+        val isLifetime = normalizedType == "DE_POR_VIDA" ||
+            normalizedType == "VITALICIA" ||
+            normalizedType == "LIFETIME"
+
+        if (isLifetime) {
+            return LicenseValidationResult.Valid(
+                VipLicenseState(
+                    isVip = true,
+                    codigo = cleanCode,
+                    tipo = normalizedType,
+                    fechaVencimientoMillis = null,
+                    linkedUserId = cleanCurrentUid,
+                    validatedAtMillis = nowMillis
+                )
+            )
+        }
+
+        // Monthly or date-limited license
+        val expiryMillis = parseExpiryMillis(dto.fechaVencimiento)
+            ?: return LicenseValidationResult.Invalid("La licencia mensual no tiene una fecha de vencimiento válida.")
+        if (expiryMillis <= nowMillis) {
+            return LicenseValidationResult.Invalid(
+                "Esta licencia mensual venció el ${Formatters.formatDate(expiryMillis)}."
+            )
+        }
+
+        return LicenseValidationResult.Valid(
+            VipLicenseState(
+                isVip = true,
+                codigo = cleanCode,
+                tipo = "MENSUAL",
+                fechaVencimientoMillis = expiryMillis,
+                linkedUserId = cleanCurrentUid,
+                validatedAtMillis = nowMillis
+            )
+        )
+    }
+
+    fun pickBestActiveLicense(
+        rows: List<RemoteLicenseDto>,
+        currentUserId: String,
+        nowMillis: Long = System.currentTimeMillis()
+    ): VipLicenseState? {
+        val validLicenses = rows.mapNotNull { row ->
+            (validateRow(row, currentUserId, nowMillis) as? LicenseValidationResult.Valid)?.license
+        }
+        if (validLicenses.isEmpty()) return null
+        return validLicenses.firstOrNull { it.isLifetime }
+            ?: validLicenses.maxByOrNull { it.fechaVencimientoMillis ?: 0L }
+    }
+}
+
+object VipPurchaseLinkHelper {
+    private const val DEFAULT_REQUEST_MESSAGE =
+        "Hola! Quiero obtener un Código de Activación para TallerFix PRO / VIP."
+
+    fun buildTargetUrl(configuredTarget: String): String {
+        val trimmed = configuredTarget.trim()
+        if (trimmed.startsWith("https://", ignoreCase = true) ||
+            trimmed.startsWith("http://", ignoreCase = true)
+        ) {
+            return trimmed
+        }
+        val digitsOnly = trimmed.filter { it.isDigit() }
+        val encodedText = URLEncoder.encode(DEFAULT_REQUEST_MESSAGE, StandardCharsets.UTF_8.name())
+        return if (digitsOnly.length >= 8) {
+            "https://api.whatsapp.com/send?phone=$digitsOnly&text=$encodedText"
+        } else {
+            "https://api.whatsapp.com/send?text=$encodedText"
+        }
+    }
+}

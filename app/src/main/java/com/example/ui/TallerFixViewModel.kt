@@ -48,13 +48,18 @@ import com.example.notifications.AlertPreferences
 import com.example.notifications.AlertSettings
 import com.example.notifications.DeliveryAlertNotifier
 import com.example.notifications.DeliveryAlertScheduler
+import com.example.sync.AuthUiState
 import com.example.sync.CloudSyncConfig
 import com.example.sync.CloudSyncStore
 import com.example.sync.CloudSyncUiState
+import com.example.sync.LicenseUiState
+import com.example.sync.PlanLimits
 import com.example.sync.RepositoryLocalSyncDataSource
+import com.example.sync.SupabaseAuthSession
 import com.example.sync.SupabaseSyncClient
 import com.example.sync.SupabaseSyncManager
 import com.example.sync.SyncKeyHelper
+import com.example.sync.VipLicenseState
 import com.example.updater.GitHubUpdater
 import com.example.updater.ReleaseInfo
 import com.example.updater.UpdateState
@@ -183,7 +188,7 @@ class TallerFixViewModel(
         viewModelScope.launch {
             supplierRepository?.ensureDefaultsSeeded()
             workshopTagRepository?.ensureDefaultsSeeded()
-            if (syncManager != null && syncManager.getConfig().hasValidKey) {
+            if (syncManager != null && syncManager.getConfig().hasValidKey && syncManager.isVipActiveNow()) {
                 runQuietStartupSync()
             }
         }
@@ -249,6 +254,14 @@ class TallerFixViewModel(
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = DashboardUiState()
     )
+
+    val activeOrdersCount: StateFlow<Int> = repository.allOrders
+        .map { orders -> PlanLimits.countActiveOrders(orders) }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = 0
+        )
 
     val allSpareParts: StateFlow<List<SparePart>> = sparePartRepository.allSpareParts
         .stateIn(
@@ -353,13 +366,41 @@ class TallerFixViewModel(
             initialValue = CloudSyncConfig()
         )
 
+    val authSession: StateFlow<SupabaseAuthSession> = (syncManager?.authSessionFlow ?: flowOf(SupabaseAuthSession()))
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = SupabaseAuthSession()
+        )
+
+    val vipLicense: StateFlow<VipLicenseState> = (syncManager?.vipLicenseFlow ?: flowOf(VipLicenseState()))
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = VipLicenseState()
+        )
+
+    val isVipActive: StateFlow<Boolean> = vipLicense
+        .map { it.isCurrentlyActive() }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = false
+        )
+
     private val _cloudSyncState = MutableStateFlow<CloudSyncUiState>(CloudSyncUiState.Idle)
     val cloudSyncState: StateFlow<CloudSyncUiState> = _cloudSyncState.asStateFlow()
+
+    private val _authUiState = MutableStateFlow<AuthUiState>(AuthUiState.Idle)
+    val authUiState: StateFlow<AuthUiState> = _authUiState.asStateFlow()
+
+    private val _licenseUiState = MutableStateFlow<LicenseUiState>(LicenseUiState.Idle)
+    val licenseUiState: StateFlow<LicenseUiState> = _licenseUiState.asStateFlow()
 
     private suspend fun runQuietStartupSync() {
         val mgr = syncManager ?: return
         _cloudSyncState.value = CloudSyncUiState.Syncing
-        when (val result = mgr.syncAll()) {
+        when (val result = mgr.syncAll(requireVipForSync = true)) {
             is CloudSyncUiState.Success -> _cloudSyncState.value = result
             is CloudSyncUiState.Error -> _cloudSyncState.value = CloudSyncUiState.Idle
             else -> _cloudSyncState.value = CloudSyncUiState.Idle
@@ -372,7 +413,18 @@ class TallerFixViewModel(
         }
     }
 
-    fun testAndSyncNow(supabaseUrl: String? = null, supabaseAnonKey: String? = null, tallerId: String? = null) {
+    fun saveVipPurchaseUrl(vipPurchaseUrl: String) {
+        viewModelScope.launch {
+            syncManager?.saveVipPurchaseUrl(vipPurchaseUrl)
+        }
+    }
+
+    fun testAndSyncNow(
+        supabaseUrl: String? = null,
+        supabaseAnonKey: String? = null,
+        tallerId: String? = null,
+        requireVipForSync: Boolean = true
+    ) {
         val mgr = syncManager ?: return
         if (_cloudSyncState.value is CloudSyncUiState.Syncing) return
         viewModelScope.launch {
@@ -380,8 +432,70 @@ class TallerFixViewModel(
                 mgr.saveConfig(supabaseUrl, supabaseAnonKey, tallerId)
             }
             _cloudSyncState.value = CloudSyncUiState.Syncing
-            _cloudSyncState.value = mgr.syncAll()
+            _cloudSyncState.value = mgr.syncAll(requireVipForSync = requireVipForSync)
         }
+    }
+
+    fun signUpAccount(email: String, password: String, anonKeyOverride: String? = null) {
+        val mgr = syncManager ?: return
+        if (_authUiState.value is AuthUiState.Loading) return
+        viewModelScope.launch {
+            if (!anonKeyOverride.isNullOrBlank()) {
+                val cur = mgr.getConfig()
+                mgr.saveConfig(cur.supabaseUrl, anonKeyOverride, cur.tallerId)
+            }
+            _authUiState.value = AuthUiState.Loading
+            _authUiState.value = mgr.signUp(email, password)
+        }
+    }
+
+    fun signInAccount(email: String, password: String, anonKeyOverride: String? = null) {
+        val mgr = syncManager ?: return
+        if (_authUiState.value is AuthUiState.Loading) return
+        viewModelScope.launch {
+            if (!anonKeyOverride.isNullOrBlank()) {
+                val cur = mgr.getConfig()
+                mgr.saveConfig(cur.supabaseUrl, anonKeyOverride, cur.tallerId)
+            }
+            _authUiState.value = AuthUiState.Loading
+            _authUiState.value = mgr.signIn(email, password)
+        }
+    }
+
+    fun signOutAccount() {
+        val mgr = syncManager ?: return
+        viewModelScope.launch {
+            mgr.signOut()
+            _authUiState.value = AuthUiState.Idle
+            _licenseUiState.value = LicenseUiState.Idle
+        }
+    }
+
+    fun activateVipLicense(code: String, anonKeyOverride: String? = null) {
+        val mgr = syncManager ?: return
+        if (_licenseUiState.value is LicenseUiState.Loading) return
+        viewModelScope.launch {
+            if (!anonKeyOverride.isNullOrBlank()) {
+                val cur = mgr.getConfig()
+                mgr.saveConfig(cur.supabaseUrl, anonKeyOverride, cur.tallerId)
+            }
+            _licenseUiState.value = LicenseUiState.Loading
+            _licenseUiState.value = mgr.activateLicenseCode(code)
+        }
+    }
+
+    fun refreshLinkedVipLicense() {
+        val mgr = syncManager ?: return
+        if (_licenseUiState.value is LicenseUiState.Loading) return
+        viewModelScope.launch {
+            _licenseUiState.value = LicenseUiState.Loading
+            _licenseUiState.value = mgr.refreshLinkedLicense()
+        }
+    }
+
+    fun resetAccountAndLicenseFeedback() {
+        _authUiState.value = AuthUiState.Idle
+        _licenseUiState.value = LicenseUiState.Idle
     }
 
     private val _diagnosticMeta = MutableStateFlow(DiagnosticContextMeta())
@@ -686,6 +800,7 @@ class TallerFixViewModel(
         labels: List<OrderLabel> = emptyList(),
         paymentStatus: PaymentStatus = PaymentStatus.PENDIENTE,
         advancePaymentAmount: Double = 0.0,
+        ownershipDeclared: Boolean = true,
         onSaved: (Long) -> Unit
     ) {
         viewModelScope.launch {
@@ -715,7 +830,8 @@ class TallerFixViewModel(
                 usedSparePartName = usedSparePartName,
                 labels = labels,
                 paymentStatus = paymentStatus,
-                advancePaymentAmount = normalizedAdvance
+                advancePaymentAmount = normalizedAdvance,
+                ownershipDeclared = ownershipDeclared
             )
             val newId = repository.createOrder(order)
             repository.getOrderSnapshot(newId)?.let { saved ->

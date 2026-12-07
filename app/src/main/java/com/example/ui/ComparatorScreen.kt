@@ -94,6 +94,7 @@ import com.example.model.PartQualityTag
 import com.example.model.SparePart
 import com.example.model.SupplierProvider
 import com.example.model.SupplierSearchStatus
+import com.example.sync.ProLockedFeature
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.AmberWarningContainer
 import com.example.ui.theme.CobaltContainer
@@ -138,6 +139,9 @@ fun ComparatorScreen(
     onAddResultToInventory: (name: String, model: String, stock: Int, unitCost: Double) -> Unit,
     onOpenUpdatesClick: () -> Unit,
     onOpenSettingsClick: () -> Unit,
+    isLoggedIn: Boolean = false,
+    isVipActive: Boolean = false,
+    onOpenAccountVipClick: () -> Unit = {},
     bottomBar: @Composable () -> Unit
 ) {
     val context = LocalContext.current
@@ -210,6 +214,9 @@ fun ComparatorScreen(
                 icon = Icons.Filled.CompareArrows,
                 onOpenUpdatesClick = onOpenUpdatesClick,
                 onOpenSettingsClick = onOpenSettingsClick,
+                onOpenAccountVipClick = onOpenAccountVipClick,
+                isLoggedIn = isLoggedIn,
+                isVipActive = isVipActive,
                 extraActions = {
                     IconButton(
                         onClick = { showManageSuppliers = true },
@@ -239,6 +246,16 @@ fun ComparatorScreen(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                if (!isVipActive) {
+                    item {
+                        ProFeatureLockCard(
+                            featureTitle = ProLockedFeature.WEB_COMPARATOR.title,
+                            featureDescription = ProLockedFeature.WEB_COMPARATOR.description,
+                            onUnlockClick = onOpenAccountVipClick,
+                            modifier = Modifier.testTag("comparator_pro_lock_card")
+                        )
+                    }
+                } else {
                 // Search Box Card
                 item {
                     Card(
@@ -546,6 +563,7 @@ fun ComparatorScreen(
                             }
                         )
                     }
+                }
                 }
             }
         }

@@ -89,6 +89,9 @@ fun InventoryScreen(
     onDeleteSparePart: (partId: Long) -> Unit,
     onOpenUpdatesClick: () -> Unit,
     onOpenSettingsClick: () -> Unit,
+    isLoggedIn: Boolean = false,
+    isVipActive: Boolean = false,
+    onOpenAccountVipClick: (() -> Unit)? = null,
     bottomBar: @Composable () -> Unit
 ) {
     var editingPart by remember { mutableStateOf<SparePart?>(null) }
@@ -118,7 +121,10 @@ fun InventoryScreen(
                 subtitle = "${uiState.totalPartsCount} repuestos • ${uiState.lowStockCount} stock bajo",
                 icon = Icons.Filled.Inventory2,
                 onOpenUpdatesClick = onOpenUpdatesClick,
-                onOpenSettingsClick = onOpenSettingsClick
+                onOpenSettingsClick = onOpenSettingsClick,
+                onOpenAccountVipClick = onOpenAccountVipClick,
+                isLoggedIn = isLoggedIn,
+                isVipActive = isVipActive
             )
         },
         bottomBar = bottomBar,

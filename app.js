@@ -166,6 +166,95 @@
   const WARRANTY_TEXT =
     'Garantía de 30 días sobre la reparación realizada. No cubre humedad, golpes ni sellos rotos.';
 
+  const OWNERSHIP_DECLARATION_LABEL =
+    'Cliente declara titularidad y conoce sus claves de Google/iCloud';
+
+  const OWNERSHIP_FRP_DISCLAIMER_TEXT =
+    'Nota: El cliente declara ser titular del equipo. El taller no se responsabiliza por bloqueos de cuentas personales (Google/iCloud) olvidadas tras actualizaciones o restablecimientos.';
+
+  const GOOGLE_ACCOUNT_RECOVERY_URL = 'https://accounts.google.com/signin/recovery';
+
+  const FRP_RECOVERY_STEPS = [
+    {
+      stepNumber: 1,
+      shortTitle: 'PIN / Patrón',
+      title: 'Paso 1: Desbloqueo con PIN o Patrón anterior',
+      badge: 'Validación en pantalla',
+      summary:
+        'En la pantalla de verificación de cuenta Google (FRP) tras un restablecimiento, se puede validar la titularidad con el PIN o patrón previo sin necesitar la contraseña del correo.',
+      details: [
+        'Conecta el equipo a Wi-Fi estable y avanza hasta la pantalla "Verifica tu cuenta" / "Se restableció este dispositivo".',
+        'Toca "Usar mi cuenta de Google en su lugar" o busca debajo del campo de correo el enlace "Usar mi PIN/Patrón en su lugar".',
+        'Pídele al cliente que ingrese el PIN, patrón o contraseña de pantalla que usaba antes del formateo (verifica si figura en la orden).',
+        'En iPhone/iPad con Apple ID y 2FA activa, toca "Desbloquear con código" e ingresa el código anterior del equipo.'
+      ]
+    },
+    {
+      stepNumber: 2,
+      shortTitle: 'Recuperación SMS',
+      title: 'Paso 2: Recuperación oficial por SMS o correo alternativo',
+      badge: 'Google Account Recovery',
+      summary:
+        'Si el cliente no recuerda el PIN previo ni su clave, restablece el acceso de forma oficial desde otro equipo usando su chip SIM activo o correo de respaldo.',
+      details: [
+        'Coloca el chip SIM del cliente temporalmente en otro teléfono funcional para poder recibir el SMS de verificación.',
+        'Abre el enlace oficial "Abrir Recuperación de Google" desde una PC/celular auxiliar o envíalo por WhatsApp al cliente.',
+        'Ingresa el correo vinculado o teléfono del titular y completa la verificación por SMS o correo alternativo.',
+        'Anota la nueva contraseña junto al cliente antes de continuar.'
+      ],
+      hasGoogleRecoveryActions: true
+    },
+    {
+      stepNumber: 3,
+      shortTitle: 'Alerta 24 horas',
+      title: 'Paso 3: Alerta de seguridad de 24 horas',
+      badge: 'Regla crítica post-cambio',
+      summary:
+        'Google bloquea temporalmente el inicio de sesión en equipos recién formateados cuando la contraseña acaba de modificarse.',
+      highlightWarning:
+        'AVISO OBLIGATORIO DE 24 HORAS: Si el cliente acaba de cambiar la contraseña de Google, debe esperar 24 horas antes de intentar iniciar sesión en el equipo formateado.',
+      details: [
+        'Indica al cliente que tras cambiar o restablecer la contraseña NO debe intentar iniciar sesión de inmediato en el equipo formateado.',
+        'Debe esperar 24 horas completas (en algunos modelos 48–72 h) sin reintentos fallidos que reinicien el bloqueo.',
+        'Pasadas las 24 horas, conectar el equipo a Wi-Fi e ingresar la nueva clave.'
+      ]
+    },
+    {
+      stepNumber: 4,
+      shortTitle: 'Soporte oficial',
+      title: 'Paso 4: Soporte oficial de marca',
+      badge: 'Documentación titular',
+      summary:
+        'Si no hay acceso al PIN previo, al chip SIM ni al correo alternativo, solo el soporte oficial de la marca puede validar la propiedad y retirar el bloqueo.',
+      details: [
+        'Reúne la documentación obligatoria del titular: Factura de compra original (con modelo e IMEI/Serie) + DNI del titular.',
+        'Comprueba que el IMEI de la bandeja SIM o etiqueta coincida con la factura antes de derivar.'
+      ],
+      brandSupportItems: [
+        {
+          brand: 'Requisitos indispensables',
+          detail: 'Factura de compra original + DNI del titular (y caja original con IMEI si la conserva).'
+        },
+        {
+          brand: 'Samsung',
+          detail: 'Centros de Servicio Autorizados Samsung o soporte oficial desde Samsung Members / web oficial.'
+        },
+        {
+          brand: 'Motorola',
+          detail: 'Centros autorizados Motorola / soporte oficial Lenovo presentando factura original + DNI.'
+        },
+        {
+          brand: 'Xiaomi',
+          detail: 'Soporte oficial Xiaomi / cuenta Mi (i.mi.com) para recuperación de Mi Account con comprobante de compra.'
+        },
+        {
+          brand: 'Apple (iPhone / iPad)',
+          detail: 'Solicitud de retiro de Bloqueo de Activación en soporte oficial Apple (al-support.apple.com) con factura original.'
+        }
+      ]
+    }
+  ];
+
   // ==================== WhatsApp Argentina (+549) Formatter ====================
   function removeArgentine15Prefix(local) {
     if (local.length === 12) {
@@ -490,7 +579,8 @@
           ? o.labels.map((l) => ({ name: l.name, colorOption: l.colorOption || 'BLUE' }))
           : [],
         paymentStatus: o.paymentStatus || 'PENDIENTE',
-        advancePaymentAmount: Number(o.advancePaymentAmount) || 0
+        advancePaymentAmount: Number(o.advancePaymentAmount) || 0,
+        ownershipDeclared: o.ownershipDeclared !== false
       })),
       spareParts: stateData.spareParts.map((p) => ({
         name: p.name,
@@ -582,7 +672,8 @@
         deliveredAtMillis: deliveredAt,
         labels,
         paymentStatus: validPayKeys.has(dto.paymentStatus) ? dto.paymentStatus : 'PENDIENTE',
-        advancePaymentAmount: Math.max(0, Number(dto.advancePaymentAmount) || 0)
+        advancePaymentAmount: Math.max(0, Number(dto.advancePaymentAmount) || 0),
+        ownershipDeclared: dto.ownershipDeclared !== false
       };
     });
 
@@ -655,7 +746,24 @@
     lines.push('');
     lines.push('*Garantía y Condiciones:*');
     lines.push(WARRANTY_TEXT);
+    lines.push('');
+    lines.push(OWNERSHIP_FRP_DISCLAIMER_TEXT);
     return lines.join('\n');
+  }
+
+  function buildRecoveryWhatsAppMessage(clientName, deviceModel) {
+    const greeting = clientName && String(clientName).trim() ? `¡Hola ${String(clientName).trim()}!` : '¡Hola!';
+    const devicePart = deviceModel && String(deviceModel).trim() ? ` de tu ${String(deviceModel).trim()}` : ' de tu equipo';
+    return [
+      `${greeting} Te enviamos el enlace oficial de Google para recuperar tu cuenta${devicePart} desde otro celular o PC:`,
+      '',
+      GOOGLE_ACCOUNT_RECOVERY_URL,
+      '',
+      'Pasos rápidos:',
+      '1. Coloca tu chip SIM en otro teléfono para recibir el código por SMS (o usa tu correo alternativo).',
+      '2. Restablece tu contraseña desde ese enlace oficial.',
+      '3. Importante: si cambiaste la contraseña recién, espera 24 horas antes de iniciar sesión en el equipo formateado.'
+    ].join('\n');
   }
 
   function buildStatusWhatsAppMessage(order, currency) {
@@ -728,16 +836,27 @@
     return label.charAt(0).toUpperCase() + label.slice(1);
   }
 
-  // ==================== Supabase Offline-First Cloud Sync ====================
+  // ==================== Supabase Offline-First Cloud Sync & Account/VIP ====================
   const CLOUD_SYNC_STORAGE_KEY = 'tallerfix_cloud_sync_v1';
+  const AUTH_SESSION_STORAGE_KEY = 'tallerfix_auth_session_v1';
+  const VIP_LICENSE_STORAGE_KEY = 'tallerfix_vip_license_v1';
   const DEFAULT_SUPABASE_URL = 'https://cbhvchqjtqrlmvbcfbmh.supabase.co';
   const DEFAULT_TALLER_ID = 'mi_taller';
+  const FREE_ACTIVE_ORDERS_LIMIT = 15;
+  const DEFAULT_VIP_REQUEST_MESSAGE = 'Hola! Quiero obtener un Código de Activación para TallerFix PRO / VIP.';
+  const DEFAULT_WEB_SUPPLIERS = [
+    { id: 'worldcell', name: 'World Cell', urlTemplate: 'https://www.worldcell.com.ar/search/?q={QUERY}', tag: 'Gremio AR' },
+    { id: 'saracell', name: 'Sara Cell', urlTemplate: 'https://www.saracell.com.ar/search/?q={QUERY}', tag: 'Gremio AR' },
+    { id: 'premiumcell', name: 'Premium Cell', urlTemplate: 'https://www.premiumcell.com.ar/search/?q={QUERY}', tag: 'Gremio AR' },
+    { id: 'mercadolibre', name: 'MercadoLibre AR', urlTemplate: 'https://listado.mercadolibre.com.ar/{QUERY}', tag: 'Marketplace' }
+  ];
 
   function defaultCloudSyncConfig() {
     return {
       supabaseUrl: DEFAULT_SUPABASE_URL,
       supabaseAnonKey: '',
       tallerId: DEFAULT_TALLER_ID,
+      vipPurchaseUrl: '',
       lastSyncMillis: 0,
       lastSyncMessage: '',
       pending: {
@@ -756,11 +875,13 @@
       .replace(/\/+$/, '');
     const key = String(src.supabaseAnonKey != null ? src.supabaseAnonKey : '').trim();
     const tallerId = String(src.tallerId != null ? src.tallerId : base.tallerId).trim() || DEFAULT_TALLER_ID;
+    const vipPurchaseUrl = String(src.vipPurchaseUrl != null ? src.vipPurchaseUrl : '').trim();
     const p = src.pending && typeof src.pending === 'object' ? src.pending : {};
     return {
       supabaseUrl: url || DEFAULT_SUPABASE_URL,
       supabaseAnonKey: key,
       tallerId,
+      vipPurchaseUrl,
       lastSyncMillis: Number(src.lastSyncMillis) || 0,
       lastSyncMessage: String(src.lastSyncMessage || ''),
       pending: {
@@ -780,6 +901,160 @@
       return 'Falta la Supabase Anon Key. Pégala en Ajustes para sincronizar.';
     }
     return null;
+  }
+
+  function countActiveOrders(orders) {
+    return (Array.isArray(orders) ? orders : []).filter((o) => o && o.status !== 'ENTREGADO').length;
+  }
+
+  function parseLicenseExpiryMillis(raw) {
+    const clean = String(raw != null ? raw : '').trim();
+    if (!clean) return null;
+    if (/^\d+$/.test(clean)) {
+      const numeric = Number(clean);
+      if (numeric >= 1000000000 && numeric <= 9999999999) return numeric * 1000;
+      return numeric;
+    }
+    if (/^\d{4}-\d{2}-\d{2}$/.test(clean)) {
+      const parts = clean.split('-').map(Number);
+      return new Date(parts[0], parts[1] - 1, parts[2], 23, 59, 59, 999).getTime();
+    }
+    const parsed = Date.parse(clean);
+    return Number.isNaN(parsed) ? null : parsed;
+  }
+
+  function isLifetimeLicenseType(tipo) {
+    const norm = String(tipo || '').trim().toUpperCase();
+    return norm === 'DE_POR_VIDA' || norm === 'VITALICIA' || norm === 'LIFETIME';
+  }
+
+  function isVipActive(vipLicense, nowMillis) {
+    const now = nowMillis != null ? Number(nowMillis) : Date.now();
+    if (!vipLicense || !vipLicense.isVip || !String(vipLicense.codigo || '').trim()) return false;
+    if (isLifetimeLicenseType(vipLicense.tipo)) return true;
+    const expiry = vipLicense.fechaVencimientoMillis != null ? Number(vipLicense.fechaVencimientoMillis) : null;
+    return expiry != null && expiry > now;
+  }
+
+  function getVipStatusSummary(vipLicense, activeOrdersCount, nowMillis) {
+    const now = nowMillis != null ? Number(nowMillis) : Date.now();
+    if (isVipActive(vipLicense, now)) {
+      const lifetime = isLifetimeLicenseType(vipLicense.tipo);
+      return {
+        isVip: true,
+        headline: 'TallerFix VIP Activo ✓',
+        detail: lifetime
+          ? 'Licencia De Por Vida'
+          : `Vence el: ${formatDate(vipLicense.fechaVencimientoMillis)}`
+      };
+    }
+    const isExpiredMonthly =
+      vipLicense &&
+      vipLicense.isVip &&
+      !isLifetimeLicenseType(vipLicense.tipo) &&
+      vipLicense.fechaVencimientoMillis != null &&
+      Number(vipLicense.fechaVencimientoMillis) <= now;
+    return {
+      isVip: false,
+      headline: 'Plan Gratuito',
+      detail: isExpiredMonthly
+        ? `Licencia mensual vencida el ${formatDate(vipLicense.fechaVencimientoMillis)}`
+        : `${Math.min(activeOrdersCount || 0, FREE_ACTIVE_ORDERS_LIMIT)}/${FREE_ACTIVE_ORDERS_LIMIT} órdenes activas gratis`
+    };
+  }
+
+  function canCreateNewOrder(orders, vipLicense, nowMillis) {
+    if (isVipActive(vipLicense, nowMillis)) return true;
+    return countActiveOrders(orders) < FREE_ACTIVE_ORDERS_LIMIT;
+  }
+
+  function isAuthLoggedIn(authSession) {
+    return Boolean(authSession && String(authSession.accessToken || '').trim() && String(authSession.userId || '').trim());
+  }
+
+  function validateLicenseRow(row, currentUserId, nowMillis) {
+    const now = nowMillis != null ? Number(nowMillis) : Date.now();
+    if (!row || typeof row !== 'object') {
+      return { valid: false, reason: 'Código de licencia no encontrado.' };
+    }
+    const cleanCode = String(row.codigo || '').trim().toUpperCase();
+    if (!cleanCode) {
+      return { valid: false, reason: 'Código de licencia inválido.' };
+    }
+    if (row.activa !== true) {
+      return { valid: false, reason: 'Esta licencia no está activa.' };
+    }
+    const cleanUid = String(currentUserId || '').trim();
+    if (!cleanUid) {
+      return { valid: false, reason: 'Inicia sesión en Mi Cuenta TallerFix para vincular la licencia.' };
+    }
+    const assignedUid = String(row.user_id != null ? row.user_id : row.userId || '').trim();
+    if (assignedUid && assignedUid !== cleanUid) {
+      return { valid: false, reason: 'Esta licencia ya está vinculada a otra cuenta de usuario.' };
+    }
+    const normType = String(row.tipo || 'MENSUAL').trim().toUpperCase() || 'MENSUAL';
+    if (isLifetimeLicenseType(normType)) {
+      return {
+        valid: true,
+        license: {
+          isVip: true,
+          codigo: cleanCode,
+          tipo: normType,
+          fechaVencimientoMillis: null,
+          linkedUserId: cleanUid,
+          validatedAtMillis: now
+        }
+      };
+    }
+    const expiryMillis = parseLicenseExpiryMillis(
+      row.fecha_vencimiento != null ? row.fecha_vencimiento : row.fechaVencimiento
+    );
+    if (!expiryMillis) {
+      return { valid: false, reason: 'La licencia mensual no tiene una fecha de vencimiento válida.' };
+    }
+    if (expiryMillis <= now) {
+      return { valid: false, reason: `Esta licencia mensual venció el ${formatDate(expiryMillis)}.` };
+    }
+    return {
+      valid: true,
+      license: {
+        isVip: true,
+        codigo: cleanCode,
+        tipo: 'MENSUAL',
+        fechaVencimientoMillis: expiryMillis,
+        linkedUserId: cleanUid,
+        validatedAtMillis: now
+      }
+    };
+  }
+
+  function pickBestActiveLicense(rows, currentUserId, nowMillis) {
+    const now = nowMillis != null ? Number(nowMillis) : Date.now();
+    const list = Array.isArray(rows) ? rows : [];
+    const validOnes = list
+      .map((r) => validateLicenseRow(r, currentUserId, now))
+      .filter((res) => res.valid)
+      .map((res) => res.license);
+    if (validOnes.length === 0) return null;
+    const lifetime = validOnes.find((l) => isLifetimeLicenseType(l.tipo));
+    if (lifetime) return lifetime;
+    return validOnes.sort((a, b) => (b.fechaVencimientoMillis || 0) - (a.fechaVencimientoMillis || 0))[0];
+  }
+
+  function buildVipPurchaseTargetUrl(configuredTarget) {
+    const trimmed = String(configuredTarget || '').trim();
+    if (/^https?:\/\//i.test(trimmed)) return trimmed;
+    const digits = trimmed.replace(/\D+/g, '');
+    const msg = encodeURIComponent(DEFAULT_VIP_REQUEST_MESSAGE);
+    if (digits.length >= 8) {
+      return `https://api.whatsapp.com/send?phone=${digits}&text=${msg}`;
+    }
+    return `https://api.whatsapp.com/send?text=${msg}`;
+  }
+
+  function buildSupplierSearchUrl(template, query) {
+    const q = encodeURIComponent(String(query || '').trim());
+    return String(template || '').replace(/\{QUERY\}/gi, q);
   }
 
   function syncSlug(str) {
@@ -811,7 +1086,7 @@
     return `${String(tallerId || DEFAULT_TALLER_ID).trim()}__${String(type || 'INGRESO_EXTRA').trim()}__${Number(timestampMillis) || 0}__${cents}__${syncSlug(description)}`;
   }
 
-  function orderToRemoteDto(order, tallerId, eliminado, overrideUpdatedAt) {
+  function orderToRemoteDto(order, tallerId, eliminado, overrideUpdatedAt, userId) {
     const cleanTaller = String(tallerId || DEFAULT_TALLER_ID).trim() || DEFAULT_TALLER_ID;
     const cleanCode = String(order.orderCode || '').trim().toUpperCase();
     const check = defaultReceptionCheck();
@@ -821,7 +1096,7 @@
         if (CHECK_STATES.includes(v)) check[item.key] = v;
       });
     }
-    return {
+    const dto = {
       id: orderSyncId(cleanTaller, cleanCode),
       taller_id: cleanTaller,
       order_code: cleanCode,
@@ -848,6 +1123,9 @@
       advance_payment_amount: Math.max(0, Number(order.advancePaymentAmount) || 0),
       eliminado: Boolean(eliminado)
     };
+    const cleanUid = String(userId || '').trim();
+    if (cleanUid) dto.user_id = cleanUid;
+    return dto;
   }
 
   function remoteDtoToOrder(dto, existingLocalId) {
@@ -917,11 +1195,11 @@
     };
   }
 
-  function sparePartToRemoteDto(part, tallerId, eliminado, overrideUpdatedAt) {
+  function sparePartToRemoteDto(part, tallerId, eliminado, overrideUpdatedAt, userId) {
     const cleanTaller = String(tallerId || DEFAULT_TALLER_ID).trim() || DEFAULT_TALLER_ID;
     const name = String(part.name || '').trim();
     const compatibleModel = String(part.compatibleModel || '').trim();
-    return {
+    const dto = {
       id: sparePartSyncId(cleanTaller, name, compatibleModel),
       taller_id: cleanTaller,
       nombre: name,
@@ -931,6 +1209,9 @@
       updated_at_millis: overrideUpdatedAt != null ? Number(overrideUpdatedAt) : Number(part.updatedAtMillis) || Date.now(),
       eliminado: Boolean(eliminado)
     };
+    const cleanUid = String(userId || '').trim();
+    if (cleanUid) dto.user_id = cleanUid;
+    return dto;
   }
 
   function remoteDtoToSparePart(dto, existingLocalId) {
@@ -944,11 +1225,11 @@
     };
   }
 
-  function cashMovementToRemoteDto(mov, tallerId, eliminado, overrideUpdatedAt) {
+  function cashMovementToRemoteDto(mov, tallerId, eliminado, overrideUpdatedAt, userId) {
     const cleanTaller = String(tallerId || DEFAULT_TALLER_ID).trim() || DEFAULT_TALLER_ID;
     const ts = Number(mov.timestampMillis) || Date.now();
     const amt = Math.max(0, Number(mov.amount) || 0);
-    return {
+    const dto = {
       id: cashMovementSyncId(cleanTaller, mov.type, ts, amt, mov.description),
       taller_id: cleanTaller,
       tipo: mov.type === 'EGRESO_GASTO' ? 'EGRESO_GASTO' : 'INGRESO_EXTRA',
@@ -959,6 +1240,9 @@
       updated_at_millis: overrideUpdatedAt != null ? Number(overrideUpdatedAt) : ts,
       eliminado: Boolean(eliminado)
     };
+    const cleanUid = String(userId || '').trim();
+    if (cleanUid) dto.user_id = cleanUid;
+    return dto;
   }
 
   function remoteDtoToCashMovement(dto, existingLocalId) {
@@ -973,8 +1257,9 @@
     };
   }
 
-  function buildSupabaseUpsertRequest(config, table, rows) {
+  function buildSupabaseUpsertRequest(config, table, rows, accessToken) {
     const cfg = normalizeCloudConfig(config);
+    const bearer = String(accessToken || '').trim() || cfg.supabaseAnonKey;
     return {
       url: `${cfg.supabaseUrl}/rest/v1/${table}`,
       options: {
@@ -982,7 +1267,7 @@
         headers: {
           Prefer: 'resolution=merge-duplicates',
           apikey: cfg.supabaseAnonKey,
-          Authorization: `Bearer ${cfg.supabaseAnonKey}`,
+          Authorization: `Bearer ${bearer}`,
           'Content-Type': 'application/json'
         },
         body: JSON.stringify(rows || [])
@@ -990,17 +1275,96 @@
     };
   }
 
-  function buildSupabaseFetchRequest(config, table) {
+  function buildSupabaseFetchRequest(config, table, userId, accessToken) {
     const cfg = normalizeCloudConfig(config);
+    const bearer = String(accessToken || '').trim() || cfg.supabaseAnonKey;
+    const cleanUid = String(userId || '').trim();
+    const filterQuery = cleanUid
+      ? `or=(user_id.eq.${encodeURIComponent(cleanUid)},taller_id.eq.${encodeURIComponent(cfg.tallerId)})`
+      : `taller_id=eq.${encodeURIComponent(cfg.tallerId)}`;
     return {
-      url: `${cfg.supabaseUrl}/rest/v1/${table}?taller_id=eq.${encodeURIComponent(cfg.tallerId)}&select=*`,
+      url: `${cfg.supabaseUrl}/rest/v1/${table}?${filterQuery}&select=*`,
       options: {
         method: 'GET',
         headers: {
           apikey: cfg.supabaseAnonKey,
-          Authorization: `Bearer ${cfg.supabaseAnonKey}`,
+          Authorization: `Bearer ${bearer}`,
           Accept: 'application/json'
         }
+      }
+    };
+  }
+
+  function buildSupabaseAuthRequest(config, mode, email, password) {
+    const cfg = normalizeCloudConfig(config);
+    const endpoint = mode === 'signup' ? '/auth/v1/signup' : '/auth/v1/token?grant_type=password';
+    return {
+      url: `${cfg.supabaseUrl}${endpoint}`,
+      options: {
+        method: 'POST',
+        headers: {
+          apikey: cfg.supabaseAnonKey,
+          'Content-Type': 'application/json',
+          Accept: 'application/json'
+        },
+        body: JSON.stringify({
+          email: String(email || '').trim(),
+          password: String(password || '')
+        })
+      }
+    };
+  }
+
+  function buildSupabaseLicenseFetchRequest(config, codigo, accessToken) {
+    const cfg = normalizeCloudConfig(config);
+    const bearer = String(accessToken || '').trim() || cfg.supabaseAnonKey;
+    const cleanCode = String(codigo || '').trim().toUpperCase();
+    return {
+      url: `${cfg.supabaseUrl}/rest/v1/licencias?codigo=eq.${encodeURIComponent(cleanCode)}&select=*`,
+      options: {
+        method: 'GET',
+        headers: {
+          apikey: cfg.supabaseAnonKey,
+          Authorization: `Bearer ${bearer}`,
+          Accept: 'application/json'
+        }
+      }
+    };
+  }
+
+  function buildSupabaseUserLicensesFetchRequest(config, userId, accessToken) {
+    const cfg = normalizeCloudConfig(config);
+    const bearer = String(accessToken || '').trim() || cfg.supabaseAnonKey;
+    const cleanUid = String(userId || '').trim();
+    return {
+      url: `${cfg.supabaseUrl}/rest/v1/licencias?user_id=eq.${encodeURIComponent(cleanUid)}&activa=eq.true&select=*`,
+      options: {
+        method: 'GET',
+        headers: {
+          apikey: cfg.supabaseAnonKey,
+          Authorization: `Bearer ${bearer}`,
+          Accept: 'application/json'
+        }
+      }
+    };
+  }
+
+  function buildSupabaseLicenseClaimRequest(config, codigo, userId, accessToken) {
+    const cfg = normalizeCloudConfig(config);
+    const bearer = String(accessToken || '').trim() || cfg.supabaseAnonKey;
+    const cleanCode = String(codigo || '').trim().toUpperCase();
+    return {
+      url: `${cfg.supabaseUrl}/rest/v1/licencias?codigo=eq.${encodeURIComponent(cleanCode)}`,
+      options: {
+        method: 'PATCH',
+        headers: {
+          Prefer: 'return=representation',
+          apikey: cfg.supabaseAnonKey,
+          Authorization: `Bearer ${bearer}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json'
+        },
+        body: JSON.stringify({ user_id: String(userId || '').trim() })
       }
     };
   }
@@ -1052,7 +1416,7 @@
       const remoteUpdated = remote ? Number(remote.updated_at_millis || remote.updatedAtMillis) || 0 : 0;
       const isDeleted = remote ? Boolean(remote.eliminado || remote.deleted) : false;
       if (!remote || (isDeleted && (Number(local.updatedAtMillis) || 0) > remoteUpdated) || (!isDeleted && (Number(local.updatedAtMillis) || 0) > remoteUpdated)) {
-        ordersToPushUp.push(orderToRemoteDto(local, cleanTaller, false));
+        ordersToPushUp.push(orderToRemoteDto(local, cleanTaller, false, null, localState && localState.userId));
       }
     });
 
@@ -1093,7 +1457,7 @@
       const remoteUpdated = remote ? Number(remote.updated_at_millis || remote.updatedAtMillis) || 0 : 0;
       const isDeleted = remote ? Boolean(remote.eliminado || remote.deleted) : false;
       if (!remote || (isDeleted && (Number(local.updatedAtMillis) || 0) > remoteUpdated) || (!isDeleted && (Number(local.updatedAtMillis) || 0) > remoteUpdated)) {
-        partsToPushUp.push(sparePartToRemoteDto(local, cleanTaller, false));
+        partsToPushUp.push(sparePartToRemoteDto(local, cleanTaller, false, null, localState && localState.userId));
       }
     });
 
@@ -1132,7 +1496,7 @@
       const remoteUpdated = remote ? Number(remote.updated_at_millis || remote.updatedAtMillis) || 0 : 0;
       const isDeleted = remote ? Boolean(remote.eliminado || remote.deleted) : false;
       if (!remote || (isDeleted && (Number(local.timestampMillis) || 0) > remoteUpdated)) {
-        movementsToPushUp.push(cashMovementToRemoteDto(local, cleanTaller, false));
+        movementsToPushUp.push(cashMovementToRemoteDto(local, cleanTaller, false, null, localState && localState.userId));
       }
     });
 
@@ -1162,6 +1526,11 @@
     parseBackupPayload,
     buildReceiptWhatsAppMessage,
     buildStatusWhatsAppMessage,
+    OWNERSHIP_DECLARATION_LABEL,
+    OWNERSHIP_FRP_DISCLAIMER_TEXT,
+    GOOGLE_ACCOUNT_RECOVERY_URL,
+    FRP_RECOVERY_STEPS,
+    buildRecoveryWhatsAppMessage,
     DEFAULT_SUPABASE_URL,
     DEFAULT_TALLER_ID,
     normalizeCloudConfig,
@@ -1180,6 +1549,23 @@
     buildSupabaseUpsertRequest,
     buildSupabaseFetchRequest,
     mergeRemoteDataIntoLocalState,
+    FREE_ACTIVE_ORDERS_LIMIT,
+    DEFAULT_WEB_SUPPLIERS,
+    countActiveOrders,
+    parseLicenseExpiryMillis,
+    isLifetimeLicenseType,
+    isVipActive,
+    getVipStatusSummary,
+    canCreateNewOrder,
+    isAuthLoggedIn,
+    validateLicenseRow,
+    pickBestActiveLicense,
+    buildVipPurchaseTargetUrl,
+    buildSupplierSearchUrl,
+    buildSupabaseAuthRequest,
+    buildSupabaseLicenseFetchRequest,
+    buildSupabaseUserLicensesFetchRequest,
+    buildSupabaseLicenseClaimRequest,
     TUTORIAL_STEPS,
     WORKSHOP_TIPS
   };
@@ -1206,10 +1592,20 @@
 
   let state = loadState();
   let cloudConfig = loadCloudConfig();
+  let authSession = loadAuthSession();
+  let vipLicense = loadVipLicense();
   const cloudSyncRuntime = {
     isSyncing: false,
     statusType: 'idle', // 'idle' | 'syncing' | 'success' | 'error'
     statusMessage: cloudConfig.lastSyncMessage || ''
+  };
+  const accountRuntime = {
+    authBusy: false,
+    authType: 'idle', // 'idle' | 'success' | 'error'
+    authMessage: '',
+    licenseBusy: false,
+    licenseType: 'idle',
+    licenseMessage: ''
   };
   const ui = {
     activeTab: 'orders', // 'orders' | 'inventory' | 'reports' | 'guides' | 'settings'
@@ -1220,7 +1616,9 @@
     dashboardSearch: '',
     tipIndex: dayOfYear % WORKSHOP_TIPS.length,
     tipCollapsed: tipCollapsedPref,
+    inventorySubTab: 'stock', // 'stock' | 'comparator'
     inventorySearch: '',
+    comparatorQuery: '',
     reportsSubTab: 'monthly', // 'monthly' | 'cash'
     reportYear: nowDate.getFullYear(),
     reportMonth: nowDate.getMonth(),
@@ -1229,6 +1627,12 @@
     cashDayInput: toDateInputValue(Date.now()),
     activeGuideId: 'BATTERY',
     guideSearch: '',
+    guidesSubTab: 'diagnostics', // 'diagnostics' | 'frp'
+    frpStepIndex: 0,
+    frpCompletedSteps: [],
+    frpWhatsappPhone: '',
+    frpClientName: '',
+    frpDeviceModel: '',
     draftOrder: null
   };
 
@@ -1297,6 +1701,47 @@
     }
   }
 
+  function loadAuthSession() {
+    try {
+      const raw = localStorage.getItem(AUTH_SESSION_STORAGE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return isAuthLoggedIn(parsed) ? parsed : null;
+    } catch (_e) {
+      return null;
+    }
+  }
+
+  function saveAuthSession(session) {
+    authSession = isAuthLoggedIn(session) ? { ...session } : null;
+    try {
+      if (authSession) localStorage.setItem(AUTH_SESSION_STORAGE_KEY, JSON.stringify(authSession));
+      else localStorage.removeItem(AUTH_SESSION_STORAGE_KEY);
+    } catch (_e) {
+      // Ignore storage errors
+    }
+  }
+
+  function loadVipLicense() {
+    try {
+      const raw = localStorage.getItem(VIP_LICENSE_STORAGE_KEY);
+      if (!raw) return null;
+      return JSON.parse(raw);
+    } catch (_e) {
+      return null;
+    }
+  }
+
+  function saveVipLicense(license) {
+    vipLicense = license && license.codigo ? { ...license } : null;
+    try {
+      if (vipLicense) localStorage.setItem(VIP_LICENSE_STORAGE_KEY, JSON.stringify(vipLicense));
+      else localStorage.removeItem(VIP_LICENSE_STORAGE_KEY);
+    } catch (_e) {
+      // Ignore storage errors
+    }
+  }
+
   async function parseSupabaseErrorResponse(resp, table) {
     let detail = '';
     try {
@@ -1304,7 +1749,7 @@
       if (text) {
         try {
           const j = JSON.parse(text);
-          detail = j.message || j.error_description || j.error || j.hint || text.slice(0, 140);
+          detail = j.message || j.msg || j.error_description || j.error || j.hint || text.slice(0, 140);
         } catch (_parseErr) {
           detail = text.slice(0, 140);
         }
@@ -1328,9 +1773,19 @@
     if (!rows || !rows.length) return { ok: true };
     const validationErr = validateCloudConfig(cloudConfig);
     if (validationErr) return { ok: false, error: validationErr };
-    const req = buildSupabaseUpsertRequest(cloudConfig, table, rows);
+    const token = isAuthLoggedIn(authSession) ? authSession.accessToken : '';
+    const req = buildSupabaseUpsertRequest(cloudConfig, table, rows, token);
     try {
-      const resp = await fetch(req.url, req.options);
+      let resp = await fetch(req.url, req.options);
+      if (!resp.ok && resp.status === 400 && rows.some((r) => r && r.user_id)) {
+        const sanitizedRows = rows.map((r) => {
+          const copy = { ...r };
+          delete copy.user_id;
+          return copy;
+        });
+        const retryReq = buildSupabaseUpsertRequest(cloudConfig, table, sanitizedRows, token);
+        resp = await fetch(retryReq.url, retryReq.options);
+      }
       if (!resp.ok) {
         return { ok: false, error: await parseSupabaseErrorResponse(resp, table) };
       }
@@ -1343,9 +1798,15 @@
   async function fetchRowsFromSupabase(table) {
     const validationErr = validateCloudConfig(cloudConfig);
     if (validationErr) return { ok: false, error: validationErr };
-    const req = buildSupabaseFetchRequest(cloudConfig, table);
+    const uid = isAuthLoggedIn(authSession) ? authSession.userId : '';
+    const token = isAuthLoggedIn(authSession) ? authSession.accessToken : '';
+    const req = buildSupabaseFetchRequest(cloudConfig, table, uid, token);
     try {
-      const resp = await fetch(req.url, req.options);
+      let resp = await fetch(req.url, req.options);
+      if (!resp.ok && resp.status === 400 && uid) {
+        const fallbackReq = buildSupabaseFetchRequest(cloudConfig, table, '', token);
+        resp = await fetch(fallbackReq.url, fallbackReq.options);
+      }
       if (!resp.ok) {
         return { ok: false, error: await parseSupabaseErrorResponse(resp, table) };
       }
@@ -1357,6 +1818,7 @@
   }
 
   function enqueueAndPushSync(table, dto) {
+    if (!isVipActive(vipLicense)) return;
     if (validateCloudConfig(cloudConfig)) return;
     if (!cloudConfig.pending || typeof cloudConfig.pending !== 'object') {
       cloudConfig.pending = { ordenes: {}, repuestos: {}, caja_movimientos: {} };
@@ -1375,40 +1837,73 @@
 
   function scheduleOrderSync(order, eliminado) {
     if (!order || !order.orderCode) return;
+    const uid = isAuthLoggedIn(authSession) ? authSession.userId : '';
     const dto = orderToRemoteDto(
       order,
       cloudConfig.tallerId,
       Boolean(eliminado),
-      eliminado ? Date.now() : order.updatedAtMillis
+      eliminado ? Date.now() : order.updatedAtMillis,
+      uid
     );
     enqueueAndPushSync('ordenes', dto);
   }
 
   function scheduleSparePartSync(part, eliminado) {
     if (!part || !part.name) return;
+    const uid = isAuthLoggedIn(authSession) ? authSession.userId : '';
     const dto = sparePartToRemoteDto(
       part,
       cloudConfig.tallerId,
       Boolean(eliminado),
-      eliminado ? Date.now() : part.updatedAtMillis
+      eliminado ? Date.now() : part.updatedAtMillis,
+      uid
     );
     enqueueAndPushSync('repuestos', dto);
   }
 
   function scheduleCashMovementSync(movement, eliminado) {
     if (!movement || !movement.description) return;
+    const uid = isAuthLoggedIn(authSession) ? authSession.userId : '';
     const dto = cashMovementToRemoteDto(
       movement,
       cloudConfig.tallerId,
       Boolean(eliminado),
-      eliminado ? Date.now() : movement.timestampMillis
+      eliminado ? Date.now() : movement.timestampMillis,
+      uid
     );
     enqueueAndPushSync('caja_movimientos', dto);
   }
 
+  async function restoreVipFromSupabaseForSession(session) {
+    if (!isAuthLoggedIn(session)) return null;
+    if (validateCloudConfig(cloudConfig)) return null;
+    const req = buildSupabaseUserLicensesFetchRequest(cloudConfig, session.userId, session.accessToken);
+    try {
+      const resp = await fetch(req.url, req.options);
+      if (!resp.ok) return null;
+      const rows = await resp.json();
+      const best = pickBestActiveLicense(rows, session.userId);
+      if (best) {
+        saveVipLicense(best);
+        return best;
+      }
+      return null;
+    } catch (_e) {
+      return null;
+    }
+  }
+
   async function syncWithSupabase(opts) {
     const manual = Boolean(opts && opts.manual);
-    if (cloudSyncRuntime.isSyncing) return;
+    const requireVip = opts && opts.requireVip !== undefined ? Boolean(opts.requireVip) : true;
+    if (cloudSyncRuntime.isSyncing) return false;
+
+    if (requireVip && !isVipActive(vipLicense)) {
+      if (manual) {
+        openAccountVipModal('vip', 'Sincronización automática en la nube con Supabase');
+      }
+      return false;
+    }
 
     const validationErr = validateCloudConfig(cloudConfig);
     if (validationErr) {
@@ -1418,7 +1913,7 @@
         showToast(validationErr, 'error');
         if (ui.activeTab === 'settings') render();
       }
-      return;
+      return false;
     }
 
     cloudSyncRuntime.isSyncing = true;
@@ -1450,8 +1945,9 @@
       if (!partsRes.ok) throw new Error(partsRes.error);
       if (!movsRes.ok) throw new Error(movsRes.error);
 
+      const currentUid = isAuthLoggedIn(authSession) ? authSession.userId : '';
       const merged = mergeRemoteDataIntoLocalState(
-        state,
+        { ...state, userId: currentUid },
         {
           ordenes: ordersRes.data,
           repuestos: partsRes.data,
@@ -1480,6 +1976,7 @@
       cloudSyncRuntime.statusType = 'success';
       cloudSyncRuntime.statusMessage = 'Conectado y sincronizado ✓';
       if (manual) showToast('Conectado y sincronizado ✓', 'success');
+      return true;
     } catch (err) {
       const msg = (err && err.message) || 'No se pudo sincronizar con Supabase.';
       cloudSyncRuntime.statusType = 'error';
@@ -1487,10 +1984,383 @@
       cloudConfig.lastSyncMessage = msg;
       saveCloudConfig();
       if (manual) showToast(msg, 'error');
+      return false;
     } finally {
       cloudSyncRuntime.isSyncing = false;
       render();
     }
+  }
+
+  async function performSupabaseAuth(mode, email, password) {
+    const cleanEmail = String(email || '').trim();
+    const cleanPassword = String(password || '');
+    const validationErr = validateCloudConfig(cloudConfig);
+    if (validationErr) return { ok: false, error: validationErr };
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      return { ok: false, error: 'Ingresa un correo electrónico válido.' };
+    }
+    if (cleanPassword.length < 6) {
+      return { ok: false, error: 'La contraseña debe tener al menos 6 caracteres.' };
+    }
+    const req = buildSupabaseAuthRequest(cloudConfig, mode, cleanEmail, cleanPassword);
+    try {
+      const resp = await fetch(req.url, req.options);
+      if (!resp.ok) {
+        return { ok: false, error: await parseSupabaseErrorResponse(resp, 'auth') };
+      }
+      const data = await resp.json();
+      const accessToken = data.access_token || '';
+      const refreshToken = data.refresh_token || '';
+      const userObj = data.user || data;
+      const userId = (userObj && userObj.id) || data.id || '';
+      const userEmail = (userObj && userObj.email) || cleanEmail;
+
+      if (!accessToken || !userId) {
+        return {
+          ok: true,
+          needsConfirmation: true,
+          message: 'Cuenta creada ✓. Si Supabase solicita confirmar tu correo, revísalo e inicia sesión.'
+        };
+      }
+
+      const nextSession = {
+        accessToken,
+        refreshToken,
+        userId,
+        email: userEmail,
+        loggedInAtMillis: Date.now()
+      };
+      saveAuthSession(nextSession);
+
+      // Restore linked VIP license + recover orders/parts/cashflow from cloud
+      const restoredVip = await restoreVipFromSupabaseForSession(nextSession);
+      const synced = await syncWithSupabase({ manual: false, requireVip: false });
+      const vipLabel = restoredVip ? ' · Licencia VIP restaurada ✓' : '';
+      const syncLabel = synced ? ' · Datos recuperados ✓' : '';
+      return {
+        ok: true,
+        needsConfirmation: false,
+        restoredVip,
+        message: `Sesión iniciada como ${userEmail}${vipLabel}${syncLabel}`
+      };
+    } catch (err) {
+      return { ok: false, error: `Sin conexión al autenticar: ${(err && err.message) || 'error de red'}` };
+    }
+  }
+
+  async function activateVipLicenseByCode(rawCode) {
+    const cleanCode = String(rawCode || '').trim().toUpperCase();
+    if (!cleanCode) {
+      return { ok: false, error: 'Ingresa tu Código de Activación (ej. TALLER-VIP-2026).' };
+    }
+    const validationErr = validateCloudConfig(cloudConfig);
+    if (validationErr) return { ok: false, error: validationErr };
+    if (!isAuthLoggedIn(authSession)) {
+      return { ok: false, error: 'Inicia sesión primero en "Mi Cuenta TallerFix" para vincular tu licencia.' };
+    }
+
+    const fetchReq = buildSupabaseLicenseFetchRequest(cloudConfig, cleanCode, authSession.accessToken);
+    try {
+      const fetchResp = await fetch(fetchReq.url, fetchReq.options);
+      if (!fetchResp.ok) {
+        return { ok: false, error: await parseSupabaseErrorResponse(fetchResp, 'licencias') };
+      }
+      const rows = await fetchResp.json();
+      const firstRow = Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
+      if (!firstRow) {
+        return { ok: false, error: `No se encontró el código "${cleanCode}".` };
+      }
+      const check = validateLicenseRow(firstRow, authSession.userId);
+      if (!check.valid) {
+        return { ok: false, error: check.reason };
+      }
+
+      const existingAssigned = String(firstRow.user_id != null ? firstRow.user_id : firstRow.userId || '').trim();
+      if (!existingAssigned) {
+        const claimReq = buildSupabaseLicenseClaimRequest(cloudConfig, cleanCode, authSession.userId, authSession.accessToken);
+        const claimResp = await fetch(claimReq.url, claimReq.options);
+        if (!claimResp.ok) {
+          return { ok: false, error: await parseSupabaseErrorResponse(claimResp, 'licencias') };
+        }
+      }
+
+      saveVipLicense(check.license);
+      const summary = getVipStatusSummary(check.license, countActiveOrders(state.orders));
+      return {
+        ok: true,
+        license: check.license,
+        message: `¡${summary.headline} (${summary.detail})!`
+      };
+    } catch (err) {
+      return { ok: false, error: `Sin conexión al validar licencia: ${(err && err.message) || 'error de red'}` };
+    }
+  }
+
+  function openAccountVipModal(initialTab, lockedFeatureLabel) {
+    let activeModalTab = initialTab === 'account' ? 'account' : 'vip';
+    let authMode = 'login'; // 'login' | 'signup'
+
+    function buildModalHtml() {
+      const vipActive = isVipActive(vipLicense);
+      const loggedIn = isAuthLoggedIn(authSession);
+      const activeCount = countActiveOrders(state.orders);
+      const vipSummary = getVipStatusSummary(vipLicense, activeCount);
+      const needsAnonKey = !String(cloudConfig.supabaseAnonKey || '').trim();
+
+      return `
+        <div class="stack">
+          ${
+            lockedFeatureLabel
+              ? `<div class="frp-alert-24h" style="display:flex;align-items:center;gap:8px;justify-content:space-between;">
+                   <span>👑 Función PRO: <strong>${escapeHtml(lockedFeatureLabel)}</strong></span>
+                   <span class="badge-pro">PRO</span>
+                 </div>`
+              : ''
+          }
+
+          <div class="segmented" style="width:100%;display:grid;grid-template-columns:1fr 1fr;">
+            <button type="button" class="segmented-btn ${activeModalTab === 'vip' ? 'active' : ''}" data-acc-tab="vip">👑 TallerFix PRO / VIP</button>
+            <button type="button" class="segmented-btn ${activeModalTab === 'account' ? 'active' : ''}" data-acc-tab="account">👤 Mi Cuenta ${loggedIn ? '✓' : ''}</button>
+          </div>
+
+          ${
+            needsAnonKey
+              ? `<div class="card-subtle stack">
+                   <div class="form-label">Supabase Anon Key (necesaria para conectar)</div>
+                   <input id="modal-anon-key-input" class="input mono" placeholder="sb_publishable_..." value="${escapeHtml(cloudConfig.supabaseAnonKey)}" />
+                 </div>`
+              : ''
+          }
+
+          ${
+            activeModalTab === 'vip'
+              ? `
+            <div class="${vipActive ? 'vip-active-card' : 'card-subtle'} stack">
+              <div class="card-header-row">
+                <div>
+                  <div class="meta-item-label">Estado de tu suscripción</div>
+                  <div style="font-size:1.12rem;font-weight:900;color:${vipActive ? '#065F46' : 'var(--ink)'};">${escapeHtml(vipSummary.headline)}</div>
+                  <div class="muted" style="color:${vipActive ? '#047857' : 'var(--ink-muted)'};">${escapeHtml(vipSummary.detail)}</div>
+                </div>
+                <span class="badge ${vipActive ? 'badge-listo' : 'badge-pro'}">${vipActive ? 'VIP ACTIVO' : 'FREE'}</span>
+              </div>
+              ${vipActive && vipLicense && vipLicense.codigo ? `<div class="muted mono">Código: ${escapeHtml(vipLicense.codigo)}</div>` : ''}
+            </div>
+
+            <div class="card-subtle stack" style="gap:6px;text-align:left;">
+              <div class="form-label">¿Qué desbloquea TallerFix PRO / VIP?</div>
+              <div style="font-size:0.86rem;">✓ Órdenes activas ilimitadas (Plan Gratuito: hasta 15)</div>
+              <div style="font-size:0.86rem;">✓ Reportes Mensuales, Rankings y exportación PDF</div>
+              <div style="font-size:0.86rem;">✓ Control de Caja, Ingresos Extra y Gastos</div>
+              <div style="font-size:0.86rem;">✓ Comparador Web de Repuestos multi-proveedor</div>
+              <div style="font-size:0.86rem;">✓ Sincronización automática multi-dispositivo en Supabase</div>
+            </div>
+
+            ${
+              !loggedIn
+                ? `<div class="sync-feedback sync-feedback-err" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                     <span>Inicia sesión en <strong>Mi Cuenta TallerFix</strong> para vincular tu licencia.</span>
+                     <button type="button" class="btn btn-primary btn-compact" id="vip-go-login-btn">Ir a Mi Cuenta →</button>
+                   </div>`
+                : ''
+            }
+
+            <form id="vip-activate-form" class="stack">
+              <div class="form-group">
+                <label class="form-label" for="vip-code-input">Código de Activación</label>
+                <input id="vip-code-input" class="input mono" placeholder="Ej. TALLER-VIP-2026" style="text-transform:uppercase;" />
+              </div>
+              <button type="submit" class="btn btn-vip-gold btn-full" id="vip-activate-submit-btn" ${accountRuntime.licenseBusy ? 'disabled' : ''}>
+                ${accountRuntime.licenseBusy ? '⏳ Validando licencia...' : '👑 Activar Licencia'}
+              </button>
+            </form>
+
+            ${
+              accountRuntime.licenseMessage
+                ? `<div class="sync-feedback ${accountRuntime.licenseType === 'success' ? 'sync-feedback-ok' : accountRuntime.licenseType === 'error' ? 'sync-feedback-err' : ''}">${escapeHtml(accountRuntime.licenseMessage)}</div>`
+                : ''
+            }
+
+            <a href="${escapeHtml(buildVipPurchaseTargetUrl(cloudConfig.vipPurchaseUrl))}" target="_blank" rel="noopener noreferrer" class="btn btn-whatsapp btn-full" id="vip-obtain-btn">
+              💬 Obtener Licencia VIP (Mensual o De Por Vida)
+            </a>
+          `
+              : `
+            <div class="card-subtle stack">
+              <div style="font-weight:800;">Mi Cuenta TallerFix (Respaldo en la Nube)</div>
+              <div class="muted">Recupera automáticamente tus órdenes, repuestos, movimientos de caja y licencia VIP al reinstalar o cambiar de teléfono.</div>
+            </div>
+
+            ${
+              loggedIn
+                ? `
+              <div class="card-subtle stack">
+                <div class="card-header-row">
+                  <div>
+                    <div class="meta-item-label">Cuenta conectada</div>
+                    <div style="font-weight:800;">${escapeHtml(authSession.email)}</div>
+                    <div class="muted mono" style="font-size:0.75rem;">ID: ${escapeHtml(authSession.userId)}</div>
+                  </div>
+                  <span class="badge badge-listo">Sesión activa</span>
+                </div>
+                <div class="grid-2">
+                  <button type="button" class="btn btn-primary" id="acc-recover-now-btn" ${accountRuntime.authBusy ? 'disabled' : ''}>☁️ Recuperar / Sincronizar</button>
+                  <button type="button" class="btn btn-outline-danger" id="acc-logout-btn">Cerrar sesión</button>
+                </div>
+              </div>
+            `
+                : `
+              <div class="segmented" style="width:100%;display:grid;grid-template-columns:1fr 1fr;">
+                <button type="button" class="segmented-btn ${authMode === 'login' ? 'active' : ''}" data-auth-mode="login">Iniciar sesión</button>
+                <button type="button" class="segmented-btn ${authMode === 'signup' ? 'active' : ''}" data-auth-mode="signup">Crear cuenta</button>
+              </div>
+              <form id="auth-submit-form" class="stack">
+                <div class="form-group">
+                  <label class="form-label" for="auth-email-input">Correo electrónico</label>
+                  <input id="auth-email-input" class="input" type="email" required placeholder="tu@taller.com" />
+                </div>
+                <div class="form-group">
+                  <label class="form-label" for="auth-pass-input">Contraseña</label>
+                  <input id="auth-pass-input" class="input" type="password" minlength="6" required placeholder="Mínimo 6 caracteres" />
+                </div>
+                <button type="submit" class="btn btn-primary btn-full" id="auth-submit-btn" ${accountRuntime.authBusy ? 'disabled' : ''}>
+                  ${accountRuntime.authBusy ? '⏳ Conectando...' : authMode === 'signup' ? 'Crear cuenta y respaldar' : 'Iniciar sesión y recuperar datos'}
+                </button>
+              </form>
+            `
+            }
+
+            ${
+              accountRuntime.authMessage
+                ? `<div class="sync-feedback ${accountRuntime.authType === 'success' ? 'sync-feedback-ok' : accountRuntime.authType === 'error' ? 'sync-feedback-err' : ''}">${escapeHtml(accountRuntime.authMessage)}</div>`
+                : ''
+            }
+          `
+          }
+        </div>
+      `;
+    }
+
+    function mountModalEvents() {
+      const body = document.getElementById('modal-body');
+      if (!body) return;
+
+      const keyIn = document.getElementById('modal-anon-key-input');
+      if (keyIn) {
+        keyIn.addEventListener('input', (e) => {
+          saveCloudConfig({ ...cloudConfig, supabaseAnonKey: e.target.value });
+        });
+      }
+
+      body.querySelectorAll('[data-acc-tab]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          activeModalTab = btn.getAttribute('data-acc-tab');
+          body.innerHTML = buildModalHtml();
+          mountModalEvents();
+        });
+      });
+
+      const goLoginBtn = document.getElementById('vip-go-login-btn');
+      if (goLoginBtn) {
+        goLoginBtn.addEventListener('click', () => {
+          activeModalTab = 'account';
+          body.innerHTML = buildModalHtml();
+          mountModalEvents();
+        });
+      }
+
+      body.querySelectorAll('[data-auth-mode]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          authMode = btn.getAttribute('data-auth-mode');
+          accountRuntime.authMessage = '';
+          body.innerHTML = buildModalHtml();
+          mountModalEvents();
+        });
+      });
+
+      const authForm = document.getElementById('auth-submit-form');
+      if (authForm) {
+        authForm.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const emailVal = document.getElementById('auth-email-input').value;
+          const passVal = document.getElementById('auth-pass-input').value;
+          accountRuntime.authBusy = true;
+          accountRuntime.authType = 'idle';
+          accountRuntime.authMessage = 'Autenticando y recuperando respaldo...';
+          body.innerHTML = buildModalHtml();
+          mountModalEvents();
+
+          const res = await performSupabaseAuth(authMode, emailVal, passVal);
+          accountRuntime.authBusy = false;
+          accountRuntime.authType = res.ok ? 'success' : 'error';
+          accountRuntime.authMessage = res.ok ? res.message : res.error;
+          if (res.ok) showToast(res.message, 'success');
+          render();
+          body.innerHTML = buildModalHtml();
+          mountModalEvents();
+        });
+      }
+
+      const recoverNowBtn = document.getElementById('acc-recover-now-btn');
+      if (recoverNowBtn) {
+        recoverNowBtn.addEventListener('click', async () => {
+          accountRuntime.authBusy = true;
+          accountRuntime.authType = 'idle';
+          accountRuntime.authMessage = 'Buscando licencia VIP y respaldo en Supabase...';
+          body.innerHTML = buildModalHtml();
+          mountModalEvents();
+
+          const restored = await restoreVipFromSupabaseForSession(authSession);
+          const synced = await syncWithSupabase({ manual: false, requireVip: false });
+          accountRuntime.authBusy = false;
+          accountRuntime.authType = synced ? 'success' : 'error';
+          accountRuntime.authMessage = synced
+            ? `Respaldo recuperado ✓${restored ? ' · Licencia VIP activa ✓' : ''}`
+            : cloudSyncRuntime.statusMessage || 'No se pudo descargar el respaldo.';
+          render();
+          body.innerHTML = buildModalHtml();
+          mountModalEvents();
+        });
+      }
+
+      const logoutBtn = document.getElementById('acc-logout-btn');
+      if (logoutBtn) {
+        logoutBtn.addEventListener('click', () => {
+          saveAuthSession(null);
+          saveVipLicense(null);
+          accountRuntime.authMessage = 'Sesión cerrada.';
+          accountRuntime.authType = 'idle';
+          accountRuntime.licenseMessage = '';
+          render();
+          body.innerHTML = buildModalHtml();
+          mountModalEvents();
+        });
+      }
+
+      const vipForm = document.getElementById('vip-activate-form');
+      if (vipForm) {
+        vipForm.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const codeVal = document.getElementById('vip-code-input').value;
+          accountRuntime.licenseBusy = true;
+          accountRuntime.licenseType = 'idle';
+          accountRuntime.licenseMessage = 'Verificando código en Supabase...';
+          body.innerHTML = buildModalHtml();
+          mountModalEvents();
+
+          const res = await activateVipLicenseByCode(codeVal);
+          accountRuntime.licenseBusy = false;
+          accountRuntime.licenseType = res.ok ? 'success' : 'error';
+          accountRuntime.licenseMessage = res.ok ? res.message : res.error;
+          if (res.ok) showToast(res.message, 'success');
+          render();
+          body.innerHTML = buildModalHtml();
+          mountModalEvents();
+        });
+      }
+    }
+
+    openModal('Cuenta y TallerFix PRO / VIP', buildModalHtml(), mountModalEvents);
   }
 
   function showToast(message, variant) {
@@ -1532,12 +2402,12 @@
 
   // ==================== Navigation Rendering ====================
   const NAV_ITEMS = [
-    { id: 'orders', label: 'Órdenes', icon: '📋' },
-    { id: 'inventory', label: 'Inventario', icon: '📦' },
-    { id: 'reports', label: 'Reportes', icon: '📊' },
-    { id: 'cashShortcut', label: 'Caja', icon: '💵' },
-    { id: 'guides', label: 'Guías', icon: '💡' },
-    { id: 'settings', label: 'Ajustes', icon: '⚙️' }
+    { id: 'orders', label: 'Órdenes', icon: '📋', pro: false },
+    { id: 'inventory', label: 'Inventario', icon: '📦', pro: false },
+    { id: 'reports', label: 'Reportes', icon: '📊', pro: true },
+    { id: 'cashShortcut', label: 'Caja', icon: '💵', pro: true },
+    { id: 'guides', label: 'Guías', icon: '💡', pro: false },
+    { id: 'settings', label: 'Ajustes', icon: '⚙️', pro: false }
   ];
 
   function isNavActive(itemId) {
@@ -1565,12 +2435,14 @@
   function renderNav() {
     const sidebar = document.getElementById('sidebar-nav');
     const bottom = document.getElementById('bottom-nav');
+    const showProBadges = !isVipActive(vipLicense);
 
     sidebar.innerHTML = NAV_ITEMS.map(
       (item) => `
       <button type="button" class="sidebar-nav-btn ${isNavActive(item.id) ? 'active' : ''}" data-nav="${item.id}">
         <span>${item.icon}</span>
         <span>${item.label}</span>
+        ${item.pro && showProBadges ? '<span class="nav-pro-tag">PRO</span>' : ''}
       </button>
     `
     ).join('');
@@ -1578,6 +2450,7 @@
     bottom.innerHTML = NAV_ITEMS.map(
       (item) => `
       <button type="button" class="bottom-nav-btn ${isNavActive(item.id) ? 'active' : ''}" data-nav="${item.id}">
+        ${item.pro && showProBadges ? '<span class="nav-pro-tag-mini">PRO</span>' : ''}
         <span class="bottom-nav-icon">${item.icon}</span>
         <span>${item.label}</span>
       </button>
@@ -1587,12 +2460,30 @@
     document.querySelectorAll('[data-nav]').forEach((btn) => {
       btn.addEventListener('click', () => switchNav(btn.getAttribute('data-nav')));
     });
+
+    const canNew = canCreateNewOrder(state.orders, vipLicense);
+    const deskNewBtn = document.getElementById('desktop-new-order-btn');
+    if (deskNewBtn) {
+      deskNewBtn.innerHTML = canNew ? '+ Nueva Orden' : '+ Nueva Orden <span class="badge-pro" style="margin-left:6px;">PRO</span>';
+    }
+    const mobNewBtn = document.getElementById('mobile-new-order-btn');
+    if (mobNewBtn) {
+      mobNewBtn.textContent = canNew ? '+ Nueva' : '+ Nueva · PRO';
+    }
   }
 
   function updateTopBar() {
     const titleEl = document.getElementById('topbar-title');
     const subEl = document.getElementById('topbar-subtitle');
+    const accountBtn = document.getElementById('topbar-account-vip-btn');
     const workshop = state.settings.workshopName || 'TallerFix';
+    const vip = isVipActive(vipLicense);
+    const loggedIn = isAuthLoggedIn(authSession);
+
+    if (accountBtn) {
+      accountBtn.classList.toggle('is-vip', vip);
+      accountBtn.textContent = vip ? '👑 VIP ✓' : loggedIn ? '👤 Cuenta · PRO' : '👤 Mi Cuenta';
+    }
 
     if (ui.editingOrderId !== null) {
       titleEl.textContent = ui.editingOrderId === 'NEW' ? 'Nueva Orden' : 'Editar Orden';
@@ -1608,13 +2499,13 @@
 
     const titles = {
       orders: [workshop, 'Órdenes de reparación y entregas'],
-      inventory: ['Inventario', 'Stock de repuestos y costo unitario'],
+      inventory: ['Inventario', ui.inventorySubTab === 'comparator' ? 'Comparador web de repuestos' : 'Stock de repuestos y costo unitario'],
       reports: [
         ui.reportsSubTab === 'cash' ? 'Caja y Gastos' : 'Reportes Mensuales',
         ui.reportsSubTab === 'cash' ? 'Ingresos extra, gastos y saldo real' : 'Facturación, ganancia neta y Top 5'
       ],
       guides: ['Asistente Técnico', '16 guías de diagnóstico 100% offline'],
-      settings: ['Ajustes y Respaldo', 'Exportar/Importar JSON e instalación iOS']
+      settings: ['Ajustes y Respaldo', 'Cuenta, VIP, nube Supabase e instalación iOS']
     };
     const [t, s] = titles[ui.activeTab] || [workshop, 'Panel del taller'];
     titleEl.textContent = t;
@@ -1770,9 +2661,27 @@
       .sort((a, b) => (b.createdAtMillis || 0) - (a.createdAtMillis || 0));
 
     const cur = state.settings.currency;
+    const activeOrdersCount = countActiveOrders(state.orders);
+    const vipSummary = getVipStatusSummary(vipLicense, activeOrdersCount);
+    const loggedIn = isAuthLoggedIn(authSession);
 
     container.innerHTML = `
       <div class="stack">
+        <div class="account-status-strip ${vipSummary.isVip ? 'is-vip' : ''}" id="dashboard-account-vip-strip" role="button" tabindex="0">
+          <div>
+            <div style="font-weight:800;font-size:0.92rem;color:${vipSummary.isVip ? '#065F46' : 'var(--ink)'};">
+              ${vipSummary.isVip ? '👑' : '👤'} ${escapeHtml(vipSummary.headline)}
+              ${loggedIn ? ` · <span class="muted" style="font-weight:600;">${escapeHtml(authSession.email)}</span>` : ''}
+            </div>
+            <div class="muted" style="font-size:0.8rem;">
+              ${escapeHtml(vipSummary.detail)}${!loggedIn ? ' · Toca para iniciar sesión y respaldar en la nube' : ''}
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;">
+            ${vipSummary.isVip ? '<span class="badge badge-listo">Ilimitado</span>' : '<span class="badge-pro">PRO / VIP</span>'}
+          </div>
+        </div>
+
         <div class="grid-3">
           <button type="button" class="kpi-card ${ui.dashboardFilter === 'PENDIENTES' ? 'active-kpi' : ''}" data-kpi="PENDIENTES">
             <div class="kpi-label">Pendientes</div>
@@ -1839,7 +2748,7 @@
                      ? 'Crea la primera orden de reparación o carga un respaldo .json en Ajustes.'
                      : 'Prueba quitando el filtro o cambiando el texto de búsqueda.'
                  }</p>
-                 <button type="button" class="btn btn-primary" id="empty-new-order-btn">+ Nueva Orden</button>
+                 <button type="button" class="btn btn-primary" id="empty-new-order-btn">+ Nueva Orden ${canCreateNewOrder(state.orders, vipLicense) ? '' : '<span class="badge-pro" style="margin-left:6px;">PRO</span>'}</button>
                </div>`
             : filtered
                 .map((order) => {
@@ -1961,10 +2870,19 @@
 
     const emptyNew = document.getElementById('empty-new-order-btn');
     if (emptyNew) emptyNew.addEventListener('click', () => startNewOrder(null));
+
+    const accStrip = document.getElementById('dashboard-account-vip-strip');
+    if (accStrip) {
+      accStrip.addEventListener('click', () => openAccountVipModal(isAuthLoggedIn(authSession) ? 'vip' : 'account'));
+    }
   }
 
   // ==================== Screen: New / Edit Order Form ====================
   function startNewOrder(prefillClient) {
+    if (!canCreateNewOrder(state.orders, vipLicense)) {
+      openAccountVipModal('vip', 'Órdenes ilimitadas (superaste las 15 activas del Plan Gratuito)');
+      return;
+    }
     const existingCodes = state.orders.map((o) => o.orderCode);
     ui.activeTab = 'orders';
     ui.selectedOrderId = null;
@@ -1985,7 +2903,8 @@
       unlockPattern: [],
       receptionCheck: defaultReceptionCheck(),
       labels: [],
-      repairNotes: ''
+      repairNotes: '',
+      ownershipDeclared: true
     };
     render();
   }
@@ -2008,7 +2927,8 @@
       unlockPattern: Array.isArray(order.unlockPattern) ? [...order.unlockPattern] : [],
       receptionCheck: { ...defaultReceptionCheck(), ...(order.receptionCheck || {}) },
       labels: Array.isArray(order.labels) ? order.labels.map((l) => ({ ...l })) : [],
-      repairNotes: order.repairNotes || ''
+      repairNotes: order.repairNotes || '',
+      ownershipDeclared: order.ownershipDeclared !== false
     };
     render();
   }
@@ -2171,6 +3091,16 @@
           </div>
         </div>
 
+        <div class="card ownership-card">
+          <label class="ownership-checkbox-row" for="f-ownership-declared">
+            <input type="checkbox" id="f-ownership-declared" ${d.ownershipDeclared !== false ? 'checked' : ''} />
+            <div>
+              <div style="font-weight:800;color:var(--ink);">${escapeHtml(OWNERSHIP_DECLARATION_LABEL)}</div>
+              <div class="muted" style="margin-top:3px;">${escapeHtml(OWNERSHIP_FRP_DISCLAIMER_TEXT)}</div>
+            </div>
+          </label>
+        </div>
+
         <button type="submit" class="btn btn-primary btn-full">${isNew ? 'Guardar Orden de Reparación' : 'Guardar Cambios'}</button>
       </form>
     `;
@@ -2253,6 +3183,12 @@
     document.getElementById('f-reported-issue').addEventListener('input', (e) => (d.reportedIssue = e.target.value));
     document.getElementById('f-pin').addEventListener('input', (e) => (d.unlockPinOrPassword = e.target.value));
     document.getElementById('f-repair-notes').addEventListener('input', (e) => (d.repairNotes = e.target.value));
+    const ownershipCb = document.getElementById('f-ownership-declared');
+    if (ownershipCb) {
+      ownershipCb.addEventListener('change', (e) => {
+        d.ownershipDeclared = Boolean(e.target.checked);
+      });
+    }
 
     document.getElementById('f-spare-part').addEventListener('change', (e) => {
       d.usedSparePartId = e.target.value;
@@ -2364,7 +3300,8 @@
           deliveredAtMillis: null,
           labels: d.labels.map((l) => ({ ...l })),
           paymentStatus: d.paymentStatus,
-          advancePaymentAmount: d.paymentStatus === 'SENADO' ? Math.max(0, parseFloat(d.advancePaymentAmount) || 0) : 0
+          advancePaymentAmount: d.paymentStatus === 'SENADO' ? Math.max(0, parseFloat(d.advancePaymentAmount) || 0) : 0,
+          ownershipDeclared: d.ownershipDeclared !== false
         };
         state.orders.push(newOrder);
         saveState();
@@ -2399,6 +3336,7 @@
           existing.paymentStatus = d.paymentStatus;
           existing.advancePaymentAmount =
             d.paymentStatus === 'SENADO' ? Math.max(0, parseFloat(d.advancePaymentAmount) || 0) : 0;
+          existing.ownershipDeclared = d.ownershipDeclared !== false;
           existing.updatedAtMillis = now;
           saveState();
           scheduleOrderSync(existing, false);
@@ -2472,6 +3410,12 @@
             <div style="font-weight:700;margin-top:3px;">${escapeHtml(order.reportedIssue)}</div>
           </div>
 
+          ${
+            order.ownershipDeclared === false
+              ? `<div class="frp-alert-24h">⚠️ Cliente indicó que no recuerda claves Google / iCloud o titularidad pendiente de validar.</div>`
+              : ''
+          }
+
           <button type="button" class="btn btn-primary btn-full" id="detail-open-guide-btn">
             💡 Guía de Diagnóstico y Solución (${escapeHtml(detectedGuide ? detectedGuide.shortTitle : 'Ver guía')})
           </button>
@@ -2500,7 +3444,7 @@
           }
 
           <div class="grid-2">
-            <button type="button" class="btn btn-outline-primary" id="detail-new-for-client-btn">👤 Nueva orden</button>
+            <button type="button" class="btn btn-outline-primary" id="detail-new-for-client-btn">👤 Nueva orden ${canCreateNewOrder(state.orders, vipLicense) ? '' : '<span class="badge-pro" style="margin-left:4px;">PRO</span>'}</button>
             <button type="button" class="btn btn-outline" id="detail-print-label-btn">🏷️ Etiqueta / Imprimir</button>
           </div>
         </div>
@@ -2616,6 +3560,10 @@
 
     document.getElementById('detail-open-guide-btn').addEventListener('click', () => {
       ui.activeGuideId = detectedGuideId;
+      ui.guidesSubTab = 'diagnostics';
+      ui.frpWhatsappPhone = order.clientPhone || '';
+      ui.frpClientName = order.clientName || '';
+      ui.frpDeviceModel = order.deviceModel || '';
       ui.activeTab = 'guides';
       ui.selectedOrderId = null;
       render();
@@ -2635,7 +3583,8 @@
           <p style="margin:4px 0;"><strong>PIN:</strong> ${escapeHtml(order.unlockPinOrPassword || '-')}</p>
           <p style="margin:4px 0;"><strong>Total:</strong> ${formatCurrency(order.estimatedBudget, cur)} | <strong>Saldo:</strong> ${formatCurrency(payMetrics.remaining, cur)}</p>
           <hr/>
-          <small>${WARRANTY_TEXT}</small>
+          <small style="display:block;margin-bottom:6px;">${WARRANTY_TEXT}</small>
+          <small style="display:block;">${OWNERSHIP_FRP_DISCLAIMER_TEXT}</small>
         </div>
       `;
       window.print();
@@ -2751,18 +3700,72 @@
     });
   }
 
-  // ==================== Screen: Inventory ====================
+  // ==================== Screen: Inventory & Web Comparator ====================
   function renderInventory(container) {
     const q = ui.inventorySearch.trim().toLowerCase();
     const cur = state.settings.currency;
+    const vipActive = isVipActive(vipLicense);
     const filtered = [...state.spareParts]
       .filter((p) => !q || p.name.toLowerCase().includes(q) || p.compatibleModel.toLowerCase().includes(q))
       .sort((a, b) => a.stockQuantity - b.stockQuantity || a.name.localeCompare(b.name));
 
     const lowCount = state.spareParts.filter((p) => p.stockQuantity <= 1).length;
+    const compQuery = ui.comparatorQuery.trim();
 
     container.innerHTML = `
       <div class="stack">
+        <div class="segmented" style="width:100%;display:grid;grid-template-columns:1fr 1fr;">
+          <button type="button" class="segmented-btn ${ui.inventorySubTab !== 'comparator' ? 'active' : ''}" data-inv-tab="stock">📦 Stock Local (${state.spareParts.length})</button>
+          <button type="button" class="segmented-btn ${ui.inventorySubTab === 'comparator' ? 'active' : ''}" data-inv-tab="comparator" style="display:inline-flex;align-items:center;justify-content:center;gap:6px;">
+            🔎 Comparador Web ${!vipActive ? '<span class="badge-pro">PRO</span>' : ''}
+          </button>
+        </div>
+
+        ${
+          ui.inventorySubTab === 'comparator'
+            ? !vipActive
+              ? `
+            <div class="pro-lock-card">
+              <div class="pro-lock-icon">🔎</div>
+              <span class="badge-pro">Función TallerFix PRO</span>
+              <h2 class="section-title" style="margin:0;">Comparador Web de Repuestos</h2>
+              <p class="muted" style="max-width:460px;margin:0;">
+                Busca y compara módulos, baterías y pines en múltiples proveedores web (World Cell, Sara Cell, Premium Cell y MercadoLibre) con TallerFix PRO.
+              </p>
+              <button type="button" class="btn btn-vip-gold" id="inv-unlock-comparator-btn">👑 Desbloquear con TallerFix PRO / VIP</button>
+            </div>
+          `
+              : `
+            <div class="card stack">
+              <div>
+                <div class="section-title">Comparador Web de Repuestos</div>
+                <div class="muted">Escribe el modelo o repuesto para buscar rápidamente en tus proveedores web.</div>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <input type="search" id="comp-query-input" class="input" style="flex:1;min-width:220px;" placeholder="Ej. Módulo Samsung A54 OLED..." value="${escapeHtml(ui.comparatorQuery)}" />
+                <button type="button" class="btn btn-primary" id="comp-open-all-btn">🔎 Buscar</button>
+              </div>
+            </div>
+            <div class="grid-2">
+              ${DEFAULT_WEB_SUPPLIERS.map(
+                (sup) => `
+                <div class="card stack">
+                  <div class="card-header-row">
+                    <div>
+                      <div style="font-weight:800;">${escapeHtml(sup.name)}</div>
+                      <div class="muted">${escapeHtml(sup.tag)}</div>
+                    </div>
+                    <span class="badge badge-diagnostico">Web</span>
+                  </div>
+                  <a href="${escapeHtml(buildSupplierSearchUrl(sup.urlTemplate, compQuery || 'módulo celular'))}" target="_blank" rel="noopener noreferrer" class="btn btn-outline-primary btn-full">
+                    🌐 Buscar "${escapeHtml(compQuery || 'repuestos')}"
+                  </a>
+                </div>
+              `
+              ).join('')}
+            </div>
+          `
+            : `
         <div class="card card-header-row">
           <div>
             <div class="section-title">Stock de Repuestos (${state.spareParts.length})</div>
@@ -2808,8 +3811,45 @@
                 })
                 .join('')
         }
+        `
+        }
       </div>
     `;
+
+    container.querySelectorAll('[data-inv-tab]').forEach((b) =>
+      b.addEventListener('click', () => {
+        ui.inventorySubTab = b.getAttribute('data-inv-tab');
+        render();
+      })
+    );
+
+    if (ui.inventorySubTab === 'comparator') {
+      const unlockBtn = document.getElementById('inv-unlock-comparator-btn');
+      if (unlockBtn) {
+        unlockBtn.addEventListener('click', () => openAccountVipModal('vip', 'Comparador Web de Repuestos'));
+      }
+      const compIn = document.getElementById('comp-query-input');
+      if (compIn) {
+        compIn.addEventListener('input', (e) => {
+          ui.comparatorQuery = e.target.value;
+          const pos = e.target.selectionStart;
+          renderInventory(container);
+          const ref = document.getElementById('comp-query-input');
+          if (ref) {
+            ref.focus();
+            if (pos != null) ref.setSelectionRange(pos, pos);
+          }
+        });
+      }
+      const openAllBtn = document.getElementById('comp-open-all-btn');
+      if (openAllBtn) {
+        openAllBtn.addEventListener('click', () => {
+          const target = buildSupplierSearchUrl(DEFAULT_WEB_SUPPLIERS[0].urlTemplate, ui.comparatorQuery || 'módulo celular');
+          window.open(target, '_blank', 'noopener,noreferrer');
+        });
+      }
+      return;
+    }
 
     document.getElementById('inv-search').addEventListener('input', (e) => {
       ui.inventorySearch = e.target.value;
@@ -2970,22 +4010,50 @@
       `;
     }
 
+    const vipActive = isVipActive(vipLicense);
+
     container.innerHTML = `
       <div class="stack">
         <div class="card-header-row">
           <div class="segmented">
-            <button type="button" class="segmented-btn ${ui.reportsSubTab === 'monthly' ? 'active' : ''}" data-rep-tab="monthly">📊 Reportes del Mes</button>
-            <button type="button" class="segmented-btn ${ui.reportsSubTab === 'cash' ? 'active' : ''}" data-rep-tab="cash">💵 Caja y Gastos</button>
+            <button type="button" class="segmented-btn ${ui.reportsSubTab === 'monthly' ? 'active' : ''}" data-rep-tab="monthly" style="display:inline-flex;align-items:center;gap:5px;">
+              📊 Reportes del Mes ${!vipActive ? '<span class="badge-pro">PRO</span>' : ''}
+            </button>
+            <button type="button" class="segmented-btn ${ui.reportsSubTab === 'cash' ? 'active' : ''}" data-rep-tab="cash" style="display:inline-flex;align-items:center;gap:5px;">
+              💵 Caja y Gastos ${!vipActive ? '<span class="badge-pro">PRO</span>' : ''}
+            </button>
           </div>
-          <div style="display:flex;align-items:center;gap:6px;">
-            <button type="button" class="icon-btn" id="month-prev-btn" aria-label="Mes anterior">◀</button>
-            <strong style="min-width:140px;text-align:center;">${formatMonthYear(ui.reportYear, ui.reportMonth)}</strong>
-            <button type="button" class="icon-btn" id="month-next-btn" aria-label="Mes siguiente">▶</button>
-          </div>
+          ${
+            vipActive
+              ? `<div style="display:flex;align-items:center;gap:6px;">
+                   <button type="button" class="icon-btn" id="month-prev-btn" aria-label="Mes anterior">◀</button>
+                   <strong style="min-width:140px;text-align:center;">${formatMonthYear(ui.reportYear, ui.reportMonth)}</strong>
+                   <button type="button" class="icon-btn" id="month-next-btn" aria-label="Mes siguiente">▶</button>
+                 </div>`
+              : ''
+          }
         </div>
 
         ${
-          ui.reportsSubTab === 'monthly'
+          !vipActive
+            ? `
+          <div class="pro-lock-card">
+            <div class="pro-lock-icon">${ui.reportsSubTab === 'cash' ? '💵' : '📊'}</div>
+            <span class="badge-pro">Función TallerFix PRO</span>
+            <h2 class="section-title" style="margin:0;">
+              ${ui.reportsSubTab === 'cash' ? 'Control de Caja y Gastos' : 'Reportes Mensuales y Exportación en PDF'}
+            </h2>
+            <p class="muted" style="max-width:460px;margin:0;">
+              ${
+                ui.reportsSubTab === 'cash'
+                  ? 'Registra ingresos por accesorios, gastos del taller y calcula tu saldo real en caja por día o por mes con TallerFix PRO.'
+                  : 'Consulta facturación mensual, ganancia neta real, Top 5 de fallas y modelos, y exporta tus reportes a PDF con TallerFix PRO.'
+              }
+            </p>
+            <button type="button" class="btn btn-vip-gold" id="reports-unlock-pro-btn">👑 Activar TallerFix PRO / VIP</button>
+          </div>
+        `
+            : ui.reportsSubTab === 'monthly'
             ? `
           <div class="grid-4">
             <div class="card">
@@ -3084,6 +4152,17 @@
         render();
       })
     );
+
+    const unlockReportsBtn = document.getElementById('reports-unlock-pro-btn');
+    if (unlockReportsBtn) {
+      unlockReportsBtn.addEventListener('click', () => {
+        openAccountVipModal(
+          'vip',
+          ui.reportsSubTab === 'cash' ? 'Control de Caja y Gastos' : 'Reportes Mensuales y exportación en PDF'
+        );
+      });
+      return;
+    }
 
     document.getElementById('month-prev-btn').addEventListener('click', () => {
       const d = new Date(ui.reportYear, ui.reportMonth - 1, 1);
@@ -3198,7 +4277,136 @@
     );
   }
 
-  // ==================== Screen: Diagnostic Guides (100% Offline) ====================
+  // ==================== Screen: Diagnostic Guides & FRP Recovery (100% Offline) ====================
+  function renderFrpRecoverySection() {
+    const steps = FRP_RECOVERY_STEPS;
+    const idx = Math.max(0, Math.min(steps.length - 1, ui.frpStepIndex || 0));
+    const step = steps[idx];
+    const completed = Array.isArray(ui.frpCompletedSteps) ? ui.frpCompletedSteps : [];
+    const isDone = completed.includes(step.stepNumber);
+    const frequentClients = extractFrequentClients(state.orders).slice(0, 4);
+
+    return `
+      <div class="stack">
+        <div class="card frp-hero-card stack">
+          <div class="card-header-row">
+            <div>
+              <div class="section-title" style="color:#1E3A8A;">🔐 Recuperación de Cuenta Google / iCloud (FRP)</div>
+              <div class="muted">Asistente interactivo de 4 pasos legítimos para resolver bloqueos post-formateo junto al cliente.</div>
+            </div>
+            <span class="badge badge-diagnostico">${completed.length}/${steps.length} completados</span>
+          </div>
+          <div class="rank-bar-track" style="background:#FFFFFF;">
+            <div class="rank-bar-fill" style="width:${Math.round((completed.length / steps.length) * 100)}%;background:var(--emerald);"></div>
+          </div>
+          <div class="chip-row">
+            ${steps
+              .map((s, sIdx) => {
+                const done = completed.includes(s.stepNumber);
+                const active = sIdx === idx;
+                return `<button type="button" class="filter-chip ${active ? 'active' : ''}" data-frp-step="${sIdx}">${done ? '✅ ' : ''}${s.stepNumber}. ${escapeHtml(s.shortTitle)}</button>`;
+              })
+              .join('')}
+          </div>
+        </div>
+
+        <div class="card stack">
+          <div class="card-header-row">
+            <span class="badge badge-diagnostico">${escapeHtml(step.badge)}</span>
+            <label style="display:inline-flex;align-items:center;gap:6px;font-weight:700;font-size:0.86rem;cursor:pointer;">
+              <input type="checkbox" id="frp-step-done-toggle" ${isDone ? 'checked' : ''} />
+              <span>${isDone ? 'Paso completado' : 'Marcar paso listo'}</span>
+            </label>
+          </div>
+
+          <div>
+            <h2 class="section-title" style="font-size:1.12rem;">${escapeHtml(step.title)}</h2>
+            <p class="muted" style="margin:6px 0 0;">${escapeHtml(step.summary)}</p>
+          </div>
+
+          ${
+            step.highlightWarning
+              ? `<div class="frp-alert-24h">⚠️ ${escapeHtml(step.highlightWarning)}</div>`
+              : ''
+          }
+
+          <div class="stack" style="gap:8px;">
+            ${step.details
+              .map(
+                (line, lineIdx) => `
+              <div class="card-subtle" style="display:flex;gap:10px;align-items:flex-start;">
+                <span class="badge badge-code">${lineIdx + 1}</span>
+                <span>${escapeHtml(line)}</span>
+              </div>
+            `
+              )
+              .join('')}
+          </div>
+
+          ${
+            step.hasGoogleRecoveryActions
+              ? `
+            <div class="stack" style="padding-top:6px;border-top:1px solid var(--border);">
+              <a href="${GOOGLE_ACCOUNT_RECOVERY_URL}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-full" id="frp-open-google-btn">
+                🌐 Abrir Recuperación de Google
+              </a>
+              <div class="card-subtle stack">
+                <div class="form-group">
+                  <label class="form-label" for="frp-client-phone">WhatsApp del cliente (opcional — si lo dejas vacío puedes elegir contacto)</label>
+                  <input id="frp-client-phone" class="input" type="tel" placeholder="Ej. 11 2753-7869" value="${escapeHtml(ui.frpWhatsappPhone)}" />
+                </div>
+                ${
+                  frequentClients.length > 0 && !ui.frpWhatsappPhone.trim()
+                    ? `<div class="chip-row">
+                         ${frequentClients
+                           .map(
+                             (c, cIdx) => `<button type="button" class="filter-chip" data-frp-pick-client="${cIdx}">${escapeHtml(c.clientName)} (${escapeHtml(c.clientPhone)})</button>`
+                           )
+                           .join('')}
+                       </div>`
+                    : ''
+                }
+                <button type="button" class="btn btn-whatsapp btn-full" id="frp-send-wa-btn">
+                  💬 Enviar enlace de recuperación por WhatsApp al cliente
+                </button>
+              </div>
+            </div>
+          `
+              : ''
+          }
+
+          ${
+            Array.isArray(step.brandSupportItems) && step.brandSupportItems.length
+              ? `
+            <div class="stack" style="gap:8px;">
+              ${step.brandSupportItems
+                .map(
+                  (item, bIdx) => `
+                <div class="frp-brand-card ${bIdx === 0 ? 'frp-brand-mandatory' : ''}">
+                  <div style="font-weight:800;margin-bottom:2px;">${escapeHtml(item.brand)}</div>
+                  <div class="muted" style="color:var(--ink);">${escapeHtml(item.detail)}</div>
+                </div>
+              `
+                )
+                .join('')}
+            </div>
+          `
+              : ''
+          }
+
+          <div style="display:flex;gap:10px;padding-top:6px;">
+            ${idx > 0 ? `<button type="button" class="btn btn-outline" id="frp-prev-btn" style="flex:1;">← Anterior</button>` : ''}
+            ${
+              idx < steps.length - 1
+                ? `<button type="button" class="btn btn-primary" id="frp-next-btn" style="flex:1.4;">Siguiente paso →</button>`
+                : `<button type="button" class="btn btn-emerald" id="frp-finish-btn" style="flex:1.4;">✓ Completar guía</button>`
+            }
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
   function renderGuides(container) {
     const guides = window.TALLERFIX_DIAGNOSTIC_GUIDES || [];
     const q = ui.guideSearch.trim().toLowerCase();
@@ -3210,15 +4418,24 @@
 
     container.innerHTML = `
       <div class="stack">
+        <div class="segmented" style="width:100%;display:grid;grid-template-columns:1fr 1fr;">
+          <button type="button" class="segmented-btn ${ui.guidesSubTab !== 'frp' ? 'active' : ''}" data-guides-subtab="diagnostics">💡 Guías Técnicas (${guides.length})</button>
+          <button type="button" class="segmented-btn ${ui.guidesSubTab === 'frp' ? 'active' : ''}" data-guides-subtab="frp">🔐 Recuperación FRP</button>
+        </div>
+
+        ${
+          ui.guidesSubTab === 'frp'
+            ? renderFrpRecoverySection()
+            : `
         <div class="card stack">
           <div class="card-header-row">
             <div>
               <div class="section-title">Asistente de Diagnóstico Técnico (Offline)</div>
-              <div class="muted">16 categorías completas con mediciones, herramientas y paso a paso</div>
+              <div class="muted">${guides.length} categorías completas con mediciones, herramientas y paso a paso</div>
             </div>
             <span class="badge badge-listo">100% Offline</span>
           </div>
-          <input type="search" id="guide-search" class="input" placeholder="Buscar falla (batería, mojado, glass, microsoldadura...)" value="${escapeHtml(ui.guideSearch)}" />
+          <input type="search" id="guide-search" class="input" placeholder="Buscar falla (batería, mojado, glass, microsoldadura, cuenta google...)" value="${escapeHtml(ui.guideSearch)}" />
           <div class="chip-row">
             ${visibleGuides
               .map(
@@ -3231,6 +4448,19 @@
         ${
           active
             ? `
+          ${
+            active.id === 'SOFTWARE_FLASH'
+              ? `<div class="card frp-hero-card stack">
+                   <div class="card-header-row">
+                     <div>
+                       <div class="section-title" style="color:#1E3A8A;">🔐 Recuperación de Cuenta Google / iCloud (FRP)</div>
+                       <div class="muted">Asistente interactivo de 4 pasos legítimos (PIN anterior, recuperación SMS, alerta 24h y soporte oficial).</div>
+                     </div>
+                   </div>
+                   <button type="button" class="btn btn-primary btn-full" id="open-frp-from-software-btn">Abrir Asistente de Recuperación (4 pasos)</button>
+                 </div>`
+              : ''
+          }
           <div class="card stack">
             <div>
               <h2 class="section-title" style="font-size:1.15rem;">${escapeHtml(active.title)}</h2>
@@ -3281,21 +4511,124 @@
         `
             : ''
         }
+        `
+        }
       </div>
     `;
 
-    document.getElementById('guide-search').addEventListener('input', (e) => {
-      ui.guideSearch = e.target.value;
-      const detected = window.detectDiagnosticCategory ? window.detectDiagnosticCategory(ui.guideSearch) : null;
-      if (ui.guideSearch.trim().length > 2 && detected) ui.activeGuideId = detected;
-      const pos = e.target.selectionStart;
-      renderGuides(container);
-      const ref = document.getElementById('guide-search');
-      if (ref) {
-        ref.focus();
-        if (pos != null) ref.setSelectionRange(pos, pos);
+    container.querySelectorAll('[data-guides-subtab]').forEach((b) =>
+      b.addEventListener('click', () => {
+        ui.guidesSubTab = b.getAttribute('data-guides-subtab');
+        renderGuides(container);
+      })
+    );
+
+    if (ui.guidesSubTab === 'frp') {
+      const frequentClients = extractFrequentClients(state.orders).slice(0, 4);
+      container.querySelectorAll('[data-frp-step]').forEach((b) =>
+        b.addEventListener('click', () => {
+          ui.frpStepIndex = Number(b.getAttribute('data-frp-step'));
+          renderGuides(container);
+        })
+      );
+
+      const doneToggle = document.getElementById('frp-step-done-toggle');
+      if (doneToggle) {
+        doneToggle.addEventListener('change', (e) => {
+          const curStepNum = FRP_RECOVERY_STEPS[ui.frpStepIndex || 0].stepNumber;
+          if (!Array.isArray(ui.frpCompletedSteps)) ui.frpCompletedSteps = [];
+          if (e.target.checked && !ui.frpCompletedSteps.includes(curStepNum)) {
+            ui.frpCompletedSteps.push(curStepNum);
+          } else if (!e.target.checked) {
+            ui.frpCompletedSteps = ui.frpCompletedSteps.filter((n) => n !== curStepNum);
+          }
+          renderGuides(container);
+        });
       }
-    });
+
+      const phoneEl = document.getElementById('frp-client-phone');
+      if (phoneEl) {
+        phoneEl.addEventListener('input', (e) => {
+          ui.frpWhatsappPhone = e.target.value;
+        });
+      }
+
+      container.querySelectorAll('[data-frp-pick-client]').forEach((b) =>
+        b.addEventListener('click', () => {
+          const picked = frequentClients[Number(b.getAttribute('data-frp-pick-client'))];
+          if (picked) {
+            ui.frpWhatsappPhone = picked.clientPhone || '';
+            ui.frpClientName = picked.clientName || '';
+            renderGuides(container);
+          }
+        })
+      );
+
+      const sendWaBtn = document.getElementById('frp-send-wa-btn');
+      if (sendWaBtn) {
+        sendWaBtn.addEventListener('click', () => {
+          const msg = buildRecoveryWhatsAppMessage(ui.frpClientName, ui.frpDeviceModel);
+          const phone = formatearTelefonoWhatsApp(ui.frpWhatsappPhone);
+          const url = phone
+            ? `https://api.whatsapp.com/send?phone=${encodeURIComponent(phone)}&text=${encodeURIComponent(msg)}`
+            : `https://api.whatsapp.com/send?text=${encodeURIComponent(msg)}`;
+          window.open(url, '_blank', 'noopener,noreferrer');
+        });
+      }
+
+      const prevBtn = document.getElementById('frp-prev-btn');
+      if (prevBtn) {
+        prevBtn.addEventListener('click', () => {
+          ui.frpStepIndex = Math.max(0, (ui.frpStepIndex || 0) - 1);
+          renderGuides(container);
+        });
+      }
+
+      const nextBtn = document.getElementById('frp-next-btn');
+      if (nextBtn) {
+        nextBtn.addEventListener('click', () => {
+          const curNum = FRP_RECOVERY_STEPS[ui.frpStepIndex || 0].stepNumber;
+          if (!ui.frpCompletedSteps.includes(curNum)) ui.frpCompletedSteps.push(curNum);
+          ui.frpStepIndex = Math.min(FRP_RECOVERY_STEPS.length - 1, (ui.frpStepIndex || 0) + 1);
+          renderGuides(container);
+        });
+      }
+
+      const finishBtn = document.getElementById('frp-finish-btn');
+      if (finishBtn) {
+        finishBtn.addEventListener('click', () => {
+          const curNum = FRP_RECOVERY_STEPS[ui.frpStepIndex || 0].stepNumber;
+          if (!ui.frpCompletedSteps.includes(curNum)) ui.frpCompletedSteps.push(curNum);
+          showToast('Guía de recuperación FRP completada.', 'success');
+          renderGuides(container);
+        });
+      }
+      return;
+    }
+
+    const openFrpFromSoft = document.getElementById('open-frp-from-software-btn');
+    if (openFrpFromSoft) {
+      openFrpFromSoft.addEventListener('click', () => {
+        ui.guidesSubTab = 'frp';
+        renderGuides(container);
+      });
+    }
+
+    const searchInput = document.getElementById('guide-search');
+    if (searchInput) {
+      searchInput.addEventListener('input', (e) => {
+        ui.guideSearch = e.target.value;
+        const detected = window.detectDiagnosticCategory ? window.detectDiagnosticCategory(ui.guideSearch) : null;
+        if (ui.guideSearch.trim().length > 2 && detected) ui.activeGuideId = detected;
+        const pos = e.target.selectionStart;
+        renderGuides(container);
+        const ref = document.getElementById('guide-search');
+        if (ref) {
+          ref.focus();
+          if (pos != null) ref.setSelectionRange(pos, pos);
+        }
+      });
+    }
 
     container.querySelectorAll('[data-guide-id]').forEach((b) =>
       b.addEventListener('click', () => {
@@ -3332,9 +4665,49 @@
   function renderSettings(container) {
     const isStandalone =
       window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+    const loggedIn = isAuthLoggedIn(authSession);
+    const activeOrdersCount = countActiveOrders(state.orders);
+    const vipSummary = getVipStatusSummary(vipLicense, activeOrdersCount);
 
     container.innerHTML = `
       <div class="stack">
+        <div class="card stack">
+          <div class="card-header-row">
+            <div>
+              <h2 class="section-title">Mi Cuenta TallerFix (Respaldo en la Nube)</h2>
+              <p class="muted" style="margin:2px 0 0;">
+                Inicia sesión o crea tu cuenta para recuperar automáticamente órdenes, repuestos, caja y licencia VIP al reinstalar.
+              </p>
+            </div>
+            <span class="badge ${loggedIn ? 'badge-listo' : 'badge-recibido'}">${loggedIn ? 'Conectada' : 'Invitado'}</span>
+          </div>
+          ${
+            loggedIn
+              ? `<div class="card-subtle card-header-row">
+                   <div>
+                     <div style="font-weight:800;">${escapeHtml(authSession.email)}</div>
+                     <div class="muted mono" style="font-size:0.78rem;">UID: ${escapeHtml(authSession.userId)}</div>
+                   </div>
+                   <button type="button" class="btn btn-outline-primary btn-compact" id="settings-open-account-btn">Gestionar</button>
+                 </div>`
+              : `<button type="button" class="btn btn-primary btn-full" id="settings-open-account-btn">👤 Iniciar sesión / Crear cuenta</button>`
+          }
+        </div>
+
+        <div class="${vipSummary.isVip ? 'vip-active-card' : 'card'} stack">
+          <div class="card-header-row">
+            <div>
+              <h2 class="section-title">TallerFix PRO / VIP</h2>
+              <div style="font-weight:800;color:${vipSummary.isVip ? '#065F46' : 'var(--ink)'};margin-top:2px;">${escapeHtml(vipSummary.headline)}</div>
+              <div class="muted" style="color:${vipSummary.isVip ? '#047857' : 'var(--ink-muted)'};">${escapeHtml(vipSummary.detail)}</div>
+            </div>
+            <span class="badge ${vipSummary.isVip ? 'badge-listo' : 'badge-pro'}">${vipSummary.isVip ? 'VIP ACTIVO' : 'Plan Gratuito'}</span>
+          </div>
+          <button type="button" class="btn ${vipSummary.isVip ? 'btn-outline-primary' : 'btn-vip-gold'} btn-full" id="settings-open-vip-btn">
+            ${vipSummary.isVip ? '👑 Ver detalles de mi Licencia VIP' : '👑 Activar Código VIP / Obtener PRO'}
+          </button>
+        </div>
+
         <div class="card stack">
           <h2 class="section-title">Instalación PWA en iPhone (Safari)</h2>
           <p class="muted" style="margin:0;">
@@ -3349,16 +4722,17 @@
 
         <div class="card stack">
           <div class="card-header-row">
-            <div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
               <h2 class="section-title">Nube / Sincronización Multi-dispositivo</h2>
-              <p class="muted" style="margin:2px 0 0;">
-                Sincroniza órdenes, repuestos y caja con Supabase manteniendo el funcionamiento 100% offline.
-              </p>
+              ${!vipSummary.isVip ? '<span class="badge-pro">PRO</span>' : ''}
             </div>
             <span class="badge ${cloudSyncRuntime.statusType === 'success' ? 'badge-listo' : cloudSyncRuntime.statusType === 'error' ? 'badge-repuesto' : 'badge-recibido'}">
               ${cloudSyncRuntime.isSyncing ? 'Sincronizando...' : cloudSyncRuntime.statusType === 'success' ? 'Conectado ✓' : cloudSyncRuntime.statusType === 'error' ? 'Revisar' : 'Supabase REST'}
             </span>
           </div>
+          <p class="muted" style="margin:0;">
+            Sincroniza órdenes, repuestos y caja con Supabase manteniendo el funcionamiento 100% offline.
+          </p>
 
           <div class="form-group">
             <label class="form-label" for="cloud-supabase-url">Supabase URL</label>
@@ -3376,8 +4750,19 @@
             </div>
           </div>
 
+          <div class="form-group">
+            <label class="form-label" for="cloud-vip-purchase-url">Enlace de pago o WhatsApp VIP (opcional)</label>
+            <input id="cloud-vip-purchase-url" class="input" placeholder="https://wa.me/549... o link de pago" value="${escapeHtml(cloudConfig.vipPurchaseUrl || '')}" />
+          </div>
+
           <button type="button" class="btn btn-primary btn-full" id="cloud-sync-now-btn" ${cloudSyncRuntime.isSyncing ? 'disabled' : ''}>
-            ${cloudSyncRuntime.isSyncing ? '⏳ Sincronizando...' : '☁️ Probar conexión y Sincronizar ahora'}
+            ${
+              cloudSyncRuntime.isSyncing
+                ? '⏳ Sincronizando...'
+                : vipSummary.isVip
+                  ? '☁️ Probar conexión y Sincronizar ahora'
+                  : '🔒 Probar conexión y Sincronizar ahora (PRO)'
+            }
           </button>
 
           ${
@@ -3443,24 +4828,32 @@
       </div>
     `;
 
+    const openAccBtn = document.getElementById('settings-open-account-btn');
+    if (openAccBtn) openAccBtn.addEventListener('click', () => openAccountVipModal('account'));
+    const openVipBtn = document.getElementById('settings-open-vip-btn');
+    if (openVipBtn) openVipBtn.addEventListener('click', () => openAccountVipModal('vip'));
+
     const cloudUrlInput = document.getElementById('cloud-supabase-url');
     const cloudKeyInput = document.getElementById('cloud-supabase-key');
     const cloudTallerInput = document.getElementById('cloud-taller-id');
+    const cloudVipUrlInput = document.getElementById('cloud-vip-purchase-url');
     const persistCloudInputs = () => {
       saveCloudConfig({
         ...cloudConfig,
         supabaseUrl: cloudUrlInput ? cloudUrlInput.value : cloudConfig.supabaseUrl,
         supabaseAnonKey: cloudKeyInput ? cloudKeyInput.value : cloudConfig.supabaseAnonKey,
-        tallerId: cloudTallerInput ? cloudTallerInput.value : cloudConfig.tallerId
+        tallerId: cloudTallerInput ? cloudTallerInput.value : cloudConfig.tallerId,
+        vipPurchaseUrl: cloudVipUrlInput ? cloudVipUrlInput.value : cloudConfig.vipPurchaseUrl
       });
     };
     if (cloudUrlInput) cloudUrlInput.addEventListener('input', persistCloudInputs);
     if (cloudKeyInput) cloudKeyInput.addEventListener('input', persistCloudInputs);
     if (cloudTallerInput) cloudTallerInput.addEventListener('input', persistCloudInputs);
+    if (cloudVipUrlInput) cloudVipUrlInput.addEventListener('input', persistCloudInputs);
 
     document.getElementById('cloud-sync-now-btn').addEventListener('click', () => {
       persistCloudInputs();
-      syncWithSupabase({ manual: true });
+      syncWithSupabase({ manual: true, requireVip: true });
     });
 
     document.getElementById('settings-form').addEventListener('submit', (e) => {
@@ -3516,7 +4909,7 @@
                 closeModal();
                 showToast('Respaldo restaurado.', 'success');
                 render();
-                if (!validateCloudConfig(cloudConfig)) syncWithSupabase({ manual: false });
+                if (isVipActive(vipLicense) && !validateCloudConfig(cloudConfig)) syncWithSupabase({ manual: false });
               });
               document.getElementById('imp-merge-btn').addEventListener('click', () => {
                 const existingCodes = new Set(state.orders.map((o) => o.orderCode));
@@ -3536,7 +4929,7 @@
                 closeModal();
                 showToast('Respaldo combinado correctamente.', 'success');
                 render();
-                if (!validateCloudConfig(cloudConfig)) syncWithSupabase({ manual: false });
+                if (isVipActive(vipLicense) && !validateCloudConfig(cloudConfig)) syncWithSupabase({ manual: false });
               });
             }
           );
@@ -3820,6 +5213,10 @@
   document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('desktop-new-order-btn').addEventListener('click', () => startNewOrder(null));
     document.getElementById('mobile-new-order-btn').addEventListener('click', () => startNewOrder(null));
+    const topAccBtn = document.getElementById('topbar-account-vip-btn');
+    if (topAccBtn) {
+      topAccBtn.addEventListener('click', () => openAccountVipModal(isAuthLoggedIn(authSession) ? 'vip' : 'account'));
+    }
     document.getElementById('modal-close-btn').addEventListener('click', closeModal);
     document.getElementById('modal-root').addEventListener('click', (e) => {
       if (e.target.id === 'modal-root') closeModal();
@@ -3828,7 +5225,7 @@
     setupOnboardingInteractions();
     window.addEventListener('online', () => {
       updateNetworkIndicator();
-      if (!validateCloudConfig(cloudConfig)) {
+      if (isVipActive(vipLicense) && !validateCloudConfig(cloudConfig)) {
         syncWithSupabase({ manual: false });
       }
     });
@@ -3837,7 +5234,7 @@
     registerServiceWorker();
     render();
 
-    if (!validateCloudConfig(cloudConfig) && navigator.onLine !== false) {
+    if (isVipActive(vipLicense) && !validateCloudConfig(cloudConfig) && navigator.onLine !== false) {
       syncWithSupabase({ manual: false });
     }
 

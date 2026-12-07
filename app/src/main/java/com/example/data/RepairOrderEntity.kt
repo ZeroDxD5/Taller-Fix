@@ -41,7 +41,8 @@ data class RepairOrderEntity(
     val deliveredAtMillis: Long? = null,
     val labelsSerialized: String = "",
     val paymentStatus: PaymentStatus = PaymentStatus.PENDIENTE,
-    val advancePaymentAmount: Double = 0.0
+    val advancePaymentAmount: Double = 0.0,
+    val ownershipDeclared: Boolean = true
 )
 
 class RepairOrderConverters {
@@ -177,7 +178,8 @@ fun RepairOrderEntity.toDomain(): RepairOrder = RepairOrder(
     deliveredAtMillis = deliveredAtMillis,
     labels = OrderLabelsSerializer.deserialize(labelsSerialized),
     paymentStatus = paymentStatus,
-    advancePaymentAmount = advancePaymentAmount
+    advancePaymentAmount = advancePaymentAmount,
+    ownershipDeclared = ownershipDeclared
 )
 
 fun RepairOrder.toEntity(): RepairOrderEntity = RepairOrderEntity(
@@ -203,5 +205,6 @@ fun RepairOrder.toEntity(): RepairOrderEntity = RepairOrderEntity(
     deliveredAtMillis = deliveredAtMillis,
     labelsSerialized = OrderLabelsSerializer.serialize(labels),
     paymentStatus = paymentStatus,
-    advancePaymentAmount = advancePaymentAmount
+    advancePaymentAmount = advancePaymentAmount,
+    ownershipDeclared = ownershipDeclared
 )

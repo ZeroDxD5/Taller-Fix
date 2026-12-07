@@ -20,7 +20,7 @@ import com.example.model.DefaultWorkshopTags
         WorkshopTagEntity::class,
         CashMovementEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 @TypeConverters(RepairOrderConverters::class)
@@ -130,6 +130,14 @@ abstract class TallerFixDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE repair_orders ADD COLUMN ownershipDeclared INTEGER NOT NULL DEFAULT 1"
+                )
+            }
+        }
+
         private fun createAndSeedSuppliersTable(db: SupportSQLiteDatabase) {
             db.execSQL(
                 """
@@ -224,7 +232,8 @@ abstract class TallerFixDatabase : RoomDatabase() {
                         MIGRATION_2_3,
                         MIGRATION_3_4,
                         MIGRATION_4_5,
-                        MIGRATION_5_6
+                        MIGRATION_5_6,
+                        MIGRATION_6_7
                     )
                     .addCallback(
                         object : Callback() {

@@ -71,6 +71,7 @@ import com.example.model.DashboardFilter
 import com.example.model.OrderStatus
 import com.example.model.RepairOrder
 import com.example.model.WorkshopTips
+import com.example.sync.PlanLimits
 import java.util.Calendar
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.AmberWarningContainer
@@ -97,6 +98,11 @@ import com.example.util.Formatters
 @Composable
 fun DashboardScreen(
     uiState: DashboardUiState,
+    activeOrdersCount: Int = 0,
+    isLoggedIn: Boolean = false,
+    isVipActive: Boolean = false,
+    authEmail: String = "",
+    onOpenAccountVipClick: () -> Unit = {},
     onSearchQueryChange: (String) -> Unit,
     onFilterSelect: (DashboardFilter) -> Unit,
     onNewOrderClick: () -> Unit,
@@ -105,6 +111,8 @@ fun DashboardScreen(
     onOpenSettingsClick: () -> Unit,
     bottomBar: @Composable () -> Unit = {}
 ) {
+    val freeLimitReached = !PlanLimits.canCreateOrder(activeOrdersCount, isVipActive)
+
     Scaffold(
         containerColor = WorkshopBackground,
         contentWindowInsets = WindowInsets.safeDrawing,
@@ -116,6 +124,9 @@ fun DashboardScreen(
                 icon = Icons.Filled.Build,
                 onOpenUpdatesClick = onOpenUpdatesClick,
                 onOpenSettingsClick = onOpenSettingsClick,
+                onOpenAccountVipClick = onOpenAccountVipClick,
+                isLoggedIn = isLoggedIn,
+                isVipActive = isVipActive,
                 updatesTestTag = "updates_button",
                 settingsTestTag = "settings_button"
             )
@@ -123,22 +134,30 @@ fun DashboardScreen(
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = onNewOrderClick,
-                containerColor = EmeraldGreen,
+                containerColor = if (freeLimitReached) CobaltPrimary else EmeraldGreen,
                 contentColor = Color.White,
                 shape = RoundedCornerShape(16.dp),
                 icon = {
                     Icon(
-                        imageVector = Icons.Filled.Add,
+                        imageVector = if (freeLimitReached) Icons.Filled.Lock else Icons.Filled.Add,
                         contentDescription = null,
                         tint = Color.White
                     )
                 },
                 text = {
-                    Text(
-                        text = "Nueva orden",
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "Nueva orden",
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                        if (freeLimitReached) {
+                            ProBadgePill(label = "PRO")
+                        }
+                    }
                 },
                 modifier = Modifier.testTag("new_order_fab")
             )
@@ -157,6 +176,62 @@ fun DashboardScreen(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 96.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
+                // 0. Quick-access Account & Plan Banner
+                item {
+                    Surface(
+                        color = if (isVipActive) EmeraldGreenContainer else WorkshopSurface,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(
+                            1.dp,
+                            if (isVipActive) EmeraldGreen.copy(alpha = 0.6f)
+                            else if (freeLimitReached) AmberWarning
+                            else CobaltPrimary.copy(alpha = 0.35f)
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable(onClick = onOpenAccountVipClick)
+                            .testTag("dashboard_account_vip_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = if (isVipActive) {
+                                        "TallerFix VIP Activo ✓"
+                                    } else {
+                                        "Plan Gratuito • $activeOrdersCount/${PlanLimits.FREE_ACTIVE_ORDERS_LIMIT} órdenes activas"
+                                    },
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isVipActive) OnEmeraldContainer else InkPrimary
+                                )
+                                Text(
+                                    text = if (isLoggedIn) {
+                                        "Cuenta: $authEmail"
+                                    } else {
+                                        "Toca aquí para respaldo en la nube y licencia VIP"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isVipActive) OnEmeraldContainer else InkSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            ProBadgePill(label = if (isVipActive) "VIP ✓" else "PRO")
+                        }
+                    }
+                }
+
                 // 1. Search bar at the top
                 item {
                     WorkshopSearchBar(

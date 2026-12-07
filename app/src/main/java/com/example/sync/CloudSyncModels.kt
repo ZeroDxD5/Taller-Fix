@@ -22,6 +22,7 @@ object CloudSyncDefaults {
     const val TABLE_ORDENES = "ordenes"
     const val TABLE_REPUESTOS = "repuestos"
     const val TABLE_CAJA_MOVIMIENTOS = "caja_movimientos"
+    const val TABLE_LICENCIAS = "licencias"
 }
 
 data class CloudSyncConfig(
@@ -29,7 +30,8 @@ data class CloudSyncConfig(
     val supabaseAnonKey: String = "",
     val tallerId: String = CloudSyncDefaults.DEFAULT_TALLER_ID,
     val lastSyncMillis: Long = 0L,
-    val lastSyncMessage: String = ""
+    val lastSyncMessage: String = "",
+    val vipPurchaseUrl: String = ""
 ) {
     val normalizedUrl: String
         get() = supabaseUrl.trim().trimEnd('/')

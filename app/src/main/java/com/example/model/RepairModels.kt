@@ -5,6 +5,12 @@ import java.security.SecureRandom
 const val WARRANTY_CONDITIONS_TEXT =
     "Garantía de 30 días sobre la reparación realizada. No cubre humedad, golpes ni sellos rotos."
 
+const val OWNERSHIP_DECLARATION_CHECKBOX_LABEL =
+    "Cliente declara titularidad y conoce sus claves de Google/iCloud"
+
+const val OWNERSHIP_FRP_DISCLAIMER_TEXT =
+    "Nota: El cliente declara ser titular del equipo. El taller no se responsabiliza por bloqueos de cuentas personales (Google/iCloud) olvidadas tras actualizaciones o restablecimientos."
+
 enum class OrderStatus(val label: String) {
     RECIBIDO("Recibido"),
     EN_DIAGNOSTICO("En diagnóstico"),
@@ -83,7 +89,8 @@ data class RepairOrder(
     val deliveredAtMillis: Long? = null,
     val labels: List<OrderLabel> = emptyList(),
     val paymentStatus: PaymentStatus = PaymentStatus.PENDIENTE,
-    val advancePaymentAmount: Double = 0.0
+    val advancePaymentAmount: Double = 0.0,
+    val ownershipDeclared: Boolean = true
 ) {
     val netProfit: Double
         get() = estimatedBudget - internalPartCost

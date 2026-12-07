@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AccessTime
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDone
@@ -39,6 +40,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SimCard
 import androidx.compose.material.icons.filled.Smartphone
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.VerifiedUser
@@ -85,6 +87,7 @@ import com.example.model.CheckStatus
 import com.example.model.OrderStatus
 import com.example.model.RepairOrder
 import com.example.model.SparePart
+import com.example.model.OWNERSHIP_FRP_DISCLAIMER_TEXT
 import com.example.model.WARRANTY_CONDITIONS_TEXT
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.AmberWarningContainer
@@ -112,6 +115,9 @@ import com.example.ui.theme.TechCyanSecondary
 import com.example.ui.theme.WorkshopSurface
 import com.example.sync.CloudSyncConfig
 import com.example.sync.CloudSyncUiState
+import com.example.sync.ProLockedFeature
+import com.example.sync.SupabaseAuthSession
+import com.example.sync.VipLicenseState
 import com.example.updater.ReleaseInfo
 import com.example.updater.UpdateState
 import com.example.util.Formatters
@@ -376,6 +382,11 @@ fun WarrantyConditionsCard(modifier: Modifier = Modifier) {
                     style = MaterialTheme.typography.bodyMedium,
                     color = OnAmberContainer
                 )
+                Text(
+                    text = OWNERSHIP_FRP_DISCLAIMER_TEXT,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = OnAmberContainer.copy(alpha = 0.9f)
+                )
             }
         }
     }
@@ -390,6 +401,10 @@ fun SettingsDialog(
     alertTestFeedback: String?,
     cloudSyncConfig: CloudSyncConfig = CloudSyncConfig(),
     cloudSyncState: CloudSyncUiState = CloudSyncUiState.Idle,
+    authSession: SupabaseAuthSession = SupabaseAuthSession(),
+    vipLicense: VipLicenseState = VipLicenseState(),
+    onOpenAccountVip: (AccountVipTab, ProLockedFeature?) -> Unit = { _, _ -> },
+    onSaveVipPurchaseUrl: (String) -> Unit = {},
     onSaveCloudConfig: (String, String, String) -> Unit = { _, _, _ -> },
     onTestAndSyncNow: (String, String, String) -> Unit = { _, _, _ -> },
     onToggleAlertsEnabled: (Boolean) -> Unit,
@@ -412,6 +427,10 @@ fun SettingsDialog(
     var tallerIdInput by remember(cloudSyncConfig.tallerId) {
         mutableStateOf(cloudSyncConfig.tallerId)
     }
+    var vipPurchaseUrlInput by remember(cloudSyncConfig.vipPurchaseUrl) {
+        mutableStateOf(cloudSyncConfig.vipPurchaseUrl)
+    }
+    val isVipActive = vipLicense.isCurrentlyActive()
 
     if (showTimePicker) {
         val timePickerState = rememberTimePickerState(
@@ -477,6 +496,122 @@ fun SettingsDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                Surface(
+                    color = if (isVipActive) EmeraldGreenContainer.copy(alpha = 0.7f) else CobaltContainer.copy(alpha = 0.55f),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, if (isVipActive) EmeraldGreen else CobaltPrimary.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.AccountCircle,
+                                    contentDescription = null,
+                                    tint = CobaltPrimary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Column {
+                                    Text(
+                                        text = "Mi Cuenta TallerFix (Respaldo en la Nube)",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = InkPrimary
+                                    )
+                                    Text(
+                                        text = if (authSession.isLoggedIn) authSession.email else "Recupera tus datos y licencia al reinstalar",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = InkSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            ProBadgePill(label = if (isVipActive) "VIP ✓" else "PRO")
+                        }
+
+                        Text(
+                            text = "${vipLicense.statusHeadline()} • ${vipLicense.statusDetail()}",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isVipActive) OnEmeraldContainer else OnCobaltContainer
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                onClick = {
+                                    onSaveCloudConfig(supabaseUrlInput, supabaseKeyInput, tallerIdInput)
+                                    onSaveVipPurchaseUrl(vipPurchaseUrlInput)
+                                    onDismiss()
+                                    onOpenAccountVip(AccountVipTab.ACCOUNT, null)
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = CobaltPrimary,
+                                    contentColor = Color.White
+                                ),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(44.dp)
+                                    .testTag("settings_open_account_button")
+                            ) {
+                                Text(
+                                    text = if (authSession.isLoggedIn) "Mi Cuenta" else "Iniciar sesión",
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    onSaveCloudConfig(supabaseUrlInput, supabaseKeyInput, tallerIdInput)
+                                    onSaveVipPurchaseUrl(vipPurchaseUrlInput)
+                                    onDismiss()
+                                    onOpenAccountVip(AccountVipTab.VIP, null)
+                                },
+                                border = BorderStroke(1.dp, CobaltPrimary),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(44.dp)
+                                    .testTag("settings_open_vip_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Star,
+                                    contentDescription = null,
+                                    tint = CobaltPrimary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = if (isVipActive) "Estado VIP" else "Activar VIP",
+                                    fontWeight = FontWeight.Bold,
+                                    color = CobaltPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = InkOutline.copy(alpha = 0.6f))
+
                 Surface(
                     color = SlateNeutralContainer,
                     shape = RoundedCornerShape(12.dp),
@@ -669,13 +804,21 @@ fun SettingsDialog(
                                 tint = CobaltPrimary,
                                 modifier = Modifier.size(20.dp)
                             )
-                            Column {
-                                Text(
-                                    text = "Nube / Sincronización Multi-dispositivo",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = InkPrimary
-                                )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = "Nube / Sincronización",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = InkPrimary
+                                    )
+                                    if (!isVipActive) {
+                                        ProBadgePill(label = "PRO")
+                                    }
+                                }
                                 Text(
                                     text = "Sincroniza tus datos con Supabase manteniendo el modo 100% offline.",
                                     style = MaterialTheme.typography.bodySmall,
@@ -730,11 +873,30 @@ fun SettingsDialog(
                                 .testTag("cloud_taller_id_input")
                         )
 
+                        OutlinedTextField(
+                            value = vipPurchaseUrlInput,
+                            onValueChange = { vipPurchaseUrlInput = it },
+                            label = { Text("Enlace de pago o WhatsApp VIP (opcional)") },
+                            placeholder = { Text("https://wa.me/...") },
+                            singleLine = true,
+                            colors = fieldColors,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("vip_purchase_url_input")
+                        )
+
                         val isSyncing = cloudSyncState is CloudSyncUiState.Syncing
                         Button(
                             onClick = {
                                 onSaveCloudConfig(supabaseUrlInput, supabaseKeyInput, tallerIdInput)
-                                onTestAndSyncNow(supabaseUrlInput, supabaseKeyInput, tallerIdInput)
+                                onSaveVipPurchaseUrl(vipPurchaseUrlInput)
+                                if (isVipActive) {
+                                    onTestAndSyncNow(supabaseUrlInput, supabaseKeyInput, tallerIdInput)
+                                } else {
+                                    onDismiss()
+                                    onOpenAccountVip(AccountVipTab.VIP, ProLockedFeature.CLOUD_AUTO_SYNC)
+                                }
                             },
                             enabled = !isSyncing,
                             colors = ButtonDefaults.buttonColors(
@@ -936,6 +1098,7 @@ fun SettingsDialog(
             TextButton(
                 onClick = {
                     onSaveCloudConfig(supabaseUrlInput, supabaseKeyInput, tallerIdInput)
+                    onSaveVipPurchaseUrl(vipPurchaseUrlInput)
                     onDismiss()
                 }
             ) {

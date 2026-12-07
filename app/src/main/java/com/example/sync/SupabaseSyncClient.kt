@@ -11,11 +11,17 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 sealed class SupabaseResult<out T> {
     data class Success<T>(val data: T) : SupabaseResult<T>()
     data class Failure(val httpCode: Int?, val message: String) : SupabaseResult<Nothing>()
+}
+
+sealed interface AuthAttemptResult {
+    data class Authenticated(val session: SupabaseAuthSession) : AuthAttemptResult
+    data class PendingEmailConfirmation(val email: String, val message: String) : AuthAttemptResult
 }
 
 class SupabaseSyncClient(
@@ -36,6 +42,13 @@ class SupabaseSyncClient(
         Types.newParameterizedType(List::class.java, RemoteCashMovementDto::class.java)
     ).serializeNulls()
 
+    private val licenseListAdapter: JsonAdapter<List<RemoteLicenseDto>> = moshi.adapter<List<RemoteLicenseDto>>(
+        Types.newParameterizedType(List::class.java, RemoteLicenseDto::class.java)
+    )
+
+    private val authResponseAdapter: JsonAdapter<SupabaseAuthResponseDto> =
+        moshi.adapter(SupabaseAuthResponseDto::class.java)
+
     private val mapAdapter: JsonAdapter<Map<String, Any?>> = moshi.adapter(
         Types.newParameterizedType(Map::class.java, String::class.java, Any::class.java)
     )
@@ -46,55 +59,344 @@ class SupabaseSyncClient(
             return "La Supabase URL no es válida (debe iniciar con https://)."
         }
         if (config.normalizedKey.isBlank()) {
-            return "Falta la Supabase Anon Key. Pégala en Ajustes para sincronizar."
+            return "Falta la Supabase Anon Key. Pégala en Ajustes para continuar."
         }
         return null
     }
 
+    suspend fun signUp(
+        config: CloudSyncConfig,
+        email: String,
+        password: String
+    ): SupabaseResult<AuthAttemptResult> {
+        validateConfig(config)?.let { return SupabaseResult.Failure(null, it) }
+        val cleanEmail = email.trim()
+        if (cleanEmail.isBlank() || !cleanEmail.contains("@")) {
+            return SupabaseResult.Failure(null, "Ingresa un email válido.")
+        }
+        if (password.length < 6) {
+            return SupabaseResult.Failure(null, "La contraseña debe tener al menos 6 caracteres.")
+        }
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val url = "${config.normalizedUrl}/auth/v1/signup"
+                val key = config.normalizedKey
+                val jsonBody = mapAdapter.toJson(mapOf("email" to cleanEmail, "password" to password))
+                val request = Request.Builder()
+                    .url(url)
+                    .post(jsonBody.toRequestBody(jsonMediaType))
+                    .header("apikey", key)
+                    .header("Content-Type", "application/json")
+                    .header("Accept", "application/json")
+                    .build()
+
+                client.newCall(request).execute().use { response ->
+                    val bodyStr = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        SupabaseResult.Failure(
+                            httpCode = response.code,
+                            message = formatAuthHttpError(response.code, bodyStr)
+                        )
+                    } else {
+                        val parsed = runCatching { authResponseAdapter.fromJson(bodyStr) }.getOrNull()
+                        val token = parsed?.accessToken?.trim().orEmpty()
+                        val uid = parsed?.user?.id?.trim()?.ifBlank { null }
+                            ?: parsed?.id?.trim().orEmpty()
+                        val resolvedEmail = parsed?.user?.email?.trim()?.ifBlank { null }
+                            ?: parsed?.email?.trim()?.ifBlank { null }
+                            ?: cleanEmail
+                        if (token.isNotBlank() && uid.isNotBlank()) {
+                            SupabaseResult.Success(
+                                AuthAttemptResult.Authenticated(
+                                    SupabaseAuthSession(
+                                        accessToken = token,
+                                        refreshToken = parsed?.refreshToken?.trim().orEmpty(),
+                                        userId = uid,
+                                        email = resolvedEmail,
+                                        loggedInAtMillis = System.currentTimeMillis()
+                                    )
+                                )
+                            )
+                        } else {
+                            SupabaseResult.Success(
+                                AuthAttemptResult.PendingEmailConfirmation(
+                                    email = resolvedEmail,
+                                    message = "Cuenta creada. Si tu proyecto exige confirmación, revisa tu email y luego inicia sesión."
+                                )
+                            )
+                        }
+                    }
+                }
+            }.getOrElse { err ->
+                SupabaseResult.Failure(
+                    httpCode = null,
+                    message = "Sin conexión al crear cuenta: ${err.localizedMessage ?: "error de red"}"
+                )
+            }
+        }
+    }
+
+    suspend fun signIn(
+        config: CloudSyncConfig,
+        email: String,
+        password: String
+    ): SupabaseResult<SupabaseAuthSession> {
+        validateConfig(config)?.let { return SupabaseResult.Failure(null, it) }
+        val cleanEmail = email.trim()
+        if (cleanEmail.isBlank() || password.isBlank()) {
+            return SupabaseResult.Failure(null, "Ingresa tu email y contraseña.")
+        }
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val url = "${config.normalizedUrl}/auth/v1/token?grant_type=password"
+                val key = config.normalizedKey
+                val jsonBody = mapAdapter.toJson(mapOf("email" to cleanEmail, "password" to password))
+                val request = Request.Builder()
+                    .url(url)
+                    .post(jsonBody.toRequestBody(jsonMediaType))
+                    .header("apikey", key)
+                    .header("Content-Type", "application/json")
+                    .header("Accept", "application/json")
+                    .build()
+
+                client.newCall(request).execute().use { response ->
+                    val bodyStr = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        SupabaseResult.Failure(
+                            httpCode = response.code,
+                            message = formatAuthHttpError(response.code, bodyStr)
+                        )
+                    } else {
+                        val parsed = runCatching { authResponseAdapter.fromJson(bodyStr) }.getOrNull()
+                        val token = parsed?.accessToken?.trim().orEmpty()
+                        val uid = parsed?.user?.id?.trim().orEmpty()
+                        val resolvedEmail = parsed?.user?.email?.trim()?.ifBlank { null } ?: cleanEmail
+                        if (token.isBlank() || uid.isBlank()) {
+                            SupabaseResult.Failure(
+                                httpCode = response.code,
+                                message = "Respuesta de sesión inválida desde Supabase Auth."
+                            )
+                        } else {
+                            SupabaseResult.Success(
+                                SupabaseAuthSession(
+                                    accessToken = token,
+                                    refreshToken = parsed?.refreshToken?.trim().orEmpty(),
+                                    userId = uid,
+                                    email = resolvedEmail,
+                                    loggedInAtMillis = System.currentTimeMillis()
+                                )
+                            )
+                        }
+                    }
+                }
+            }.getOrElse { err ->
+                SupabaseResult.Failure(
+                    httpCode = null,
+                    message = "Sin conexión al iniciar sesión: ${err.localizedMessage ?: "error de red"}"
+                )
+            }
+        }
+    }
+
+    suspend fun fetchLicenseByCode(
+        config: CloudSyncConfig,
+        codigo: String,
+        accessToken: String? = null
+    ): SupabaseResult<List<RemoteLicenseDto>> {
+        validateConfig(config)?.let { return SupabaseResult.Failure(null, it) }
+        val cleanCode = codigo.trim().uppercase(Locale.ROOT)
+        if (cleanCode.isBlank()) {
+            return SupabaseResult.Failure(null, "Ingresa un Código de Activación.")
+        }
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val encodedCode = URLEncoder.encode(cleanCode, StandardCharsets.UTF_8.name())
+                val url = "${config.normalizedUrl}/rest/v1/${CloudSyncDefaults.TABLE_LICENCIAS}?codigo=eq.$encodedCode&select=*"
+                val key = config.normalizedKey
+                val bearer = accessToken?.takeIf { it.isNotBlank() } ?: key
+                val request = Request.Builder()
+                    .url(url)
+                    .get()
+                    .header("apikey", key)
+                    .header("Authorization", "Bearer $bearer")
+                    .header("Accept", "application/json")
+                    .build()
+
+                client.newCall(request).execute().use { response ->
+                    val bodyStr = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        SupabaseResult.Failure(
+                            httpCode = response.code,
+                            message = formatHttpError(response.code, CloudSyncDefaults.TABLE_LICENCIAS, bodyStr)
+                        )
+                    } else {
+                        val parsed = if (bodyStr.isBlank()) emptyList() else licenseListAdapter.fromJson(bodyStr).orEmpty()
+                        SupabaseResult.Success(parsed)
+                    }
+                }
+            }.getOrElse { err ->
+                SupabaseResult.Failure(
+                    httpCode = null,
+                    message = "Sin conexión al verificar licencia: ${err.localizedMessage ?: "error de red"}"
+                )
+            }
+        }
+    }
+
+    suspend fun fetchActiveLicensesByUserId(
+        config: CloudSyncConfig,
+        userId: String,
+        accessToken: String? = null
+    ): SupabaseResult<List<RemoteLicenseDto>> {
+        validateConfig(config)?.let { return SupabaseResult.Failure(null, it) }
+        val cleanUid = userId.trim()
+        if (cleanUid.isBlank()) return SupabaseResult.Success(emptyList())
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val encodedUid = URLEncoder.encode(cleanUid, StandardCharsets.UTF_8.name())
+                val url = "${config.normalizedUrl}/rest/v1/${CloudSyncDefaults.TABLE_LICENCIAS}?user_id=eq.$encodedUid&activa=eq.true&select=*"
+                val key = config.normalizedKey
+                val bearer = accessToken?.takeIf { it.isNotBlank() } ?: key
+                val request = Request.Builder()
+                    .url(url)
+                    .get()
+                    .header("apikey", key)
+                    .header("Authorization", "Bearer $bearer")
+                    .header("Accept", "application/json")
+                    .build()
+
+                client.newCall(request).execute().use { response ->
+                    val bodyStr = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        SupabaseResult.Failure(
+                            httpCode = response.code,
+                            message = formatHttpError(response.code, CloudSyncDefaults.TABLE_LICENCIAS, bodyStr)
+                        )
+                    } else {
+                        val parsed = if (bodyStr.isBlank()) emptyList() else licenseListAdapter.fromJson(bodyStr).orEmpty()
+                        SupabaseResult.Success(parsed)
+                    }
+                }
+            }.getOrElse { err ->
+                SupabaseResult.Failure(
+                    httpCode = null,
+                    message = "Sin conexión al consultar licencias: ${err.localizedMessage ?: "error de red"}"
+                )
+            }
+        }
+    }
+
+    suspend fun claimLicenseForUser(
+        config: CloudSyncConfig,
+        codigo: String,
+        userId: String,
+        accessToken: String? = null
+    ): SupabaseResult<Unit> {
+        validateConfig(config)?.let { return SupabaseResult.Failure(null, it) }
+        val cleanCode = codigo.trim().uppercase(Locale.ROOT)
+        val cleanUid = userId.trim()
+        if (cleanCode.isBlank() || cleanUid.isBlank()) {
+            return SupabaseResult.Failure(null, "Faltan datos de usuario o código para vincular la licencia.")
+        }
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val encodedCode = URLEncoder.encode(cleanCode, StandardCharsets.UTF_8.name())
+                val url = "${config.normalizedUrl}/rest/v1/${CloudSyncDefaults.TABLE_LICENCIAS}?codigo=eq.$encodedCode"
+                val key = config.normalizedKey
+                val bearer = accessToken?.takeIf { it.isNotBlank() } ?: key
+                val jsonBody = mapAdapter.toJson(mapOf("user_id" to cleanUid))
+                val request = Request.Builder()
+                    .url(url)
+                    .patch(jsonBody.toRequestBody(jsonMediaType))
+                    .header("Prefer", "return=representation")
+                    .header("apikey", key)
+                    .header("Authorization", "Bearer $bearer")
+                    .header("Content-Type", "application/json")
+                    .build()
+
+                client.newCall(request).execute().use { response ->
+                    val bodyStr = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        SupabaseResult.Failure(
+                            httpCode = response.code,
+                            message = formatHttpError(response.code, CloudSyncDefaults.TABLE_LICENCIAS, bodyStr)
+                        )
+                    } else {
+                        SupabaseResult.Success(Unit)
+                    }
+                }
+            }.getOrElse { err ->
+                SupabaseResult.Failure(
+                    httpCode = null,
+                    message = "Sin conexión al vincular licencia: ${err.localizedMessage ?: "error de red"}"
+                )
+            }
+        }
+    }
+
     suspend fun upsertOrders(
         config: CloudSyncConfig,
-        items: List<RemoteOrderDto>
+        items: List<RemoteOrderDto>,
+        accessToken: String? = null
     ): SupabaseResult<Unit> = upsertJson(
         config = config,
         table = CloudSyncDefaults.TABLE_ORDENES,
         jsonBody = orderListAdapter.toJson(items),
-        isEmpty = items.isEmpty()
+        isEmpty = items.isEmpty(),
+        accessToken = accessToken
     )
 
     suspend fun upsertSpareParts(
         config: CloudSyncConfig,
-        items: List<RemoteSparePartDto>
+        items: List<RemoteSparePartDto>,
+        accessToken: String? = null
     ): SupabaseResult<Unit> = upsertJson(
         config = config,
         table = CloudSyncDefaults.TABLE_REPUESTOS,
         jsonBody = partListAdapter.toJson(items),
-        isEmpty = items.isEmpty()
+        isEmpty = items.isEmpty(),
+        accessToken = accessToken
     )
 
     suspend fun upsertCashMovements(
         config: CloudSyncConfig,
-        items: List<RemoteCashMovementDto>
+        items: List<RemoteCashMovementDto>,
+        accessToken: String? = null
     ): SupabaseResult<Unit> = upsertJson(
         config = config,
         table = CloudSyncDefaults.TABLE_CAJA_MOVIMIENTOS,
         jsonBody = movementListAdapter.toJson(items),
-        isEmpty = items.isEmpty()
+        isEmpty = items.isEmpty(),
+        accessToken = accessToken
     )
 
-    suspend fun fetchOrders(config: CloudSyncConfig): SupabaseResult<List<RemoteOrderDto>> =
-        fetchList(config, CloudSyncDefaults.TABLE_ORDENES, orderListAdapter)
+    suspend fun fetchOrders(
+        config: CloudSyncConfig,
+        accessToken: String? = null,
+        userId: String? = null
+    ): SupabaseResult<List<RemoteOrderDto>> =
+        fetchList(config, CloudSyncDefaults.TABLE_ORDENES, orderListAdapter, accessToken, userId)
 
-    suspend fun fetchSpareParts(config: CloudSyncConfig): SupabaseResult<List<RemoteSparePartDto>> =
-        fetchList(config, CloudSyncDefaults.TABLE_REPUESTOS, partListAdapter)
+    suspend fun fetchSpareParts(
+        config: CloudSyncConfig,
+        accessToken: String? = null,
+        userId: String? = null
+    ): SupabaseResult<List<RemoteSparePartDto>> =
+        fetchList(config, CloudSyncDefaults.TABLE_REPUESTOS, partListAdapter, accessToken, userId)
 
-    suspend fun fetchCashMovements(config: CloudSyncConfig): SupabaseResult<List<RemoteCashMovementDto>> =
-        fetchList(config, CloudSyncDefaults.TABLE_CAJA_MOVIMIENTOS, movementListAdapter)
+    suspend fun fetchCashMovements(
+        config: CloudSyncConfig,
+        accessToken: String? = null,
+        userId: String? = null
+    ): SupabaseResult<List<RemoteCashMovementDto>> =
+        fetchList(config, CloudSyncDefaults.TABLE_CAJA_MOVIMIENTOS, movementListAdapter, accessToken, userId)
 
     private suspend fun upsertJson(
         config: CloudSyncConfig,
         table: String,
         jsonBody: String,
-        isEmpty: Boolean
+        isEmpty: Boolean,
+        accessToken: String? = null
     ): SupabaseResult<Unit> {
         if (isEmpty) return SupabaseResult.Success(Unit)
         validateConfig(config)?.let { err ->
@@ -104,12 +406,13 @@ class SupabaseSyncClient(
             runCatching {
                 val url = "${config.normalizedUrl}/rest/v1/$table"
                 val key = config.normalizedKey
+                val bearer = accessToken?.takeIf { it.isNotBlank() } ?: key
                 val request = Request.Builder()
                     .url(url)
                     .post(jsonBody.toRequestBody(jsonMediaType))
                     .header("Prefer", "resolution=merge-duplicates")
                     .header("apikey", key)
-                    .header("Authorization", "Bearer $key")
+                    .header("Authorization", "Bearer $bearer")
                     .header("Content-Type", "application/json")
                     .build()
 
@@ -136,7 +439,9 @@ class SupabaseSyncClient(
     private suspend fun <T> fetchList(
         config: CloudSyncConfig,
         table: String,
-        adapter: JsonAdapter<List<T>>
+        adapter: JsonAdapter<List<T>>,
+        accessToken: String? = null,
+        userId: String? = null
     ): SupabaseResult<List<T>> {
         validateConfig(config)?.let { err ->
             return SupabaseResult.Failure(httpCode = null, message = err)
@@ -144,31 +449,54 @@ class SupabaseSyncClient(
         return withContext(Dispatchers.IO) {
             runCatching {
                 val encodedTaller = URLEncoder.encode(config.normalizedTallerId, StandardCharsets.UTF_8.name())
-                val url = "${config.normalizedUrl}/rest/v1/$table?taller_id=eq.$encodedTaller&select=*"
+                val cleanUid = userId?.trim().orEmpty()
                 val key = config.normalizedKey
-                val request = Request.Builder()
-                    .url(url)
-                    .get()
-                    .header("apikey", key)
-                    .header("Authorization", "Bearer $key")
-                    .header("Accept", "application/json")
-                    .build()
+                val bearer = accessToken?.takeIf { it.isNotBlank() } ?: key
 
-                client.newCall(request).execute().use { response ->
-                    val bodyStr = response.body?.string().orEmpty()
-                    if (!response.isSuccessful) {
-                        SupabaseResult.Failure(
-                            httpCode = response.code,
-                            message = formatHttpError(response.code, table, bodyStr)
-                        )
-                    } else {
-                        val parsed = if (bodyStr.isBlank()) {
-                            emptyList()
-                        } else {
-                            adapter.fromJson(bodyStr).orEmpty()
-                        }
-                        SupabaseResult.Success(parsed)
+                val primaryUrl = if (cleanUid.isNotBlank()) {
+                    val encodedUid = URLEncoder.encode(cleanUid, StandardCharsets.UTF_8.name())
+                    "${config.normalizedUrl}/rest/v1/$table?or=(user_id.eq.$encodedUid,taller_id.eq.$encodedTaller)&select=*"
+                } else {
+                    "${config.normalizedUrl}/rest/v1/$table?taller_id=eq.$encodedTaller&select=*"
+                }
+                val fallbackUrl = "${config.normalizedUrl}/rest/v1/$table?taller_id=eq.$encodedTaller&select=*"
+
+                fun executeFetch(targetUrl: String): Pair<Int, String> {
+                    val request = Request.Builder()
+                        .url(targetUrl)
+                        .get()
+                        .header("apikey", key)
+                        .header("Authorization", "Bearer $bearer")
+                        .header("Accept", "application/json")
+                        .build()
+                    return client.newCall(request).execute().use { response ->
+                        response.code to response.body?.string().orEmpty()
                     }
+                }
+
+                var (code, bodyStr) = executeFetch(primaryUrl)
+                if (code !in 200..299 &&
+                    cleanUid.isNotBlank() &&
+                    (code == 400 || code == 404) &&
+                    bodyStr.contains("user_id", ignoreCase = true)
+                ) {
+                    val fallbackRes = executeFetch(fallbackUrl)
+                    code = fallbackRes.first
+                    bodyStr = fallbackRes.second
+                }
+
+                if (code !in 200..299) {
+                    SupabaseResult.Failure(
+                        httpCode = code,
+                        message = formatHttpError(code, table, bodyStr)
+                    )
+                } else {
+                    val parsed = if (bodyStr.isBlank()) {
+                        emptyList()
+                    } else {
+                        adapter.fromJson(bodyStr).orEmpty()
+                    }
+                    SupabaseResult.Success(parsed)
                 }
             }.getOrElse { err ->
                 SupabaseResult.Failure(
@@ -179,18 +507,23 @@ class SupabaseSyncClient(
         }
     }
 
-    private fun formatHttpError(code: Int, table: String, body: String): String {
-        val parsedMsg = runCatching {
-            if (body.isBlank()) null
-            else {
-                val map = mapAdapter.fromJson(body)
-                (map?.get("message") as? String)
-                    ?: (map?.get("error_description") as? String)
-                    ?: (map?.get("error") as? String)
-                    ?: (map?.get("hint") as? String)
-            }
-        }.getOrNull()
+    private fun formatAuthHttpError(code: Int, body: String): String {
+        val parsedMsg = extractJsonMessage(body)
+        val lower = parsedMsg.orEmpty().lowercase(Locale.ROOT)
+        val hint = when {
+            lower.contains("invalid login credentials") -> "Email o contraseña incorrectos."
+            lower.contains("email not confirmed") -> "Confirma tu email antes de iniciar sesión."
+            lower.contains("user already registered") -> "Ya existe una cuenta registrada con ese email."
+            lower.contains("password") && lower.contains("6") -> "La contraseña debe tener al menos 6 caracteres."
+            !parsedMsg.isNullOrBlank() -> parsedMsg
+            code == 401 || code == 403 -> "Anon Key inválida para Supabase Auth."
+            else -> body.take(120).ifBlank { "Error de autenticación" }
+        }
+        return "Error Auth HTTP $code: $hint"
+    }
 
+    private fun formatHttpError(code: Int, table: String, body: String): String {
+        val parsedMsg = extractJsonMessage(body)
         val hint = when {
             !parsedMsg.isNullOrBlank() -> parsedMsg
             code == 401 || code == 403 -> "Anon Key inválida o políticas RLS bloqueando '$table'"
@@ -199,6 +532,18 @@ class SupabaseSyncClient(
         }
         return "Error HTTP $code ($table): $hint"
     }
+
+    private fun extractJsonMessage(body: String): String? = runCatching {
+        if (body.isBlank()) null
+        else {
+            val map = mapAdapter.fromJson(body)
+            (map?.get("msg") as? String)
+                ?: (map?.get("message") as? String)
+                ?: (map?.get("error_description") as? String)
+                ?: (map?.get("error") as? String)
+                ?: (map?.get("hint") as? String)
+        }
+    }.getOrNull()
 
     companion object {
         fun defaultClient(): OkHttpClient = OkHttpClient.Builder()

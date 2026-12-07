@@ -1188,3 +1188,191 @@ textarea {
   border-color: #FCA5A5;
   color: #991B1B;
 }
+
+/* FRP Prevention & Official Account Recovery */
+.ownership-card {
+  background: #ECFDF5;
+  border-color: #6EE7B7;
+}
+
+.ownership-checkbox-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.ownership-checkbox-row input[type="checkbox"] {
+  width: 22px;
+  height: 22px;
+  margin-top: 2px;
+  accent-color: var(--emerald);
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.frp-hero-card {
+  background: #EFF6FF;
+  border-color: #93C5FD;
+}
+
+.frp-alert-24h {
+  background: var(--amber-soft);
+  border: 1.5px solid #F59E0B;
+  color: #78350F;
+  border-radius: 12px;
+  padding: 12px;
+  font-size: 0.88rem;
+  font-weight: 800;
+}
+
+.frp-brand-card {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 0.88rem;
+}
+
+.frp-brand-card.frp-brand-mandatory {
+  background: #EFF6FF;
+  border-color: #93C5FD;
+}
+
+/* Account, VIP & PRO Feature Lock Styles */
+.badge-pro {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  background: linear-gradient(135deg, #FEF3C7 0%, #FDE68A 100%);
+  border: 1px solid #F59E0B;
+  color: #78350F;
+  font-size: 0.68rem;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  padding: 2px 7px;
+  border-radius: 999px;
+  text-transform: uppercase;
+  line-height: 1.25;
+  flex-shrink: 0;
+}
+
+.topbar-account-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  background: rgba(251, 191, 36, 0.16);
+  color: #FDE68A;
+  font-size: 0.74rem;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, transform 0.1s ease;
+}
+
+.topbar-account-btn:hover {
+  background: rgba(251, 191, 36, 0.28);
+}
+
+.topbar-account-btn.is-vip {
+  border-color: rgba(110, 231, 183, 0.55);
+  background: rgba(16, 185, 129, 0.22);
+  color: #A7F3D0;
+}
+
+.nav-pro-tag {
+  background: #FDE68A;
+  color: #78350F;
+  border: 1px solid #F59E0B;
+  font-size: 0.58rem;
+  font-weight: 900;
+  padding: 1px 5px;
+  border-radius: 999px;
+  letter-spacing: 0.03em;
+  margin-left: auto;
+}
+
+.bottom-nav-btn {
+  position: relative;
+}
+
+.bottom-nav-btn .nav-pro-tag-mini {
+  position: absolute;
+  top: 2px;
+  right: 6px;
+  background: #F59E0B;
+  color: #FFFFFF;
+  font-size: 0.52rem;
+  font-weight: 900;
+  padding: 1px 4px;
+  border-radius: 999px;
+  line-height: 1.1;
+}
+
+.account-status-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  background: linear-gradient(135deg, #F8FAFC 0%, #EFF6FF 100%);
+  border: 1px solid #BFDBFE;
+  box-shadow: var(--shadow);
+  cursor: pointer;
+}
+
+.account-status-strip.is-vip {
+  background: linear-gradient(135deg, #ECFDF5 0%, #FEF3C7 100%);
+  border-color: #F59E0B;
+}
+
+.pro-lock-card {
+  background: linear-gradient(180deg, #FFFBEB 0%, #FFFFFF 100%);
+  border: 1.5px solid #F59E0B;
+  border-radius: var(--radius);
+  padding: 22px 18px;
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  text-align: center;
+  align-items: center;
+}
+
+.pro-lock-icon {
+  width: 54px;
+  height: 54px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #FEF3C7 0%, #FDE68A 100%);
+  border: 1px solid #F59E0B;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.5rem;
+}
+
+.vip-active-card {
+  background: linear-gradient(135deg, #ECFDF5 0%, #FEF3C7 100%);
+  border: 1.5px solid #10B981;
+  border-radius: var(--radius);
+  padding: 14px;
+}
+
+.btn-vip-gold {
+  background: linear-gradient(135deg, #F59E0B 0%, #D97706 100%);
+  color: #FFFFFF;
+  border: none;
+  font-weight: 800;
+}
+
+.btn-vip-gold:hover {
+  background: linear-gradient(135deg, #D97706 0%, #B45309 100%);
+}
+

@@ -52,6 +52,7 @@ import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.PowerOff
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.ReportProblem
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SignalCellularAlt
 import androidx.compose.material.icons.filled.Speed
@@ -75,6 +76,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -97,8 +99,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.DiagnosticCategory
+import com.example.model.FrequentClient
 import com.example.model.TechnicianTip
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.AmberWarningContainer
@@ -133,11 +137,18 @@ fun DiagnosticScreen(
     onResetChecklist: () -> Unit,
     onSaveTip: (id: Long, category: DiagnosticCategory, title: String, content: String) -> Unit,
     onDeleteTip: (Long) -> Unit,
+    frequentClients: List<FrequentClient> = emptyList(),
+    orderClientPhone: String = "",
+    orderClientName: String = "",
     onBackClick: (() -> Unit)? = null,
     onOpenUpdatesClick: (() -> Unit)? = null,
     onOpenSettingsClick: (() -> Unit)? = null,
+    isLoggedIn: Boolean = false,
+    isVipActive: Boolean = false,
+    onOpenAccountVipClick: (() -> Unit)? = null,
     bottomBar: @Composable () -> Unit = {}
 ) {
+    var showFrpRecoveryTab by remember(uiState.orderContextCode) { mutableStateOf(false) }
     var editingTip by remember { mutableStateOf<TechnicianTip?>(null) }
     var showTipDialog by remember { mutableStateOf(false) }
     var pendingDeleteTip by remember { mutableStateOf<TechnicianTip?>(null) }
@@ -241,6 +252,14 @@ fun DiagnosticScreen(
                 },
                 actions = {
                     if (!isOrderContext) {
+                        if (onOpenAccountVipClick != null) {
+                            AccountVipTopBarPill(
+                                isLoggedIn = isLoggedIn,
+                                isVipActive = isVipActive,
+                                onClick = onOpenAccountVipClick
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                        }
                         if (onOpenUpdatesClick != null) {
                             IconButton(
                                 onClick = onOpenUpdatesClick,
@@ -339,6 +358,101 @@ fun DiagnosticScreen(
                     }
                 }
 
+                // Segmented Sub-Tab Switcher: Guías Técnicas vs Recuperación Google / iCloud (FRP)
+                item {
+                    Surface(
+                        color = WorkshopSurface,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, InkOutline),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            val guidesSelected = !showFrpRecoveryTab
+                            Surface(
+                                color = if (guidesSelected) CobaltPrimary else Color.Transparent,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { showFrpRecoveryTab = false }
+                                    .testTag("diag_tab_guides")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Lightbulb,
+                                        contentDescription = null,
+                                        tint = if (guidesSelected) Color.White else InkSecondary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Guías Técnicas (${DiagnosticCategory.entries.size})",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (guidesSelected) Color.White else InkSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+
+                            val frpSelected = showFrpRecoveryTab
+                            Surface(
+                                color = if (frpSelected) CobaltPrimary else Color.Transparent,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { showFrpRecoveryTab = true }
+                                    .testTag("diag_tab_frp_recovery")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Security,
+                                        contentDescription = null,
+                                        tint = if (frpSelected) Color.White else CobaltPrimary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Recuperación FRP",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (frpSelected) Color.White else InkPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (showFrpRecoveryTab) {
+                    item {
+                        FrpRecoveryAssistantSection(
+                            initialPhone = orderClientPhone,
+                            initialClientName = orderClientName,
+                            initialDeviceModel = uiState.orderDeviceModel.orEmpty(),
+                            frequentClients = frequentClients
+                        )
+                    }
+                } else {
                 // Category Selector Pills
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -454,6 +568,70 @@ fun DiagnosticScreen(
                                         style = MaterialTheme.typography.bodySmall,
                                         color = InkSecondary
                                     )
+                                }
+                            }
+                        }
+
+                        if (uiState.selectedCategory == DiagnosticCategory.SOFTWARE_FLASH) {
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = CobaltContainer),
+                                border = BorderStroke(1.dp, CobaltPrimary.copy(alpha = 0.5f)),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("software_frp_quick_card")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Security,
+                                            contentDescription = null,
+                                            tint = CobaltPrimary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        Text(
+                                            text = "Recuperación de Cuenta Google / iCloud (FRP)",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = OnCobaltContainer
+                                        )
+                                    }
+                                    Text(
+                                        text = "Guía interactiva de 4 pasos legítimos (PIN anterior, recuperación por SMS, alerta 24h y soporte oficial de marca).",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = OnCobaltContainer
+                                    )
+                                    Button(
+                                        onClick = { showFrpRecoveryTab = true },
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = CobaltPrimary,
+                                            contentColor = Color.White
+                                        ),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 48.dp)
+                                            .testTag("open_frp_assistant_from_software_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Security,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = "Abrir Asistente de Recuperación (4 pasos)",
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -982,6 +1160,7 @@ fun DiagnosticScreen(
                         }
                     }
                 }
+                } // end else !showFrpRecoveryTab
 
                 item {
                     Spacer(modifier = Modifier.height(12.dp))

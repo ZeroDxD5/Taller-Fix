@@ -20,6 +20,9 @@ import com.example.model.DiagnosticKnowledgeBase
 import com.example.model.DiagnosticMatcher
 import com.example.model.FrameVariantTag
 import com.example.model.FrequentClientSuggester
+import com.example.model.FrpRecoveryGuide
+import com.example.model.OWNERSHIP_DECLARATION_CHECKBOX_LABEL
+import com.example.model.OWNERSHIP_FRP_DISCLAIMER_TEXT
 import com.example.model.OrderCodeGenerator
 import com.example.model.OrderLabel
 import com.example.model.OrderStatus
@@ -37,18 +40,26 @@ import com.example.model.WorkshopTag
 import com.example.model.WorkshopTips
 import com.example.notifications.DeliveryAlertNotifier
 import com.example.notifications.DeliveryAlertScheduler
+import com.example.sync.AuthUiState
 import com.example.sync.CloudSyncConfig
 import com.example.sync.CloudSyncDefaults
 import com.example.sync.CloudSyncStore
 import com.example.sync.CloudSyncUiState
+import com.example.sync.LicenseValidationResult
+import com.example.sync.LicenseValidator
 import com.example.sync.LocalSyncDataSource
 import com.example.sync.PendingSyncQueue
+import com.example.sync.PlanLimits
 import com.example.sync.RemoteCashMovementDto
+import com.example.sync.RemoteLicenseDto
 import com.example.sync.RemoteOrderDto
 import com.example.sync.RemoteSparePartDto
+import com.example.sync.SupabaseAuthSession
 import com.example.sync.SupabaseResult
 import com.example.sync.SupabaseSyncClient
 import com.example.sync.SupabaseSyncManager
+import com.example.sync.VipLicenseState
+import com.example.sync.VipPurchaseLinkHelper
 import com.example.sync.toRemoteDto
 import com.example.ui.OnboardingContent
 import com.example.updater.GitHubUpdater
@@ -1078,12 +1089,18 @@ class TallerFixUnitTest {
     }
 
     private class InMemoryCloudSyncStore(
-        initialConfig: CloudSyncConfig = CloudSyncConfig()
+        initialConfig: CloudSyncConfig = CloudSyncConfig(),
+        initialAuthSession: SupabaseAuthSession = SupabaseAuthSession(),
+        initialVipLicense: VipLicenseState = VipLicenseState()
     ) : CloudSyncStore {
         private val configState = MutableStateFlow(initialConfig)
+        private val authSessionState = MutableStateFlow(initialAuthSession)
+        private val vipLicenseState = MutableStateFlow(initialVipLicense)
         private var queue = PendingSyncQueue()
 
         override val configFlow: Flow<CloudSyncConfig> = configState
+        override val authSessionFlow: Flow<SupabaseAuthSession> = authSessionState
+        override val vipLicenseFlow: Flow<VipLicenseState> = vipLicenseState
 
         override suspend fun getConfig(): CloudSyncConfig = configState.value
 
@@ -1095,11 +1112,35 @@ class TallerFixUnitTest {
             )
         }
 
+        override suspend fun saveVipPurchaseUrl(vipPurchaseUrl: String) {
+            configState.value = configState.value.copy(vipPurchaseUrl = vipPurchaseUrl.trim())
+        }
+
         override suspend fun updateLastSyncStatus(syncedAtMillis: Long, message: String) {
             configState.value = configState.value.copy(
                 lastSyncMillis = if (syncedAtMillis > 0L) syncedAtMillis else configState.value.lastSyncMillis,
                 lastSyncMessage = message
             )
+        }
+
+        override suspend fun getAuthSession(): SupabaseAuthSession = authSessionState.value
+
+        override suspend fun saveAuthSession(session: SupabaseAuthSession) {
+            authSessionState.value = session
+        }
+
+        override suspend fun clearAuthSession() {
+            authSessionState.value = SupabaseAuthSession()
+        }
+
+        override suspend fun getVipLicense(): VipLicenseState = vipLicenseState.value
+
+        override suspend fun saveVipLicense(license: VipLicenseState) {
+            vipLicenseState.value = license
+        }
+
+        override suspend fun clearVipLicense() {
+            vipLicenseState.value = VipLicenseState()
         }
 
         override suspend fun getPendingQueue(): PendingSyncQueue = queue
@@ -1330,5 +1371,373 @@ class TallerFixUnitTest {
         assertTrue(localData.orders.any { it.orderCode == "ORD-OFF1" })
         assertTrue(localData.orders.any { it.orderCode == "ORD-WEB1" })
         assertTrue("ordenes" in pushedTables)
+    }
+
+    @Test
+    fun frpRecoveryGuide_containsFourLegitimateStepsWithOfficialRecoveryAndBrands() {
+        val steps = FrpRecoveryGuide.steps
+        assertEquals(4, steps.size)
+        assertEquals("https://accounts.google.com/signin/recovery", FrpRecoveryGuide.GOOGLE_RECOVERY_URL)
+
+        // Step 1: PIN / Patrón anterior
+        assertTrue(steps[0].details.any { it.contains("Usar mi PIN", ignoreCase = true) })
+
+        // Step 2: Google recovery actions
+        assertTrue(steps[1].hasGoogleRecoveryActions)
+        assertFalse(steps[0].hasGoogleRecoveryActions)
+
+        // Step 3: 24-hour security alert
+        val warning = steps[2].highlightWarning.orEmpty()
+        assertTrue(warning.contains("24 horas", ignoreCase = true))
+
+        // Step 4: Official brand support requirements
+        val brandText = steps[3].brandSupportItems.joinToString(" ") { "${it.brand} ${it.detail}" }
+        assertTrue(brandText.contains("Factura", ignoreCase = true))
+        assertTrue(brandText.contains("DNI", ignoreCase = true))
+        assertTrue(brandText.contains("Samsung"))
+        assertTrue(brandText.contains("Motorola"))
+        assertTrue(brandText.contains("Xiaomi"))
+        assertTrue(brandText.contains("Apple"))
+    }
+
+    @Test
+    fun ownershipClause_appearsInWhatsAppReceipt_andRecoveryLinkMessageIncludesUrlAnd24hNote() {
+        assertEquals(
+            "Cliente declara titularidad y conoce sus claves de Google/iCloud",
+            OWNERSHIP_DECLARATION_CHECKBOX_LABEL
+        )
+        val order = RepairOrder(
+            id = 10L,
+            orderCode = "ORD-2026",
+            createdAtMillis = 1764800000000L,
+            clientName = "Lucas Pérez",
+            clientPhone = "1144556677",
+            deviceModel = "Samsung Galaxy A54",
+            reportedIssue = "Cambio de módulo",
+            estimatedDeliveryMillis = 1764886400000L,
+            estimatedBudget = 85000.0,
+            internalPartCost = 35000.0,
+            receptionCheck = emptyMap(),
+            status = OrderStatus.RECIBIDO,
+            repairNotes = "",
+            updatedAtMillis = 1764800000000L
+        )
+        assertTrue(order.ownershipDeclared)
+
+        val receiptMessage = WhatsAppHelper.buildReceiptMessage(order)
+        assertTrue(receiptMessage.contains(OWNERSHIP_FRP_DISCLAIMER_TEXT))
+        assertTrue(receiptMessage.contains("titular del equipo"))
+        assertTrue(receiptMessage.contains("Google/iCloud"))
+
+        val recoveryMessage = WhatsAppHelper.buildRecoveryLinkWhatsAppMessage(
+            clientName = "Lucas",
+            deviceModel = "Samsung A54"
+        )
+        assertTrue(recoveryMessage.contains("https://accounts.google.com/signin/recovery"))
+        assertTrue(recoveryMessage.contains("SIM"))
+        assertTrue(recoveryMessage.contains("24 horas"))
+    }
+
+    @Test
+    fun backupManager_roundTripsOwnershipDeclaredAndDefaultsMissingToTrue() {
+        val customOrder = RepairOrder(
+            id = 1L,
+            orderCode = "ORD-FRP1",
+            createdAtMillis = 1764800000000L,
+            clientName = "Marta",
+            clientPhone = "5491133445566",
+            deviceModel = "Moto G54",
+            reportedIssue = "Software",
+            estimatedDeliveryMillis = 1764886400000L,
+            estimatedBudget = 25000.0,
+            internalPartCost = 0.0,
+            receptionCheck = emptyMap(),
+            status = OrderStatus.RECIBIDO,
+            repairNotes = "",
+            updatedAtMillis = 1764800000000L,
+            ownershipDeclared = false
+        )
+        val json = BackupManager.serializeOrdersToJson(
+            orders = listOf(customOrder),
+            spareParts = emptyList(),
+            exportedAtMillis = 1764800000000L,
+            workshopTags = emptyList(),
+            cashMovements = emptyList()
+        )
+        val parsed = BackupManager.parseBackupFromJson(json).getOrThrow()
+        assertEquals(1, parsed.orders.size)
+        assertFalse(parsed.orders.first().ownershipDeclared)
+
+        val legacyJson = """
+            {
+              "schemaVersion": 2,
+              "app": "TallerFix",
+              "exportedAtMillis": 1764800000000,
+              "totalOrders": 1,
+              "orders": [
+                {
+                  "orderCode": "ORD-LEG",
+                  "createdAtMillis": 1764800000000,
+                  "clientName": "Old",
+                  "clientPhone": "1122334455",
+                  "deviceModel": "iPhone 11",
+                  "reportedIssue": "Batería",
+                  "estimatedDeliveryMillis": 1764886400000,
+                  "estimatedBudget": 50000.0,
+                  "internalPartCost": 10000.0,
+                  "status": "RECIBIDO",
+                  "updatedAtMillis": 1764800000000
+                }
+              ]
+            }
+        """.trimIndent()
+        val legacyParsed = BackupManager.parseBackupFromJson(legacyJson).getOrThrow()
+        assertEquals(1, legacyParsed.orders.size)
+        assertTrue(legacyParsed.orders.first().ownershipDeclared)
+    }
+
+    @Test
+    fun planLimits_allowsUpToFifteenActiveOrdersThenRequiresVip() {
+        val sampleOrders = (1..15).map { idx ->
+            RepairOrder(
+                id = idx.toLong(),
+                orderCode = "ORD-$idx",
+                createdAtMillis = 1764800000000L + idx,
+                clientName = "Cliente $idx",
+                clientPhone = "1122334455",
+                deviceModel = "Moto G",
+                reportedIssue = "Pantalla",
+                estimatedDeliveryMillis = 1764886400000L,
+                estimatedBudget = 10000.0,
+                internalPartCost = 2000.0,
+                receptionCheck = emptyMap(),
+                status = OrderStatus.RECIBIDO,
+                repairNotes = "",
+                updatedAtMillis = 1764800000000L
+            )
+        } + (16..20).map { idx ->
+            RepairOrder(
+                id = idx.toLong(),
+                orderCode = "ORD-$idx",
+                createdAtMillis = 1764800000000L + idx,
+                clientName = "Entregado $idx",
+                clientPhone = "1122334455",
+                deviceModel = "Samsung A14",
+                reportedIssue = "Batería",
+                estimatedDeliveryMillis = 1764886400000L,
+                estimatedBudget = 10000.0,
+                internalPartCost = 2000.0,
+                receptionCheck = emptyMap(),
+                status = OrderStatus.ENTREGADO,
+                repairNotes = "",
+                updatedAtMillis = 1764800000000L,
+                deliveredAtMillis = 1764800000000L
+            )
+        }
+
+        val activeCount = PlanLimits.countActiveOrders(sampleOrders)
+        assertEquals(15, activeCount)
+        assertTrue(PlanLimits.canCreateOrder(activeOrdersCount = 14, isVipActive = false))
+        assertFalse(PlanLimits.canCreateOrder(activeOrdersCount = activeCount, isVipActive = false))
+        assertTrue(PlanLimits.canCreateOrder(activeOrdersCount = activeCount, isVipActive = true))
+    }
+
+    @Test
+    fun licenseValidator_handlesLifetimeMonthlyExpiredInactiveAndOtherOwner() {
+        val now = 1767225600000L // 2026-01-01T00:00:00Z
+        val uid = "user-abc-123"
+
+        val lifetimeRow = RemoteLicenseDto(
+            codigo = "TALLER-VIP-LIFE",
+            tipo = "DE_POR_VIDA",
+            activa = true,
+            userId = null,
+            fechaVencimiento = null
+        )
+        val lifeRes = LicenseValidator.validateRow(lifetimeRow, uid, now)
+        assertTrue(lifeRes is LicenseValidationResult.Valid)
+        val lifeState = (lifeRes as LicenseValidationResult.Valid).license
+        assertTrue(lifeState.isLifetime)
+        assertTrue(lifeState.isCurrentlyActive(now))
+        assertEquals("Licencia De Por Vida", lifeState.statusDetail(now))
+
+        val monthlyRow = RemoteLicenseDto(
+            codigo = "TALLER-VIP-MES",
+            tipo = "MENSUAL",
+            activa = true,
+            userId = uid,
+            fechaVencimiento = "2026-02-01"
+        )
+        val monthRes = LicenseValidator.validateRow(monthlyRow, uid, now)
+        assertTrue(monthRes is LicenseValidationResult.Valid)
+        assertTrue((monthRes as LicenseValidationResult.Valid).license.isCurrentlyActive(now))
+
+        val expiredRow = monthlyRow.copy(fechaVencimiento = "2025-12-01")
+        assertTrue(LicenseValidator.validateRow(expiredRow, uid, now) is LicenseValidationResult.Invalid)
+
+        val inactiveRow = lifetimeRow.copy(activa = false)
+        assertTrue(LicenseValidator.validateRow(inactiveRow, uid, now) is LicenseValidationResult.Invalid)
+
+        val otherOwnerRow = lifetimeRow.copy(userId = "other-user-999")
+        assertTrue(LicenseValidator.validateRow(otherOwnerRow, uid, now) is LicenseValidationResult.Invalid)
+    }
+
+    @Test
+    fun supabaseSyncClient_authAndLicenseRequests_useExpectedEndpointsAndHeaders() = runBlocking {
+        val captured = mutableListOf<okhttp3.Request>()
+        val mockHttp = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val req = chain.request()
+                captured.add(req)
+                val path = req.url.encodedPath
+                val body = when {
+                    path.endsWith("/signup") || path.endsWith("/token") -> """
+                        {"access_token":"jwt-token-123","refresh_token":"ref-1","user":{"id":"uid-1","email":"taller@test.com"}}
+                    """.trimIndent()
+                    req.method == "GET" && path.endsWith("/licencias") -> """
+                        [{"codigo":"TALLER-VIP-2026","tipo":"VITALICIA","activa":true,"user_id":null,"fecha_vencimiento":null}]
+                    """.trimIndent()
+                    req.method == "PATCH" && path.endsWith("/licencias") -> """
+                        [{"codigo":"TALLER-VIP-2026","tipo":"VITALICIA","activa":true,"user_id":"uid-1","fecha_vencimiento":null}]
+                    """.trimIndent()
+                    else -> "[]"
+                }
+                Response.Builder()
+                    .request(req)
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(body.toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        val client = SupabaseSyncClient(client = mockHttp)
+        val config = CloudSyncConfig(
+            supabaseUrl = CloudSyncDefaults.DEFAULT_SUPABASE_URL,
+            supabaseAnonKey = "sb_publishable_demo_key",
+            tallerId = "mi_taller"
+        )
+
+        val signInRes = client.signIn(config, "taller@test.com", "secret123")
+        assertTrue(signInRes is SupabaseResult.Success)
+        val session = (signInRes as SupabaseResult.Success).data
+        assertEquals("uid-1", session.userId)
+        assertEquals("jwt-token-123", session.accessToken)
+        assertEquals("${CloudSyncDefaults.DEFAULT_SUPABASE_URL}/auth/v1/token?grant_type=password", captured[0].url.toString())
+        assertEquals("sb_publishable_demo_key", captured[0].header("apikey"))
+
+        val licFetchRes = client.fetchLicenseByCode(config, "TALLER-VIP-2026", session.accessToken)
+        assertTrue(licFetchRes is SupabaseResult.Success)
+        assertEquals("TALLER-VIP-2026", (licFetchRes as SupabaseResult.Success).data.first().codigo)
+        assertEquals("Bearer jwt-token-123", captured[1].header("Authorization"))
+
+        val claimRes = client.claimLicenseForUser(config, "TALLER-VIP-2026", "uid-1", session.accessToken)
+        assertTrue(claimRes is SupabaseResult.Success)
+        assertEquals("PATCH", captured[2].method)
+    }
+
+    @Test
+    fun supabaseSyncManager_signInRestoresVipAndCloudData_andGatesPushWhenFree() = runBlocking {
+        val store = InMemoryCloudSyncStore(
+            initialConfig = CloudSyncConfig(
+                supabaseUrl = CloudSyncDefaults.DEFAULT_SUPABASE_URL,
+                supabaseAnonKey = "sb_publishable_demo",
+                tallerId = "mi_taller"
+            )
+        )
+        val localData = InMemoryLocalSyncDataSource()
+        val mockHttp = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val req = chain.request()
+                val path = req.url.encodedPath
+                val body = when {
+                    path.endsWith("/token") -> """
+                        {"access_token":"jwt-user-1","refresh_token":"r1","user":{"id":"uid-1","email":"nico@taller.com"}}
+                    """.trimIndent()
+                    path.endsWith("/licencias") -> """
+                        [{"codigo":"VIP-LIFE-1","tipo":"DE_POR_VIDA","activa":true,"user_id":"uid-1","fecha_vencimiento":null}]
+                    """.trimIndent()
+                    path.endsWith("/ordenes") && req.method == "GET" -> """
+                        [
+                          {
+                            "id":"mi_taller__ORD-REC1",
+                            "taller_id":"mi_taller",
+                            "user_id":"uid-1",
+                            "order_code":"ORD-REC1",
+                            "created_at_millis":1764800100000,
+                            "updated_at_millis":1764800200000,
+                            "client_name":"Carlos",
+                            "client_phone":"5491122334455",
+                            "device_model":"iPhone 14",
+                            "reported_issue":"Batería",
+                            "estimated_delivery_millis":1764886400000,
+                            "estimated_budget":70000.0,
+                            "internal_part_cost":25000.0,
+                            "status":"EN_REPARACION",
+                            "repair_notes":"",
+                            "eliminado":false
+                          }
+                        ]
+                    """.trimIndent()
+                    else -> "[]"
+                }
+                Response.Builder()
+                    .request(req)
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(body.toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        val manager = SupabaseSyncManager(
+            store = store,
+            client = SupabaseSyncClient(client = mockHttp),
+            localData = localData
+        )
+
+        // Before signIn/VIP: manual VIP-gated sync refuses and pushOrderUpsert skips enqueue
+        val freeSync = manager.syncAll(requireVipForSync = true)
+        assertTrue(freeSync is CloudSyncUiState.Error)
+        val dummyOrder = RepairOrder(
+            id = 9L,
+            orderCode = "ORD-FREE",
+            createdAtMillis = 1764800000000L,
+            clientName = "Free",
+            clientPhone = "1122334455",
+            deviceModel = "Moto E",
+            reportedIssue = "Pin",
+            estimatedDeliveryMillis = 1764886400000L,
+            estimatedBudget = 15000.0,
+            internalPartCost = 3000.0,
+            receptionCheck = emptyMap(),
+            status = OrderStatus.RECIBIDO,
+            repairNotes = "",
+            updatedAtMillis = 1764800000000L
+        )
+        manager.pushOrderUpsert(dummyOrder)
+        assertTrue(store.getPendingQueue().orders.isEmpty())
+
+        // Sign in -> restores VIP license AND downloads cloud order ORD-REC1
+        val authRes = manager.signIn("nico@taller.com", "clave1234", nowMillis = 1767225600000L)
+        assertTrue(authRes is AuthUiState.Success)
+        assertTrue(manager.getAuthSession().isLoggedIn)
+        assertTrue(manager.getVipLicense().isCurrentlyActive(1767225600000L))
+        assertTrue(localData.orders.any { it.orderCode == "ORD-REC1" })
+    }
+
+    @Test
+    fun vipPurchaseLinkHelper_buildsHttpsOrWhatsAppFallback() {
+        assertEquals(
+            "https://mpago.la/tallerfix-vip",
+            VipPurchaseLinkHelper.buildTargetUrl("https://mpago.la/tallerfix-vip")
+        )
+        val waPhoneUrl = VipPurchaseLinkHelper.buildTargetUrl("+54 9 11 2753-7869")
+        assertTrue(waPhoneUrl.startsWith("https://api.whatsapp.com/send?phone=5491127537869&text="))
+
+        val waFallbackUrl = VipPurchaseLinkHelper.buildTargetUrl("")
+        assertTrue(waFallbackUrl.startsWith("https://api.whatsapp.com/send?text="))
     }
 }

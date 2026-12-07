@@ -186,6 +186,9 @@ fun TallerFixSectionTopBar(
     onOpenSettingsClick: (() -> Unit)? = null,
     updatesTestTag: String? = null,
     settingsTestTag: String? = null,
+    onOpenAccountVipClick: (() -> Unit)? = null,
+    isLoggedIn: Boolean = false,
+    isVipActive: Boolean = false,
     extraActions: @Composable RowScope.() -> Unit = {}
 ) {
     TopAppBar(
@@ -232,6 +235,14 @@ fun TallerFixSectionTopBar(
             }
         },
         actions = {
+            if (onOpenAccountVipClick != null) {
+                AccountVipTopBarPill(
+                    isLoggedIn = isLoggedIn,
+                    isVipActive = isVipActive,
+                    onClick = onOpenAccountVipClick
+                )
+                Spacer(modifier = Modifier.size(4.dp))
+            }
             extraActions()
             if (onOpenUpdatesClick != null) {
                 IconButton(

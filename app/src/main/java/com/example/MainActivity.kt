@@ -10,8 +10,15 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.Build
@@ -22,7 +29,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -76,6 +86,10 @@ import com.example.notifications.AlertPreferences
 import com.example.notifications.DeliveryAlertNotifier
 import com.example.notifications.DeliveryAlertScheduler
 import com.example.sync.DataStoreCloudSyncStore
+import com.example.sync.PlanLimits
+import com.example.sync.ProLockedFeature
+import com.example.ui.AccountAndVipDialog
+import com.example.ui.AccountVipTab
 import com.example.updater.GitHubUpdater
 import com.example.updater.UpdateState
 import com.example.util.BackupManager
@@ -155,6 +169,12 @@ class MainActivity : ComponentActivity() {
                 val alertTestFeedback by viewModel.alertTestFeedback.collectAsStateWithLifecycle()
                 val cloudSyncConfig by viewModel.cloudSyncConfig.collectAsStateWithLifecycle()
                 val cloudSyncState by viewModel.cloudSyncState.collectAsStateWithLifecycle()
+                val activeOrdersCount by viewModel.activeOrdersCount.collectAsStateWithLifecycle()
+                val authSession by viewModel.authSession.collectAsStateWithLifecycle()
+                val vipLicense by viewModel.vipLicense.collectAsStateWithLifecycle()
+                val isVipActive by viewModel.isVipActive.collectAsStateWithLifecycle()
+                val authUiState by viewModel.authUiState.collectAsStateWithLifecycle()
+                val licenseUiState by viewModel.licenseUiState.collectAsStateWithLifecycle()
 
                 var hasNotificationPermission by remember {
                     mutableStateOf(DeliveryAlertNotifier.hasNotificationPermission(context))
@@ -165,9 +185,31 @@ class MainActivity : ComponentActivity() {
                 var showOnboardingTutorial by remember { mutableStateOf(!alertPrefs.isTutorialCompleted()) }
                 var showUpdateDialog by remember { mutableStateOf(false) }
                 var showSettingsDialog by remember { mutableStateOf(false) }
+                var showAccountVipDialog by remember { mutableStateOf(false) }
+                var accountVipInitialTab by remember { mutableStateOf(AccountVipTab.ACCOUNT) }
+                var lockedFeaturePrompt by remember { mutableStateOf<ProLockedFeature?>(null) }
                 var recentlySavedOrderCode by remember { mutableStateOf<String?>(null) }
                 var pendingPrefilledPart by remember { mutableStateOf<PrefilledComparatorPart?>(null) }
                 var pendingPrefilledClient by remember { mutableStateOf<FrequentClient?>(null) }
+
+                val openAccountVipModal: (AccountVipTab, ProLockedFeature?) -> Unit = { tab, feature ->
+                    viewModel.resetAccountAndLicenseFeedback()
+                    accountVipInitialTab = tab
+                    lockedFeaturePrompt = feature
+                    showAccountVipDialog = true
+                }
+
+                val navigateToNewOrderOrVip: () -> Unit = {
+                    if (PlanLimits.canCreateOrder(activeOrdersCount, isVipActive)) {
+                        navController.navigate(ROUTE_NEW_ORDER) {
+                            launchSingleTop = true
+                        }
+                    } else {
+                        pendingPrefilledPart = null
+                        pendingPrefilledClient = null
+                        openAccountVipModal(AccountVipTab.VIP, ProLockedFeature.UNLIMITED_ORDERS)
+                    }
+                }
 
                 val exportBackupLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.CreateDocument("application/json")
@@ -234,16 +276,14 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                LaunchedEffect(pendingRouteFromIntent) {
+                LaunchedEffect(pendingRouteFromIntent, activeOrdersCount, isVipActive) {
                     val target = pendingRouteFromIntent
                     if (!target.isNullOrBlank()) {
                         pendingRouteFromIntent = null
                         intent?.removeExtra(EXTRA_OPEN_ROUTE)
                         when (target) {
                             ROUTE_NEW_ORDER -> {
-                                navController.navigate(ROUTE_NEW_ORDER) {
-                                    launchSingleTop = true
-                                }
+                                navigateToNewOrderOrVip()
                             }
                             ROUTE_DASHBOARD -> {
                                 navController.popBackStack(ROUTE_DASHBOARD, inclusive = false)
@@ -260,6 +300,10 @@ class MainActivity : ComponentActivity() {
                         alertTestFeedback = alertTestFeedback,
                         cloudSyncConfig = cloudSyncConfig,
                         cloudSyncState = cloudSyncState,
+                        authSession = authSession,
+                        vipLicense = vipLicense,
+                        onOpenAccountVip = openAccountVipModal,
+                        onSaveVipPurchaseUrl = viewModel::saveVipPurchaseUrl,
                         onSaveCloudConfig = viewModel::saveCloudSyncConfig,
                         onTestAndSyncNow = { url, key, tallerId ->
                             viewModel.testAndSyncNow(url, key, tallerId)
@@ -321,6 +365,36 @@ class MainActivity : ComponentActivity() {
                             viewModel.clearAlertTestFeedback()
                             showUpdateDialog = true
                             viewModel.checkForUpdates()
+                        }
+                    )
+                }
+
+                if (showAccountVipDialog) {
+                    AccountAndVipDialog(
+                        initialTab = accountVipInitialTab,
+                        lockedFeaturePrompt = lockedFeaturePrompt,
+                        activeOrdersCount = activeOrdersCount,
+                        cloudSyncConfig = cloudSyncConfig,
+                        authSession = authSession,
+                        vipLicense = vipLicense,
+                        authUiState = authUiState,
+                        licenseUiState = licenseUiState,
+                        cloudSyncState = cloudSyncState,
+                        onSignUp = viewModel::signUpAccount,
+                        onSignIn = viewModel::signInAccount,
+                        onSignOut = viewModel::signOutAccount,
+                        onSyncNow = {
+                            viewModel.testAndSyncNow(
+                                cloudSyncConfig.supabaseUrl,
+                                cloudSyncConfig.supabaseAnonKey,
+                                cloudSyncConfig.tallerId
+                            )
+                        },
+                        onActivateLicense = viewModel::activateVipLicense,
+                        onRefreshLinkedLicense = viewModel::refreshLinkedVipLicense,
+                        onDismiss = {
+                            showAccountVipDialog = false
+                            lockedFeaturePrompt = null
                         }
                     )
                 }
@@ -405,9 +479,19 @@ class MainActivity : ComponentActivity() {
                     composable(ROUTE_DASHBOARD) {
                         DashboardScreen(
                             uiState = dashboardState,
+                            activeOrdersCount = activeOrdersCount,
+                            isLoggedIn = authSession.isLoggedIn,
+                            isVipActive = isVipActive,
+                            authEmail = authSession.email,
+                            onOpenAccountVipClick = {
+                                openAccountVipModal(
+                                    if (authSession.isLoggedIn) AccountVipTab.VIP else AccountVipTab.ACCOUNT,
+                                    null
+                                )
+                            },
                             onSearchQueryChange = viewModel::onSearchQueryChanged,
                             onFilterSelect = viewModel::onFilterSelected,
-                            onNewOrderClick = { navController.navigate(ROUTE_NEW_ORDER) },
+                            onNewOrderClick = navigateToNewOrderOrVip,
                             onOrderClick = { orderId ->
                                 recentlySavedOrderCode = null
                                 navController.navigate("order_detail/$orderId")
@@ -422,6 +506,7 @@ class MainActivity : ComponentActivity() {
                             bottomBar = {
                                 TallerFixBottomBar(
                                     selectedRoute = ROUTE_DASHBOARD,
+                                    isVipActive = isVipActive,
                                     onNavigate = { targetRoute ->
                                         if (targetRoute != ROUTE_DASHBOARD) {
                                             navController.navigate(targetRoute) {
@@ -460,9 +545,18 @@ class MainActivity : ComponentActivity() {
                             onOpenSettingsClick = {
                                 showSettingsDialog = true
                             },
+                            isLoggedIn = authSession.isLoggedIn,
+                            isVipActive = isVipActive,
+                            onOpenAccountVipClick = {
+                                openAccountVipModal(
+                                    if (authSession.isLoggedIn) AccountVipTab.VIP else AccountVipTab.ACCOUNT,
+                                    null
+                                )
+                            },
                             bottomBar = {
                                 TallerFixBottomBar(
                                     selectedRoute = ROUTE_INVENTORY,
+                                    isVipActive = isVipActive,
                                     onNavigate = { targetRoute ->
                                         if (targetRoute != ROUTE_INVENTORY) {
                                             navController.navigate(targetRoute) {
@@ -484,7 +578,11 @@ class MainActivity : ComponentActivity() {
                             uiState = comparatorState,
                             onQueryChange = viewModel::onComparatorQueryChanged,
                             onSearchSubmit = {
-                                viewModel.searchSparePartsAcrossSuppliers(context)
+                                if (isVipActive) {
+                                    viewModel.searchSparePartsAcrossSuppliers(context)
+                                } else {
+                                    openAccountVipModal(AccountVipTab.VIP, ProLockedFeature.WEB_COMPARATOR)
+                                }
                             },
                             onSortSelect = viewModel::onComparatorSortSelected,
                             onToggleFilter = viewModel::onComparatorFilterToggled,
@@ -493,12 +591,16 @@ class MainActivity : ComponentActivity() {
                             onDeleteSupplier = viewModel::deleteSupplier,
                             onRestoreDefaultSuppliers = viewModel::restoreDefaultSuppliers,
                             onUseInNewOrder = { selectedPart ->
-                                pendingPrefilledPart = PrefilledComparatorPart(
-                                    description = "${selectedPart.title} (${selectedPart.supplierName})",
-                                    cost = selectedPart.price,
-                                    queryHint = comparatorState.lastSearchedQuery
-                                )
-                                navController.navigate(ROUTE_NEW_ORDER)
+                                if (PlanLimits.canCreateOrder(activeOrdersCount, isVipActive)) {
+                                    pendingPrefilledPart = PrefilledComparatorPart(
+                                        description = "${selectedPart.title} (${selectedPart.supplierName})",
+                                        cost = selectedPart.price,
+                                        queryHint = comparatorState.lastSearchedQuery
+                                    )
+                                    navController.navigate(ROUTE_NEW_ORDER)
+                                } else {
+                                    openAccountVipModal(AccountVipTab.VIP, ProLockedFeature.UNLIMITED_ORDERS)
+                                }
                             },
                             onAddResultToInventory = { name, model, stock, unitCost ->
                                 viewModel.saveSparePart(
@@ -516,9 +618,15 @@ class MainActivity : ComponentActivity() {
                             onOpenSettingsClick = {
                                 showSettingsDialog = true
                             },
+                            isLoggedIn = authSession.isLoggedIn,
+                            isVipActive = isVipActive,
+                            onOpenAccountVipClick = {
+                                openAccountVipModal(AccountVipTab.VIP, ProLockedFeature.WEB_COMPARATOR)
+                            },
                             bottomBar = {
                                 TallerFixBottomBar(
                                     selectedRoute = ROUTE_COMPARATOR,
+                                    isVipActive = isVipActive,
                                     onNavigate = { targetRoute ->
                                         if (targetRoute != ROUTE_COMPARATOR) {
                                             navController.navigate(targetRoute) {
@@ -547,6 +655,7 @@ class MainActivity : ComponentActivity() {
                             onResetChecklist = viewModel::resetDiagnosticChecklist,
                             onSaveTip = viewModel::saveTechnicianTip,
                             onDeleteTip = viewModel::deleteTechnicianTip,
+                            frequentClients = frequentClients,
                             onOpenUpdatesClick = {
                                 showUpdateDialog = true
                                 viewModel.checkForUpdates()
@@ -554,9 +663,18 @@ class MainActivity : ComponentActivity() {
                             onOpenSettingsClick = {
                                 showSettingsDialog = true
                             },
+                            isLoggedIn = authSession.isLoggedIn,
+                            isVipActive = isVipActive,
+                            onOpenAccountVipClick = {
+                                openAccountVipModal(
+                                    if (authSession.isLoggedIn) AccountVipTab.VIP else AccountVipTab.ACCOUNT,
+                                    null
+                                )
+                            },
                             bottomBar = {
                                 TallerFixBottomBar(
                                     selectedRoute = ROUTE_DIAGNOSTIC,
+                                    isVipActive = isVipActive,
                                     onNavigate = { targetRoute ->
                                         if (targetRoute != ROUTE_DIAGNOSTIC) {
                                             navController.navigate(targetRoute) {
@@ -591,9 +709,18 @@ class MainActivity : ComponentActivity() {
                             onOpenSettingsClick = {
                                 showSettingsDialog = true
                             },
+                            isLoggedIn = authSession.isLoggedIn,
+                            isVipActive = isVipActive,
+                            onOpenAccountVipClick = { lockedFeature ->
+                                openAccountVipModal(
+                                    AccountVipTab.VIP,
+                                    lockedFeature ?: ProLockedFeature.MONTHLY_REPORTS
+                                )
+                            },
                             bottomBar = {
                                 TallerFixBottomBar(
                                     selectedRoute = ROUTE_REPORTS,
+                                    isVipActive = isVipActive,
                                     onNavigate = { targetRoute ->
                                         if (targetRoute != ROUTE_REPORTS) {
                                             navController.navigate(targetRoute) {
@@ -622,7 +749,7 @@ class MainActivity : ComponentActivity() {
                             prefilledPart = pendingPrefilledPart,
                             onConsumePrefilledPart = { pendingPrefilledPart = null },
                             generateUniqueCode = { viewModel.generateUniqueOrderCode() },
-                            onSaveOrder = { orderCode, createdAt, clientName, clientPhone, deviceModel, reportedIssue, deliveryMillis, budget, partCost, receptionCheck, unlockPin, unlockPattern, photoPaths, sparePartId, sparePartName, labels, paymentStatus, advancePaymentAmount ->
+                            onSaveOrder = { orderCode, createdAt, clientName, clientPhone, deviceModel, reportedIssue, deliveryMillis, budget, partCost, receptionCheck, unlockPin, unlockPattern, photoPaths, sparePartId, sparePartName, labels, paymentStatus, advancePaymentAmount, ownershipDeclared ->
                                 viewModel.createOrder(
                                     orderCode = orderCode,
                                     createdAtMillis = createdAt,
@@ -641,7 +768,8 @@ class MainActivity : ComponentActivity() {
                                     usedSparePartName = sparePartName,
                                     labels = labels,
                                     paymentStatus = paymentStatus,
-                                    advancePaymentAmount = advancePaymentAmount
+                                    advancePaymentAmount = advancePaymentAmount,
+                                    ownershipDeclared = ownershipDeclared
                                 ) { newOrderId ->
                                     recentlySavedOrderCode = orderCode
                                     navController.navigate("order_detail/$newOrderId") {
@@ -696,14 +824,16 @@ class MainActivity : ComponentActivity() {
                                 viewModel.openDiagnosticAssistant(selectedOrder)
                                 navController.navigate("order_diagnostic/${selectedOrder.id}")
                             },
+                            canCreateNewOrder = PlanLimits.canCreateOrder(activeOrdersCount, isVipActive),
+                            onRequireVipForNewOrder = {
+                                openAccountVipModal(AccountVipTab.VIP, ProLockedFeature.UNLIMITED_ORDERS)
+                            },
                             onNewOrderForClient = { selectedOrder ->
                                 pendingPrefilledClient = FrequentClient(
                                     clientName = selectedOrder.clientName,
                                     clientPhone = selectedOrder.clientPhone
                                 )
-                                navController.navigate(ROUTE_NEW_ORDER) {
-                                    launchSingleTop = true
-                                }
+                                navigateToNewOrderOrVip()
                             },
                             onBackClick = { navController.popBackStack() }
                         )
@@ -734,6 +864,9 @@ class MainActivity : ComponentActivity() {
                             onResetChecklist = viewModel::resetDiagnosticChecklist,
                             onSaveTip = viewModel::saveTechnicianTip,
                             onDeleteTip = viewModel::deleteTechnicianTip,
+                            frequentClients = frequentClients,
+                            orderClientPhone = order?.clientPhone.orEmpty(),
+                            orderClientName = order?.clientName.orEmpty(),
                             onBackClick = { navController.popBackStack() }
                         )
                     }
@@ -746,6 +879,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun TallerFixBottomBar(
     selectedRoute: String,
+    isVipActive: Boolean,
     onNavigate: (String) -> Unit
 ) {
     val itemColors = NavigationBarItemDefaults.colors(
@@ -804,8 +938,9 @@ private fun TallerFixBottomBar(
             selected = selectedRoute == ROUTE_COMPARATOR,
             onClick = { onNavigate(ROUTE_COMPARATOR) },
             icon = {
-                Icon(
-                    imageVector = Icons.Filled.CompareArrows,
+                ProNavIcon(
+                    showProBadge = !isVipActive,
+                    icon = Icons.Filled.CompareArrows,
                     contentDescription = "Comparador"
                 )
             },
@@ -844,8 +979,9 @@ private fun TallerFixBottomBar(
             selected = selectedRoute == ROUTE_REPORTS,
             onClick = { onNavigate(ROUTE_REPORTS) },
             icon = {
-                Icon(
-                    imageVector = Icons.Filled.Assessment,
+                ProNavIcon(
+                    showProBadge = !isVipActive,
+                    icon = Icons.Filled.Assessment,
                     contentDescription = "Reportes y Caja"
                 )
             },
@@ -860,5 +996,36 @@ private fun TallerFixBottomBar(
             colors = itemColors,
             modifier = Modifier.testTag("nav_reports_tab")
         )
+    }
+}
+
+@Composable
+private fun ProNavIcon(
+    showProBadge: Boolean,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String
+) {
+    Box(contentAlignment = Alignment.TopEnd) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription
+        )
+        if (showProBadge) {
+            Surface(
+                color = Color(0xFFFEF3C7),
+                shape = RoundedCornerShape(4.dp),
+                border = BorderStroke(0.8.dp, Color(0xFFF59E0B)),
+                modifier = Modifier.offset(x = 10.dp, y = (-5).dp)
+            ) {
+                Text(
+                    text = "PRO",
+                    fontSize = 7.sp,
+                    lineHeight = 8.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color(0xFF78350F),
+                    modifier = Modifier.padding(horizontal = 3.dp, vertical = 0.5.dp)
+                )
+            }
+        }
     }
 }

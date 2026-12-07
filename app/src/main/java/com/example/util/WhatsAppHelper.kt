@@ -7,12 +7,14 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import com.example.model.CheckItemKey
 import com.example.model.CheckStatus
+import com.example.model.OWNERSHIP_FRP_DISCLAIMER_TEXT
 import com.example.model.OrderStatus
 import com.example.model.PaymentStatus
 import com.example.model.RepairOrder
 import com.example.model.WARRANTY_CONDITIONS_TEXT
 
 object WhatsAppHelper {
+    const val GOOGLE_ACCOUNT_RECOVERY_URL = "https://accounts.google.com/signin/recovery"
     fun buildReceiptMessage(order: RepairOrder): String {
         val checkSummary = CheckItemKey.entries.joinToString(separator = "\n") { item ->
             val status = order.receptionCheck[item] ?: CheckStatus.SIN_PROBAR
@@ -55,7 +57,9 @@ object WhatsAppHelper {
             appendLine("*Saldo restante a cobrar:* ${Formatters.formatCurrency(order.remainingBalance)}")
             appendLine()
             appendLine("*Garantía y Condiciones:*")
-            append(WARRANTY_CONDITIONS_TEXT)
+            appendLine(WARRANTY_CONDITIONS_TEXT)
+            appendLine()
+            append(OWNERSHIP_FRP_DISCLAIMER_TEXT)
         }
     }
 
@@ -127,6 +131,41 @@ object WhatsAppHelper {
             )
         )
 
+    fun buildRecoveryLinkWhatsAppMessage(
+        clientName: String = "",
+        deviceModel: String = ""
+    ): String {
+        val greeting = if (clientName.isNotBlank()) "¡Hola ${clientName.trim()}!" else "¡Hola!"
+        val deviceMention = if (deviceModel.isNotBlank()) " de tu ${deviceModel.trim()}" else " de tu equipo"
+        return buildString {
+            appendLine("$greeting Te enviamos el enlace oficial de Google para recuperar tu cuenta$deviceMention desde otro celular o PC:")
+            appendLine()
+            appendLine(GOOGLE_ACCOUNT_RECOVERY_URL)
+            appendLine()
+            appendLine("Pasos rápidos:")
+            appendLine("1. Coloca tu chip SIM en otro teléfono para recibir el código por SMS (o usa tu correo alternativo).")
+            appendLine("2. Restablece tu contraseña desde ese enlace oficial.")
+            append("3. Importante: si cambiaste la contraseña recién, espera 24 horas antes de iniciar sesión en el equipo formateado.")
+        }
+    }
+
+    fun openWhatsAppRecoveryLink(
+        context: Context,
+        rawPhone: String,
+        clientName: String = "",
+        deviceModel: String = ""
+    ): Result<Unit> {
+        val message = buildRecoveryLinkWhatsAppMessage(clientName = clientName, deviceModel = deviceModel)
+        val numeroFormateado = formatearTelefonoWhatsApp(rawPhone)
+        val encodedText = Uri.encode(message)
+        val uri = if (numeroFormateado.isNotBlank()) {
+            Uri.parse("https://api.whatsapp.com/send?phone=$numeroFormateado&text=$encodedText")
+        } else {
+            Uri.parse("https://api.whatsapp.com/send?text=$encodedText")
+        }
+        return launchWhatsAppUri(context, uri)
+    }
+
     private fun launchWhatsAppWithMessage(
         context: Context,
         rawPhone: String,
@@ -138,6 +177,10 @@ object WhatsAppHelper {
         }
         val encodedText = Uri.encode(message)
         val uri = Uri.parse("https://api.whatsapp.com/send?phone=$numeroFormateado&text=$encodedText")
+        return launchWhatsAppUri(context, uri)
+    }
+
+    private fun launchWhatsAppUri(context: Context, uri: Uri): Result<Unit> {
 
         val baseIntent = Intent(Intent.ACTION_VIEW, uri).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

@@ -14,6 +14,7 @@ import android.text.TextPaint
 import androidx.core.content.FileProvider
 import com.example.model.CheckItemKey
 import com.example.model.CheckStatus
+import com.example.model.OWNERSHIP_FRP_DISCLAIMER_TEXT
 import com.example.model.PaymentStatus
 import com.example.model.RepairOrder
 import com.example.model.WARRANTY_CONDITIONS_TEXT
@@ -301,9 +302,19 @@ object PdfReceiptGenerator {
 
         y += budgetBoxHeight + 16f
 
-        // Warranty footer box (pinned cleanly below content or near bottom)
-        val warrantyY = maxOf(y, PAGE_HEIGHT - 110f)
-        val warrantyRect = RectF(MARGIN, warrantyY, PAGE_WIDTH - MARGIN, warrantyY + 68f)
+        // Warranty & ownership/FRP disclaimer footer box (dynamically sized to prevent clipping)
+        val footerText = "$WARRANTY_CONDITIONS_TEXT\n$OWNERSHIP_FRP_DISCLAIMER_TEXT"
+        val warrantyBodyPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#78350F")
+            textSize = 9.5f
+        }
+        val warrantyLayout = StaticLayout.Builder
+            .obtain(footerText, 0, footerText.length, warrantyBodyPaint, (contentWidth - 24f).toInt())
+            .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+            .build()
+        val footerBoxHeight = (warrantyLayout.height + 34f).coerceAtLeast(80f)
+        val warrantyY = maxOf(y, PAGE_HEIGHT - 28f - footerBoxHeight)
+        val warrantyRect = RectF(MARGIN, warrantyY, PAGE_WIDTH - MARGIN, warrantyY + footerBoxHeight)
         val warrantyBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#FEF3C7") }
         val warrantyBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#D97706")
@@ -318,16 +329,8 @@ object PdfReceiptGenerator {
             textSize = 10.5f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
-        canvas.drawText("GARANTÍA Y CONDICIONES", MARGIN + 12f, warrantyY + 18f, warrantyTitlePaint)
+        canvas.drawText("GARANTÍA, TITULARIDAD Y CONDICIONES", MARGIN + 12f, warrantyY + 18f, warrantyTitlePaint)
 
-        val warrantyBodyPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#78350F")
-            textSize = 10.5f
-        }
-        val warrantyLayout = StaticLayout.Builder
-            .obtain(WARRANTY_CONDITIONS_TEXT, 0, WARRANTY_CONDITIONS_TEXT.length, warrantyBodyPaint, (contentWidth - 24f).toInt())
-            .setAlignment(Layout.Alignment.ALIGN_NORMAL)
-            .build()
         canvas.save()
         canvas.translate(MARGIN + 12f, warrantyY + 25f)
         warrantyLayout.draw(canvas)

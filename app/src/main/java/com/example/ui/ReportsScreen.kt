@@ -83,6 +83,7 @@ import com.example.model.CashMovement
 import com.example.model.CashMovementType
 import com.example.model.MonthlyReportSummary
 import com.example.model.RankedStatItem
+import com.example.sync.ProLockedFeature
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.AmberWarningContainer
 import com.example.ui.theme.CobaltContainer
@@ -127,6 +128,9 @@ fun ReportsScreen(
     onDeleteCashMovement: (Long) -> Unit,
     onOpenUpdatesClick: () -> Unit,
     onOpenSettingsClick: () -> Unit,
+    isLoggedIn: Boolean = false,
+    isVipActive: Boolean = false,
+    onOpenAccountVipClick: (ProLockedFeature?) -> Unit = {},
     bottomBar: @Composable () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -205,6 +209,16 @@ fun ReportsScreen(
                 icon = Icons.Filled.Assessment,
                 onOpenUpdatesClick = onOpenUpdatesClick,
                 onOpenSettingsClick = onOpenSettingsClick,
+                onOpenAccountVipClick = {
+                    val feature = if (activeTab == ReportsSectionTab.MONTHLY_STATS) {
+                        ProLockedFeature.MONTHLY_REPORTS
+                    } else {
+                        ProLockedFeature.CASHFLOW
+                    }
+                    onOpenAccountVipClick(feature)
+                },
+                isLoggedIn = isLoggedIn,
+                isVipActive = isVipActive,
                 updatesTestTag = "reports_updates_button",
                 settingsTestTag = "reports_settings_button"
             )
@@ -242,7 +256,11 @@ fun ReportsScreen(
                                     .clickable { activeTab = tab }
                                     .testTag("reports_tab_${tab.name}")
                             ) {
-                                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp)) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
                                     Text(
                                         text = tab.label,
                                         style = MaterialTheme.typography.labelLarge,
@@ -251,13 +269,31 @@ fun ReportsScreen(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
+                                    if (!isVipActive) {
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        ProBadgePill(label = "PRO")
+                                    }
                                 }
                             }
                         }
                     }
                 }
 
-                if (activeTab == ReportsSectionTab.MONTHLY_STATS) {
+                if (!isVipActive) {
+                    item {
+                        val feature = if (activeTab == ReportsSectionTab.MONTHLY_STATS) {
+                            ProLockedFeature.MONTHLY_REPORTS
+                        } else {
+                            ProLockedFeature.CASHFLOW
+                        }
+                        ProFeatureLockCard(
+                            featureTitle = feature.title,
+                            featureDescription = feature.description,
+                            onUnlockClick = { onOpenAccountVipClick(feature) },
+                            modifier = Modifier.testTag("reports_pro_lock_card")
+                        )
+                    }
+                } else if (activeTab == ReportsSectionTab.MONTHLY_STATS) {
                     // Month & Year Selector
                     item {
                         PeriodStepperCard(
