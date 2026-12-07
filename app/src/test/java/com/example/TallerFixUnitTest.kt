@@ -224,24 +224,22 @@ class TallerFixUnitTest {
             }
             .build()
 
-        val expectedUrl = GitHubUpdater.resolveReleaseUrl(
-            includePreReleases = false,
-            baseUrl = BuildConfig.APP_RELEASE_URL.trim()
-                .takeIf { it.startsWith("https://") || it.startsWith("http://") }
-                ?: GitHubUpdater.OFFICIAL_RELEASE_URL
-        )
+        val targetUrl = GitHubUpdater.OFFICIAL_RELEASE_URL
         val state = GitHubUpdater(mockClient).checkForUpdate(
             token = "",
             installedVersion = "1.0.0",
             includePreReleases = false,
-            baseReleaseUrl = expectedUrl
+            baseReleaseUrl = targetUrl
         )
-        assertEquals(expectedUrl, capturedUrl)
+        assertEquals(targetUrl, capturedUrl)
         assertTrue(state is UpdateState.Error)
         val msg = (state as UpdateState.Error).message
-        assertTrue(msg.contains("HTTP 404 al consultar $capturedUrl"))
+        assertEquals(
+            "HTTP 404 al consultar $targetUrl. No se encontró un release publicado.",
+            msg
+        )
         assertTrue(msg.contains("404"))
-        assertTrue(msg.contains(expectedUrl))
+        assertTrue(msg.contains(targetUrl))
     }
 
     @Test
