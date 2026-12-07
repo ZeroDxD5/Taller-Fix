@@ -237,6 +237,39 @@ class RepairOrderRepository(
         return summary
     }
 
+    suspend fun getOrderSnapshot(orderId: Long): RepairOrder? =
+        dao.getOrderById(orderId)?.toDomain()
+
+    suspend fun upsertOrderFromSync(order: RepairOrder) {
+        val cleanCode = order.orderCode.trim().uppercase()
+        if (cleanCode.isBlank()) return
+        val existing = dao.getAllOrdersSnapshot()
+            .find { it.orderCode.trim().uppercase() == cleanCode }
+        if (existing != null) {
+            val existingPhotos = existing.toDomain().photoPaths
+            dao.updateOrder(
+                order.copy(
+                    id = existing.id,
+                    orderCode = cleanCode,
+                    photoPaths = existingPhotos.takeIf { order.photoPaths.isEmpty() } ?: order.photoPaths,
+                    usedSparePartId = existing.usedSparePartId
+                ).toEntity()
+            )
+        } else {
+            dao.insertOrder(order.copy(id = 0L, orderCode = cleanCode).toEntity())
+        }
+        onOrdersChanged?.invoke()
+    }
+
+    suspend fun deleteOrderByCodeFromSync(orderCode: String) {
+        val cleanCode = orderCode.trim().uppercase()
+        if (cleanCode.isBlank()) return
+        val existing = dao.getAllOrdersSnapshot()
+            .find { it.orderCode.trim().uppercase() == cleanCode } ?: return
+        dao.deleteOrderById(existing.id)
+        onOrdersChanged?.invoke()
+    }
+
     suspend fun deleteOrder(orderId: Long) {
         dao.deleteOrderById(orderId)
         onOrdersChanged?.invoke()

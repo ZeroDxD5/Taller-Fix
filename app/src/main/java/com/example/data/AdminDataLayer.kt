@@ -170,6 +170,32 @@ class CashMovementRepository(
     suspend fun getAllMovementsSnapshot(): List<CashMovement> =
         dao.getAllMovementsSnapshot().map { it.toDomain() }
 
+    suspend fun getById(movementId: Long): CashMovement? =
+        dao.getAllMovementsSnapshot().find { it.id == movementId }?.toDomain()
+
+    suspend fun insertMovementFromSync(movement: CashMovement) {
+        val key = "${movement.type.name}|${movement.timestampMillis}|${(movement.amount * 100.0).toLong()}|${movement.description.trim().lowercase()}"
+        val exists = dao.getAllMovementsSnapshot().any {
+            "${it.type.name}|${it.timestampMillis}|${(it.amount * 100.0).toLong()}|${it.description.trim().lowercase()}" == key
+        }
+        if (!exists) {
+            dao.insertMovement(movement.copy(id = 0L).toEntity())
+        }
+    }
+
+    suspend fun deleteMovementBySyncKeyFromSync(
+        type: CashMovementType,
+        timestampMillis: Long,
+        amount: Double,
+        description: String
+    ) {
+        val targetKey = "${type.name}|$timestampMillis|${(amount * 100.0).toLong()}|${description.trim().lowercase()}"
+        val existing = dao.getAllMovementsSnapshot().find {
+            "${it.type.name}|${it.timestampMillis}|${(it.amount * 100.0).toLong()}|${it.description.trim().lowercase()}" == targetKey
+        } ?: return
+        dao.deleteMovementById(existing.id)
+    }
+
     suspend fun restoreMovements(movements: List<CashMovement>, replaceAll: Boolean) {
         if (replaceAll) {
             dao.deleteAll()

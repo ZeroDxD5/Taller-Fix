@@ -1164,3 +1164,27 @@ textarea {
   justify-content: flex-end;
   margin-top: 2px;
 }
+
+/* Supabase Cloud Sync Feedback Banner */
+.sync-feedback {
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 0.86rem;
+  font-weight: 700;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--ink);
+  word-break: break-word;
+}
+
+.sync-feedback-ok {
+  background: var(--emerald-soft);
+  border-color: #6EE7B7;
+  color: #065F46;
+}
+
+.sync-feedback-err {
+  background: var(--red-soft);
+  border-color: #FCA5A5;
+  color: #991B1B;
+}

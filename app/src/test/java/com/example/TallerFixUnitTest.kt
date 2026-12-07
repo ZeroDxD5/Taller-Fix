@@ -37,6 +37,19 @@ import com.example.model.WorkshopTag
 import com.example.model.WorkshopTips
 import com.example.notifications.DeliveryAlertNotifier
 import com.example.notifications.DeliveryAlertScheduler
+import com.example.sync.CloudSyncConfig
+import com.example.sync.CloudSyncDefaults
+import com.example.sync.CloudSyncStore
+import com.example.sync.CloudSyncUiState
+import com.example.sync.LocalSyncDataSource
+import com.example.sync.PendingSyncQueue
+import com.example.sync.RemoteCashMovementDto
+import com.example.sync.RemoteOrderDto
+import com.example.sync.RemoteSparePartDto
+import com.example.sync.SupabaseResult
+import com.example.sync.SupabaseSyncClient
+import com.example.sync.SupabaseSyncManager
+import com.example.sync.toRemoteDto
 import com.example.ui.OnboardingContent
 import com.example.updater.GitHubUpdater
 import com.example.updater.UpdateState
@@ -45,6 +58,8 @@ import com.example.util.BackupManager
 import com.example.util.WhatsAppHelper
 import com.example.util.formatearTelefonoWhatsApp
 import com.example.widget.TallerSummaryWidgetProvider
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -1060,5 +1075,260 @@ class TallerFixUnitTest {
         assertTrue(steps[5].description.contains("Safari"))
         assertTrue(steps[5].description.contains("Agregar a inicio"))
         assertTrue(steps[5].description.contains("Android"))
+    }
+
+    private class InMemoryCloudSyncStore(
+        initialConfig: CloudSyncConfig = CloudSyncConfig()
+    ) : CloudSyncStore {
+        private val configState = MutableStateFlow(initialConfig)
+        private var queue = PendingSyncQueue()
+
+        override val configFlow: Flow<CloudSyncConfig> = configState
+
+        override suspend fun getConfig(): CloudSyncConfig = configState.value
+
+        override suspend fun saveConfig(supabaseUrl: String, supabaseAnonKey: String, tallerId: String) {
+            configState.value = configState.value.copy(
+                supabaseUrl = supabaseUrl.trim().ifBlank { CloudSyncDefaults.DEFAULT_SUPABASE_URL },
+                supabaseAnonKey = supabaseAnonKey.trim(),
+                tallerId = tallerId.trim().ifBlank { CloudSyncDefaults.DEFAULT_TALLER_ID }
+            )
+        }
+
+        override suspend fun updateLastSyncStatus(syncedAtMillis: Long, message: String) {
+            configState.value = configState.value.copy(
+                lastSyncMillis = if (syncedAtMillis > 0L) syncedAtMillis else configState.value.lastSyncMillis,
+                lastSyncMessage = message
+            )
+        }
+
+        override suspend fun getPendingQueue(): PendingSyncQueue = queue
+
+        override suspend fun savePendingQueue(queue: PendingSyncQueue) {
+            this.queue = queue
+        }
+
+        override suspend fun enqueueOrder(dto: RemoteOrderDto) {
+            queue = queue.copy(orders = queue.orders + (dto.id to dto))
+        }
+
+        override suspend fun enqueueSparePart(dto: RemoteSparePartDto) {
+            queue = queue.copy(spareParts = queue.spareParts + (dto.id to dto))
+        }
+
+        override suspend fun enqueueCashMovement(dto: RemoteCashMovementDto) {
+            queue = queue.copy(cashMovements = queue.cashMovements + (dto.id to dto))
+        }
+
+        override suspend fun clearAllPending() {
+            queue = PendingSyncQueue()
+        }
+    }
+
+    private class InMemoryLocalSyncDataSource : LocalSyncDataSource {
+        val orders = mutableListOf<RepairOrder>()
+        val spareParts = mutableListOf<SparePart>()
+        val cashMovements = mutableListOf<CashMovement>()
+
+        override suspend fun getOrdersSnapshot(): List<RepairOrder> = orders.toList()
+
+        override suspend fun upsertOrderFromSync(order: RepairOrder) {
+            val code = order.orderCode.trim().uppercase()
+            val idx = orders.indexOfFirst { it.orderCode.trim().uppercase() == code }
+            if (idx >= 0) orders[idx] = order.copy(id = orders[idx].id) else orders.add(order.copy(id = (orders.size + 1).toLong()))
+        }
+
+        override suspend fun deleteOrderByCodeFromSync(orderCode: String) {
+            val code = orderCode.trim().uppercase()
+            orders.removeAll { it.orderCode.trim().uppercase() == code }
+        }
+
+        override suspend fun getSparePartsSnapshot(): List<SparePart> = spareParts.toList()
+
+        override suspend fun upsertSparePartFromSync(part: SparePart) {
+            val idx = spareParts.indexOfFirst {
+                it.name.equals(part.name, ignoreCase = true) && it.compatibleModel.equals(part.compatibleModel, ignoreCase = true)
+            }
+            if (idx >= 0) spareParts[idx] = part.copy(id = spareParts[idx].id) else spareParts.add(part.copy(id = (spareParts.size + 1).toLong()))
+        }
+
+        override suspend fun deleteSparePartByKeyFromSync(name: String, compatibleModel: String) {
+            spareParts.removeAll {
+                it.name.equals(name, ignoreCase = true) && it.compatibleModel.equals(compatibleModel, ignoreCase = true)
+            }
+        }
+
+        override suspend fun getCashMovementsSnapshot(): List<CashMovement> = cashMovements.toList()
+
+        override suspend fun insertCashMovementFromSync(movement: CashMovement) {
+            cashMovements.add(movement.copy(id = (cashMovements.size + 1).toLong()))
+        }
+
+        override suspend fun deleteCashMovementByKeyFromSync(
+            type: CashMovementType,
+            timestampMillis: Long,
+            amount: Double,
+            description: String
+        ) {
+            cashMovements.removeAll {
+                it.type == type && it.timestampMillis == timestampMillis && it.amount == amount && it.description.equals(description, ignoreCase = true)
+            }
+        }
+    }
+
+    @Test
+    fun supabaseSyncClient_sendsExpectedUpsertAndFetchHeaders() = runBlocking {
+        val capturedRequests = mutableListOf<okhttp3.Request>()
+        val mockHttp = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val req = chain.request()
+                capturedRequests.add(req)
+                val body = if (req.method == "GET") "[]" else ""
+                Response.Builder()
+                    .request(req)
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(if (req.method == "POST") 201 else 200)
+                    .message("OK")
+                    .body(body.toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        val client = SupabaseSyncClient(client = mockHttp)
+        val config = CloudSyncConfig(
+            supabaseUrl = "https://cbhvchqjtqrlmvbcfbmh.supabase.co/",
+            supabaseAnonKey = "sb_publishable_test_123",
+            tallerId = "mi_taller"
+        )
+        val sampleOrder = RepairOrder(
+            id = 1L,
+            orderCode = "ORD-1001",
+            createdAtMillis = 1764800000000L,
+            clientName = "Ana",
+            clientPhone = "5491122334455",
+            deviceModel = "iPhone 13",
+            reportedIssue = "Batería",
+            estimatedDeliveryMillis = 1764886400000L,
+            estimatedBudget = 55000.0,
+            internalPartCost = 20000.0,
+            receptionCheck = emptyMap(),
+            status = OrderStatus.RECIBIDO,
+            repairNotes = "",
+            updatedAtMillis = 1764800000000L
+        )
+
+        val upsertRes = client.upsertOrders(config, listOf(sampleOrder.toRemoteDto("mi_taller")))
+        assertTrue(upsertRes is SupabaseResult.Success)
+        val postReq = capturedRequests[0]
+        assertEquals("POST", postReq.method)
+        assertEquals("https://cbhvchqjtqrlmvbcfbmh.supabase.co/rest/v1/ordenes", postReq.url.toString())
+        assertEquals("resolution=merge-duplicates", postReq.header("Prefer"))
+        assertEquals("sb_publishable_test_123", postReq.header("apikey"))
+        assertEquals("Bearer sb_publishable_test_123", postReq.header("Authorization"))
+        assertTrue(postReq.header("Content-Type").orEmpty().startsWith("application/json"))
+
+        val fetchRes = client.fetchOrders(config)
+        assertTrue(fetchRes is SupabaseResult.Success)
+        val getReq = capturedRequests[1]
+        assertEquals("GET", getReq.method)
+        assertEquals("https://cbhvchqjtqrlmvbcfbmh.supabase.co/rest/v1/ordenes?taller_id=eq.mi_taller&select=*", getReq.url.toString())
+        assertEquals("sb_publishable_test_123", getReq.header("apikey"))
+        assertEquals("Bearer sb_publishable_test_123", getReq.header("Authorization"))
+    }
+
+    @Test
+    fun supabaseSyncManager_validatesMissingKeyAndMergesWithoutDeletingOfflineRecords() = runBlocking {
+        val store = InMemoryCloudSyncStore(
+            CloudSyncConfig(
+                supabaseUrl = CloudSyncDefaults.DEFAULT_SUPABASE_URL,
+                supabaseAnonKey = "",
+                tallerId = "mi_taller"
+            )
+        )
+        val localData = InMemoryLocalSyncDataSource()
+        val offlineOrder = RepairOrder(
+            id = 1L,
+            orderCode = "ORD-OFF1",
+            createdAtMillis = 1764800000000L,
+            clientName = "Offline User",
+            clientPhone = "1122334455",
+            deviceModel = "Moto G54",
+            reportedIssue = "Pin carga",
+            estimatedDeliveryMillis = 1764886400000L,
+            estimatedBudget = 30000.0,
+            internalPartCost = 5000.0,
+            receptionCheck = emptyMap(),
+            status = OrderStatus.RECIBIDO,
+            repairNotes = "",
+            updatedAtMillis = 1764800500000L
+        )
+        localData.orders.add(offlineOrder)
+
+        val remoteStore = mutableMapOf<String, String>()
+        remoteStore["ordenes"] = """
+            [
+              {
+                "id": "mi_taller__ORD-WEB1",
+                "taller_id": "mi_taller",
+                "order_code": "ORD-WEB1",
+                "created_at_millis": 1764800100000,
+                "updated_at_millis": 1764800200000,
+                "client_name": "Web Client",
+                "client_phone": "5491199887766",
+                "device_model": "Samsung A54",
+                "reported_issue": "Pantalla",
+                "estimated_delivery_millis": 1764886400000,
+                "estimated_budget": 90000.0,
+                "internal_part_cost": 40000.0,
+                "status": "LISTO_PARA_ENTREGAR",
+                "repair_notes": "OK",
+                "eliminado": false
+              }
+            ]
+        """.trimIndent()
+        remoteStore["repuestos"] = "[]"
+        remoteStore["caja_movimientos"] = "[]"
+
+        val pushedTables = mutableListOf<String>()
+        val mockHttp = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val req = chain.request()
+                val table = req.url.encodedPath.substringAfterLast("/")
+                val body = if (req.method == "GET") {
+                    remoteStore[table] ?: "[]"
+                } else {
+                    pushedTables.add(table)
+                    ""
+                }
+                Response.Builder()
+                    .request(req)
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(body.toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        val manager = SupabaseSyncManager(
+            store = store,
+            client = SupabaseSyncClient(client = mockHttp),
+            localData = localData
+        )
+
+        // 1. Missing key returns clear error
+        val missingKeyRes = manager.syncAll()
+        assertTrue(missingKeyRes is CloudSyncUiState.Error)
+        assertTrue((missingKeyRes as CloudSyncUiState.Error).message.contains("Anon Key"))
+
+        // 2. Save key and sync -> preserves ORD-OFF1, imports ORD-WEB1, pushes ORD-OFF1 up, returns Conectado y sincronizado ✓
+        manager.saveConfig(CloudSyncDefaults.DEFAULT_SUPABASE_URL, "sb_publishable_valid", "mi_taller")
+        val syncRes = manager.syncAll(nowMillis = 1764801000000L)
+        assertTrue(syncRes is CloudSyncUiState.Success)
+        assertEquals("Conectado y sincronizado ✓", (syncRes as CloudSyncUiState.Success).message)
+        assertEquals(2, localData.orders.size)
+        assertTrue(localData.orders.any { it.orderCode == "ORD-OFF1" })
+        assertTrue(localData.orders.any { it.orderCode == "ORD-WEB1" })
+        assertTrue("ordenes" in pushedTables)
     }
 }

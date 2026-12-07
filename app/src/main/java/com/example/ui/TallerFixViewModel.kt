@@ -48,6 +48,13 @@ import com.example.notifications.AlertPreferences
 import com.example.notifications.AlertSettings
 import com.example.notifications.DeliveryAlertNotifier
 import com.example.notifications.DeliveryAlertScheduler
+import com.example.sync.CloudSyncConfig
+import com.example.sync.CloudSyncStore
+import com.example.sync.CloudSyncUiState
+import com.example.sync.RepositoryLocalSyncDataSource
+import com.example.sync.SupabaseSyncClient
+import com.example.sync.SupabaseSyncManager
+import com.example.sync.SyncKeyHelper
 import com.example.updater.GitHubUpdater
 import com.example.updater.ReleaseInfo
 import com.example.updater.UpdateState
@@ -168,13 +175,17 @@ class TallerFixViewModel(
     private val workshopTagRepository: WorkshopTagRepository? = null,
     private val cashMovementRepository: CashMovementRepository? = null,
     private val searchEngine: SupplierSearchEngine = SupplierSearchEngine(),
-    private val updater: GitHubUpdater = GitHubUpdater()
+    private val updater: GitHubUpdater = GitHubUpdater(),
+    private val syncManager: SupabaseSyncManager? = null
 ) : ViewModel() {
 
     init {
         viewModelScope.launch {
             supplierRepository?.ensureDefaultsSeeded()
             workshopTagRepository?.ensureDefaultsSeeded()
+            if (syncManager != null && syncManager.getConfig().hasValidKey) {
+                runQuietStartupSync()
+            }
         }
     }
 
@@ -334,6 +345,44 @@ class TallerFixViewModel(
 
     private val _alertTestFeedback = MutableStateFlow<String?>(null)
     val alertTestFeedback: StateFlow<String?> = _alertTestFeedback.asStateFlow()
+
+    val cloudSyncConfig: StateFlow<CloudSyncConfig> = (syncManager?.configFlow ?: flowOf(CloudSyncConfig()))
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = CloudSyncConfig()
+        )
+
+    private val _cloudSyncState = MutableStateFlow<CloudSyncUiState>(CloudSyncUiState.Idle)
+    val cloudSyncState: StateFlow<CloudSyncUiState> = _cloudSyncState.asStateFlow()
+
+    private suspend fun runQuietStartupSync() {
+        val mgr = syncManager ?: return
+        _cloudSyncState.value = CloudSyncUiState.Syncing
+        when (val result = mgr.syncAll()) {
+            is CloudSyncUiState.Success -> _cloudSyncState.value = result
+            is CloudSyncUiState.Error -> _cloudSyncState.value = CloudSyncUiState.Idle
+            else -> _cloudSyncState.value = CloudSyncUiState.Idle
+        }
+    }
+
+    fun saveCloudSyncConfig(supabaseUrl: String, supabaseAnonKey: String, tallerId: String) {
+        viewModelScope.launch {
+            syncManager?.saveConfig(supabaseUrl, supabaseAnonKey, tallerId)
+        }
+    }
+
+    fun testAndSyncNow(supabaseUrl: String? = null, supabaseAnonKey: String? = null, tallerId: String? = null) {
+        val mgr = syncManager ?: return
+        if (_cloudSyncState.value is CloudSyncUiState.Syncing) return
+        viewModelScope.launch {
+            if (supabaseUrl != null && supabaseAnonKey != null && tallerId != null) {
+                mgr.saveConfig(supabaseUrl, supabaseAnonKey, tallerId)
+            }
+            _cloudSyncState.value = CloudSyncUiState.Syncing
+            _cloudSyncState.value = mgr.syncAll()
+        }
+    }
 
     private val _diagnosticMeta = MutableStateFlow(DiagnosticContextMeta())
 
@@ -669,6 +718,14 @@ class TallerFixViewModel(
                 advancePaymentAmount = normalizedAdvance
             )
             val newId = repository.createOrder(order)
+            repository.getOrderSnapshot(newId)?.let { saved ->
+                syncManager?.pushOrderUpsert(saved)
+            }
+            if (usedSparePartId != null) {
+                sparePartRepository.getById(usedSparePartId)?.let { part ->
+                    syncManager?.pushSparePartUpsert(part)
+                }
+            }
             onSaved(newId)
         }
     }
@@ -697,6 +754,14 @@ class TallerFixViewModel(
                 paymentStatus = paymentStatus,
                 advancePaymentAmount = advancePaymentAmount
             )
+            repository.getOrderSnapshot(orderId)?.let { updated ->
+                syncManager?.pushOrderUpsert(updated)
+            }
+            if (newlySelectedSparePartId != null) {
+                sparePartRepository.getById(newlySelectedSparePartId)?.let { part ->
+                    syncManager?.pushSparePartUpsert(part)
+                }
+            }
             onComplete()
         }
     }
@@ -710,6 +775,9 @@ class TallerFixViewModel(
                 order.labels + label
             }
             repository.updateOrderLabels(order.id, updated)
+            repository.getOrderSnapshot(order.id)?.let { updatedOrder ->
+                syncManager?.pushOrderUpsert(updatedOrder)
+            }
         }
     }
 
@@ -754,27 +822,35 @@ class TallerFixViewModel(
     ) {
         if (description.isBlank() || amount <= 0.0) return
         viewModelScope.launch {
-            cashMovementRepository?.saveMovement(
-                CashMovement(
-                    type = type,
-                    category = category.trim(),
-                    description = description.trim(),
-                    amount = amount,
-                    timestampMillis = timestampMillis
-                )
+            val movement = CashMovement(
+                type = type,
+                category = category.trim(),
+                description = description.trim(),
+                amount = amount,
+                timestampMillis = timestampMillis
             )
+            cashMovementRepository?.saveMovement(movement)
+            syncManager?.pushCashMovementUpsert(movement)
         }
     }
 
     fun deleteCashMovement(movementId: Long) {
         viewModelScope.launch {
+            val existing = cashMovementRepository?.getById(movementId)
             cashMovementRepository?.deleteMovement(movementId)
+            if (existing != null) {
+                syncManager?.pushCashMovementDelete(existing)
+            }
         }
     }
 
     fun deleteOrder(orderId: Long, onDeleted: () -> Unit) {
         viewModelScope.launch {
+            val existing = repository.getOrderSnapshot(orderId)
             repository.deleteOrder(orderId)
+            if (existing != null) {
+                syncManager?.pushOrderDelete(existing)
+            }
             onDeleted()
         }
     }
@@ -788,7 +864,8 @@ class TallerFixViewModel(
         onComplete: () -> Unit = {}
     ) {
         viewModelScope.launch {
-            sparePartRepository.saveSparePart(
+            val previous = if (id != 0L) sparePartRepository.getById(id) else null
+            val savedId = sparePartRepository.saveSparePart(
                 SparePart(
                     id = id,
                     name = name.trim(),
@@ -797,6 +874,15 @@ class TallerFixViewModel(
                     unitCost = unitCost.coerceAtLeast(0.0)
                 )
             )
+            if (previous != null &&
+                SyncKeyHelper.sparePartKey(previous.name, previous.compatibleModel) !=
+                SyncKeyHelper.sparePartKey(name, compatibleModel)
+            ) {
+                syncManager?.pushSparePartDelete(previous)
+            }
+            sparePartRepository.getById(savedId)?.let { saved ->
+                syncManager?.pushSparePartUpsert(saved)
+            }
             onComplete()
         }
     }
@@ -804,12 +890,19 @@ class TallerFixViewModel(
     fun adjustSparePartStock(partId: Long, delta: Int) {
         viewModelScope.launch {
             sparePartRepository.adjustStock(partId, delta)
+            sparePartRepository.getById(partId)?.let { updated ->
+                syncManager?.pushSparePartUpsert(updated)
+            }
         }
     }
 
     fun deleteSparePart(partId: Long) {
         viewModelScope.launch {
+            val existing = sparePartRepository.getById(partId)
             sparePartRepository.deleteSparePart(partId)
+            if (existing != null) {
+                syncManager?.pushSparePartDelete(existing)
+            }
         }
     }
 
@@ -897,6 +990,9 @@ class TallerFixViewModel(
             }.fold(
                 onSuccess = { summary ->
                     _backupState.value = BackupUiState.RestoreSuccess(summary)
+                    if (syncManager != null && syncManager.getConfig().hasValidKey) {
+                        viewModelScope.launch { syncManager.syncAll() }
+                    }
                 },
                 onFailure = { err ->
                     _backupState.value = BackupUiState.Error(
@@ -979,18 +1075,31 @@ class TallerFixViewModel(
         private val supplierRepository: SupplierRepository? = null,
         private val diagnosticRepository: DiagnosticRepository? = null,
         private val workshopTagRepository: WorkshopTagRepository? = null,
-        private val cashMovementRepository: CashMovementRepository? = null
+        private val cashMovementRepository: CashMovementRepository? = null,
+        private val cloudSyncStore: CloudSyncStore? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             if (modelClass.isAssignableFrom(TallerFixViewModel::class.java)) {
+                val manager = cloudSyncStore?.let { store ->
+                    SupabaseSyncManager(
+                        store = store,
+                        client = SupabaseSyncClient(),
+                        localData = RepositoryLocalSyncDataSource(
+                            orderRepository = repository,
+                            sparePartRepository = sparePartRepository,
+                            cashMovementRepository = cashMovementRepository
+                        )
+                    )
+                }
                 return TallerFixViewModel(
                     repository = repository,
                     sparePartRepository = sparePartRepository,
                     supplierRepository = supplierRepository,
                     diagnosticRepository = diagnosticRepository,
                     workshopTagRepository = workshopTagRepository,
-                    cashMovementRepository = cashMovementRepository
+                    cashMovementRepository = cashMovementRepository,
+                    syncManager = manager
                 ) as T
             }
             throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")

@@ -728,6 +728,426 @@
     return label.charAt(0).toUpperCase() + label.slice(1);
   }
 
+  // ==================== Supabase Offline-First Cloud Sync ====================
+  const CLOUD_SYNC_STORAGE_KEY = 'tallerfix_cloud_sync_v1';
+  const DEFAULT_SUPABASE_URL = 'https://cbhvchqjtqrlmvbcfbmh.supabase.co';
+  const DEFAULT_TALLER_ID = 'mi_taller';
+
+  function defaultCloudSyncConfig() {
+    return {
+      supabaseUrl: DEFAULT_SUPABASE_URL,
+      supabaseAnonKey: '',
+      tallerId: DEFAULT_TALLER_ID,
+      lastSyncMillis: 0,
+      lastSyncMessage: '',
+      pending: {
+        ordenes: {},
+        repuestos: {},
+        caja_movimientos: {}
+      }
+    };
+  }
+
+  function normalizeCloudConfig(raw) {
+    const base = defaultCloudSyncConfig();
+    const src = raw && typeof raw === 'object' ? raw : {};
+    const url = String(src.supabaseUrl != null ? src.supabaseUrl : base.supabaseUrl)
+      .trim()
+      .replace(/\/+$/, '');
+    const key = String(src.supabaseAnonKey != null ? src.supabaseAnonKey : '').trim();
+    const tallerId = String(src.tallerId != null ? src.tallerId : base.tallerId).trim() || DEFAULT_TALLER_ID;
+    const p = src.pending && typeof src.pending === 'object' ? src.pending : {};
+    return {
+      supabaseUrl: url || DEFAULT_SUPABASE_URL,
+      supabaseAnonKey: key,
+      tallerId,
+      lastSyncMillis: Number(src.lastSyncMillis) || 0,
+      lastSyncMessage: String(src.lastSyncMessage || ''),
+      pending: {
+        ordenes: p.ordenes && typeof p.ordenes === 'object' ? { ...p.ordenes } : {},
+        repuestos: p.repuestos && typeof p.repuestos === 'object' ? { ...p.repuestos } : {},
+        caja_movimientos: p.caja_movimientos && typeof p.caja_movimientos === 'object' ? { ...p.caja_movimientos } : {}
+      }
+    };
+  }
+
+  function validateCloudConfig(config) {
+    const cfg = normalizeCloudConfig(config);
+    if (!cfg.supabaseUrl || (!cfg.supabaseUrl.startsWith('https://') && !cfg.supabaseUrl.startsWith('http://'))) {
+      return 'La Supabase URL no es válida (debe iniciar con https://).';
+    }
+    if (!cfg.supabaseAnonKey) {
+      return 'Falta la Supabase Anon Key. Pégala en Ajustes para sincronizar.';
+    }
+    return null;
+  }
+
+  function syncSlug(str) {
+    return String(str || '')
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, ' ');
+  }
+
+  function orderSyncId(tallerId, orderCode) {
+    return `${String(tallerId || DEFAULT_TALLER_ID).trim()}__${String(orderCode || '').trim().toUpperCase()}`;
+  }
+
+  function sparePartSyncKey(name, compatibleModel) {
+    return `${syncSlug(name)}|${syncSlug(compatibleModel)}`;
+  }
+
+  function sparePartSyncId(tallerId, name, compatibleModel) {
+    return `${String(tallerId || DEFAULT_TALLER_ID).trim()}__${syncSlug(name)}__${syncSlug(compatibleModel)}`;
+  }
+
+  function cashMovementSyncKey(type, timestampMillis, amount, description) {
+    const cents = Math.round((Number(amount) || 0) * 100);
+    return `${String(type || 'INGRESO_EXTRA').trim()}|${Number(timestampMillis) || 0}|${cents}|${syncSlug(description)}`;
+  }
+
+  function cashMovementSyncId(tallerId, type, timestampMillis, amount, description) {
+    const cents = Math.round((Number(amount) || 0) * 100);
+    return `${String(tallerId || DEFAULT_TALLER_ID).trim()}__${String(type || 'INGRESO_EXTRA').trim()}__${Number(timestampMillis) || 0}__${cents}__${syncSlug(description)}`;
+  }
+
+  function orderToRemoteDto(order, tallerId, eliminado, overrideUpdatedAt) {
+    const cleanTaller = String(tallerId || DEFAULT_TALLER_ID).trim() || DEFAULT_TALLER_ID;
+    const cleanCode = String(order.orderCode || '').trim().toUpperCase();
+    const check = defaultReceptionCheck();
+    if (order.receptionCheck && typeof order.receptionCheck === 'object') {
+      CHECK_ITEMS.forEach((item) => {
+        const v = order.receptionCheck[item.key];
+        if (CHECK_STATES.includes(v)) check[item.key] = v;
+      });
+    }
+    return {
+      id: orderSyncId(cleanTaller, cleanCode),
+      taller_id: cleanTaller,
+      order_code: cleanCode,
+      created_at_millis: Number(order.createdAtMillis) || Date.now(),
+      updated_at_millis: overrideUpdatedAt != null ? Number(overrideUpdatedAt) : Number(order.updatedAtMillis) || Number(order.createdAtMillis) || Date.now(),
+      delivered_at_millis: order.deliveredAtMillis != null ? Number(order.deliveredAtMillis) : null,
+      client_name: String(order.clientName || ''),
+      client_phone: String(order.clientPhone || ''),
+      device_model: String(order.deviceModel || ''),
+      reported_issue: String(order.reportedIssue || ''),
+      estimated_delivery_millis: Number(order.estimatedDeliveryMillis) || Date.now(),
+      estimated_budget: Math.max(0, Number(order.estimatedBudget) || 0),
+      internal_part_cost: Math.max(0, Number(order.internalPartCost) || 0),
+      status: String(order.status || 'RECIBIDO'),
+      repair_notes: String(order.repairNotes || ''),
+      unlock_pin: String(order.unlockPinOrPassword || ''),
+      unlock_pattern: Array.isArray(order.unlockPattern) ? order.unlockPattern.filter((n) => Number.isInteger(n) && n >= 0 && n <= 8) : [],
+      reception_check: check,
+      used_spare_part_name: String(order.usedSparePartName || ''),
+      labels: Array.isArray(order.labels)
+        ? order.labels.map((l) => ({ name: String(l.name || ''), colorOption: String(l.colorOption || 'BLUE') }))
+        : [],
+      payment_status: String(order.paymentStatus || 'PENDIENTE'),
+      advance_payment_amount: Math.max(0, Number(order.advancePaymentAmount) || 0),
+      eliminado: Boolean(eliminado)
+    };
+  }
+
+  function remoteDtoToOrder(dto, existingLocalId) {
+    const validStatusKeys = new Set(ORDER_STATUSES.map((s) => s.key));
+    const validPayKeys = new Set(PAYMENT_STATUSES.map((p) => p.key));
+    const validColorKeys = new Set(TAG_COLOR_OPTIONS.map((c) => c.key));
+    const now = Date.now();
+    const rawCode = dto.order_code || dto.orderCode || String(dto.id || '').split('__')[1] || '';
+    const code = String(rawCode).trim().toUpperCase();
+    const statusRaw = String(dto.status || 'RECIBIDO').trim();
+    const status = validStatusKeys.has(statusRaw) ? statusRaw : 'RECIBIDO';
+    const updatedAt = Number(dto.updated_at_millis != null ? dto.updated_at_millis : dto.updatedAtMillis) || now;
+    const createdAt = Number(dto.created_at_millis != null ? dto.created_at_millis : dto.createdAtMillis) || updatedAt;
+    const rawDeliv = dto.delivered_at_millis !== undefined ? dto.delivered_at_millis : dto.deliveredAtMillis;
+    const deliveredAt = rawDeliv != null ? Number(rawDeliv) : status === 'ENTREGADO' ? updatedAt : null;
+
+    const check = defaultReceptionCheck();
+    const rawCheck = dto.reception_check || dto.receptionCheck;
+    if (rawCheck && typeof rawCheck === 'object') {
+      Object.keys(rawCheck).forEach((k) => {
+        if (k in check && CHECK_STATES.includes(rawCheck[k])) check[k] = rawCheck[k];
+      });
+    }
+    const rawLabels = Array.isArray(dto.labels) ? dto.labels : [];
+    const labels = rawLabels
+      .filter((l) => l && String(l.name || '').trim())
+      .map((l) => ({
+        name: String(l.name).trim(),
+        colorOption: validColorKeys.has(l.colorOption) ? l.colorOption : 'BLUE'
+      }));
+    const rawPattern = Array.isArray(dto.unlock_pattern)
+      ? dto.unlock_pattern
+      : Array.isArray(dto.unlockPattern)
+        ? dto.unlockPattern
+        : [];
+    const payRaw = String(dto.payment_status || dto.paymentStatus || 'PENDIENTE').trim();
+
+    return {
+      id: existingLocalId || now + Math.floor(Math.random() * 10000),
+      orderCode: code,
+      createdAtMillis: createdAt,
+      clientName: String(dto.client_name != null ? dto.client_name : dto.clientName || ''),
+      clientPhone: String(dto.client_phone != null ? dto.client_phone : dto.clientPhone || ''),
+      deviceModel: String(dto.device_model != null ? dto.device_model : dto.deviceModel || ''),
+      reportedIssue: String(dto.reported_issue != null ? dto.reported_issue : dto.reportedIssue || ''),
+      estimatedDeliveryMillis:
+        Number(dto.estimated_delivery_millis != null ? dto.estimated_delivery_millis : dto.estimatedDeliveryMillis) ||
+        createdAt + 86400000,
+      estimatedBudget: Math.max(0, Number(dto.estimated_budget != null ? dto.estimated_budget : dto.estimatedBudget) || 0),
+      internalPartCost: Math.max(0, Number(dto.internal_part_cost != null ? dto.internal_part_cost : dto.internalPartCost) || 0),
+      receptionCheck: check,
+      status,
+      repairNotes: String(dto.repair_notes != null ? dto.repair_notes : dto.repairNotes || ''),
+      updatedAtMillis: updatedAt,
+      unlockPinOrPassword: String(dto.unlock_pin != null ? dto.unlock_pin : dto.unlockPin || ''),
+      unlockPattern: rawPattern.filter((n) => Number.isInteger(n) && n >= 0 && n <= 8),
+      photoPaths: [],
+      usedSparePartId: null,
+      usedSparePartName: String(dto.used_spare_part_name != null ? dto.used_spare_part_name : dto.usedSparePartName || ''),
+      deliveredAtMillis: deliveredAt,
+      labels,
+      paymentStatus: validPayKeys.has(payRaw) ? payRaw : 'PENDIENTE',
+      advancePaymentAmount: Math.max(
+        0,
+        Number(dto.advance_payment_amount != null ? dto.advance_payment_amount : dto.advancePaymentAmount) || 0
+      )
+    };
+  }
+
+  function sparePartToRemoteDto(part, tallerId, eliminado, overrideUpdatedAt) {
+    const cleanTaller = String(tallerId || DEFAULT_TALLER_ID).trim() || DEFAULT_TALLER_ID;
+    const name = String(part.name || '').trim();
+    const compatibleModel = String(part.compatibleModel || '').trim();
+    return {
+      id: sparePartSyncId(cleanTaller, name, compatibleModel),
+      taller_id: cleanTaller,
+      nombre: name,
+      modelo_compatible: compatibleModel,
+      stock: Math.max(0, parseInt(part.stockQuantity, 10) || 0),
+      costo_unitario: Math.max(0, Number(part.unitCost) || 0),
+      updated_at_millis: overrideUpdatedAt != null ? Number(overrideUpdatedAt) : Number(part.updatedAtMillis) || Date.now(),
+      eliminado: Boolean(eliminado)
+    };
+  }
+
+  function remoteDtoToSparePart(dto, existingLocalId) {
+    return {
+      id: existingLocalId || Date.now() + Math.floor(Math.random() * 10000),
+      name: String(dto.nombre != null ? dto.nombre : dto.name || '').trim(),
+      compatibleModel: String(dto.modelo_compatible != null ? dto.modelo_compatible : dto.compatibleModel || '').trim(),
+      stockQuantity: Math.max(0, parseInt(dto.stock != null ? dto.stock : dto.stockQuantity, 10) || 0),
+      unitCost: Math.max(0, Number(dto.costo_unitario != null ? dto.costo_unitario : dto.unitCost) || 0),
+      updatedAtMillis: Number(dto.updated_at_millis != null ? dto.updated_at_millis : dto.updatedAtMillis) || Date.now()
+    };
+  }
+
+  function cashMovementToRemoteDto(mov, tallerId, eliminado, overrideUpdatedAt) {
+    const cleanTaller = String(tallerId || DEFAULT_TALLER_ID).trim() || DEFAULT_TALLER_ID;
+    const ts = Number(mov.timestampMillis) || Date.now();
+    const amt = Math.max(0, Number(mov.amount) || 0);
+    return {
+      id: cashMovementSyncId(cleanTaller, mov.type, ts, amt, mov.description),
+      taller_id: cleanTaller,
+      tipo: mov.type === 'EGRESO_GASTO' ? 'EGRESO_GASTO' : 'INGRESO_EXTRA',
+      categoria: String(mov.category || 'General').trim(),
+      descripcion: String(mov.description || '').trim(),
+      monto: amt,
+      timestamp_millis: ts,
+      updated_at_millis: overrideUpdatedAt != null ? Number(overrideUpdatedAt) : ts,
+      eliminado: Boolean(eliminado)
+    };
+  }
+
+  function remoteDtoToCashMovement(dto, existingLocalId) {
+    const tipo = String(dto.tipo || dto.type || 'INGRESO_EXTRA').trim();
+    return {
+      id: existingLocalId || Date.now() + Math.floor(Math.random() * 10000),
+      type: tipo === 'EGRESO_GASTO' ? 'EGRESO_GASTO' : 'INGRESO_EXTRA',
+      category: String(dto.categoria != null ? dto.categoria : dto.category || 'General').trim() || 'General',
+      description: String(dto.descripcion != null ? dto.descripcion : dto.description || '').trim(),
+      amount: Math.max(0, Number(dto.monto != null ? dto.monto : dto.amount) || 0),
+      timestampMillis: Number(dto.timestamp_millis != null ? dto.timestamp_millis : dto.timestampMillis) || Date.now()
+    };
+  }
+
+  function buildSupabaseUpsertRequest(config, table, rows) {
+    const cfg = normalizeCloudConfig(config);
+    return {
+      url: `${cfg.supabaseUrl}/rest/v1/${table}`,
+      options: {
+        method: 'POST',
+        headers: {
+          Prefer: 'resolution=merge-duplicates',
+          apikey: cfg.supabaseAnonKey,
+          Authorization: `Bearer ${cfg.supabaseAnonKey}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(rows || [])
+      }
+    };
+  }
+
+  function buildSupabaseFetchRequest(config, table) {
+    const cfg = normalizeCloudConfig(config);
+    return {
+      url: `${cfg.supabaseUrl}/rest/v1/${table}?taller_id=eq.${encodeURIComponent(cfg.tallerId)}&select=*`,
+      options: {
+        method: 'GET',
+        headers: {
+          apikey: cfg.supabaseAnonKey,
+          Authorization: `Bearer ${cfg.supabaseAnonKey}`,
+          Accept: 'application/json'
+        }
+      }
+    };
+  }
+
+  function mergeRemoteDataIntoLocalState(localState, remoteSnapshot, tallerId) {
+    const cleanTaller = String(tallerId || DEFAULT_TALLER_ID).trim() || DEFAULT_TALLER_ID;
+    const remoteOrders = Array.isArray(remoteSnapshot && remoteSnapshot.ordenes) ? remoteSnapshot.ordenes : [];
+    const remoteParts = Array.isArray(remoteSnapshot && remoteSnapshot.repuestos) ? remoteSnapshot.repuestos : [];
+    const remoteMovs = Array.isArray(remoteSnapshot && remoteSnapshot.caja_movimientos) ? remoteSnapshot.caja_movimientos : [];
+
+    // 1. Merge Orders
+    const localOrders = Array.isArray(localState && localState.orders) ? localState.orders.map((o) => ({ ...o })) : [];
+    const orderMap = new Map();
+    localOrders.forEach((o) => {
+      const code = String(o.orderCode || '').trim().toUpperCase();
+      if (code) orderMap.set(code, o);
+    });
+    const remoteOrdersByCode = new Map();
+    remoteOrders.forEach((dto) => {
+      const code = String(dto.order_code || dto.orderCode || String(dto.id || '').split('__')[1] || '')
+        .trim()
+        .toUpperCase();
+      if (code) remoteOrdersByCode.set(code, dto);
+    });
+
+    remoteOrdersByCode.forEach((remoteDto, code) => {
+      const local = orderMap.get(code);
+      const remoteUpdated = Number(remoteDto.updated_at_millis != null ? remoteDto.updated_at_millis : remoteDto.updatedAtMillis) || 0;
+      const isDeleted = Boolean(remoteDto.eliminado || remoteDto.deleted);
+      if (isDeleted) {
+        if (local && remoteUpdated >= (Number(local.updatedAtMillis) || 0)) {
+          orderMap.delete(code);
+        }
+      } else if (!local) {
+        orderMap.set(code, remoteDtoToOrder(remoteDto));
+      } else if (remoteUpdated > (Number(local.updatedAtMillis) || 0)) {
+        const merged = remoteDtoToOrder(remoteDto, local.id);
+        merged.photoPaths = local.photoPaths || [];
+        merged.usedSparePartId = local.usedSparePartId || null;
+        orderMap.set(code, merged);
+      }
+    });
+
+    const ordersToPushUp = [];
+    localOrders.forEach((local) => {
+      const code = String(local.orderCode || '').trim().toUpperCase();
+      if (!code) return;
+      const remote = remoteOrdersByCode.get(code);
+      const remoteUpdated = remote ? Number(remote.updated_at_millis || remote.updatedAtMillis) || 0 : 0;
+      const isDeleted = remote ? Boolean(remote.eliminado || remote.deleted) : false;
+      if (!remote || (isDeleted && (Number(local.updatedAtMillis) || 0) > remoteUpdated) || (!isDeleted && (Number(local.updatedAtMillis) || 0) > remoteUpdated)) {
+        ordersToPushUp.push(orderToRemoteDto(local, cleanTaller, false));
+      }
+    });
+
+    // 2. Merge Spare Parts
+    const localParts = Array.isArray(localState && localState.spareParts) ? localState.spareParts.map((p) => ({ ...p })) : [];
+    const partMap = new Map();
+    localParts.forEach((p) => {
+      const key = sparePartSyncKey(p.name, p.compatibleModel);
+      if (p.name) partMap.set(key, p);
+    });
+    const remotePartsByKey = new Map();
+    remoteParts.forEach((dto) => {
+      const name = String(dto.nombre != null ? dto.nombre : dto.name || '').trim();
+      const model = String(dto.modelo_compatible != null ? dto.modelo_compatible : dto.compatibleModel || '').trim();
+      if (name) remotePartsByKey.set(sparePartSyncKey(name, model), dto);
+    });
+
+    remotePartsByKey.forEach((remoteDto, key) => {
+      const local = partMap.get(key);
+      const remoteUpdated = Number(remoteDto.updated_at_millis != null ? remoteDto.updated_at_millis : remoteDto.updatedAtMillis) || 0;
+      const isDeleted = Boolean(remoteDto.eliminado || remoteDto.deleted);
+      if (isDeleted) {
+        if (local && remoteUpdated >= (Number(local.updatedAtMillis) || 0)) {
+          partMap.delete(key);
+        }
+      } else if (!local) {
+        partMap.set(key, remoteDtoToSparePart(remoteDto));
+      } else if (remoteUpdated > (Number(local.updatedAtMillis) || 0)) {
+        partMap.set(key, remoteDtoToSparePart(remoteDto, local.id));
+      }
+    });
+
+    const partsToPushUp = [];
+    localParts.forEach((local) => {
+      if (!local.name) return;
+      const key = sparePartSyncKey(local.name, local.compatibleModel);
+      const remote = remotePartsByKey.get(key);
+      const remoteUpdated = remote ? Number(remote.updated_at_millis || remote.updatedAtMillis) || 0 : 0;
+      const isDeleted = remote ? Boolean(remote.eliminado || remote.deleted) : false;
+      if (!remote || (isDeleted && (Number(local.updatedAtMillis) || 0) > remoteUpdated) || (!isDeleted && (Number(local.updatedAtMillis) || 0) > remoteUpdated)) {
+        partsToPushUp.push(sparePartToRemoteDto(local, cleanTaller, false));
+      }
+    });
+
+    // 3. Merge Cash Movements
+    const localMovs = Array.isArray(localState && localState.cashMovements) ? localState.cashMovements.map((m) => ({ ...m })) : [];
+    const movMap = new Map();
+    localMovs.forEach((m) => {
+      movMap.set(cashMovementSyncKey(m.type, m.timestampMillis, m.amount, m.description), m);
+    });
+    const remoteMovsByKey = new Map();
+    remoteMovs.forEach((dto) => {
+      const tipo = String(dto.tipo || dto.type || 'INGRESO_EXTRA').trim();
+      const ts = Number(dto.timestamp_millis != null ? dto.timestamp_millis : dto.timestampMillis) || 0;
+      const amt = Number(dto.monto != null ? dto.monto : dto.amount) || 0;
+      const desc = String(dto.descripcion != null ? dto.descripcion : dto.description || '').trim();
+      if (desc) remoteMovsByKey.set(cashMovementSyncKey(tipo, ts, amt, desc), dto);
+    });
+
+    remoteMovsByKey.forEach((remoteDto, key) => {
+      const local = movMap.get(key);
+      const remoteUpdated = Number(remoteDto.updated_at_millis != null ? remoteDto.updated_at_millis : remoteDto.updatedAtMillis) || 0;
+      const isDeleted = Boolean(remoteDto.eliminado || remoteDto.deleted);
+      if (isDeleted) {
+        if (local && remoteUpdated >= (Number(local.timestampMillis) || 0)) {
+          movMap.delete(key);
+        }
+      } else if (!local) {
+        movMap.set(key, remoteDtoToCashMovement(remoteDto));
+      }
+    });
+
+    const movementsToPushUp = [];
+    localMovs.forEach((local) => {
+      const key = cashMovementSyncKey(local.type, local.timestampMillis, local.amount, local.description);
+      const remote = remoteMovsByKey.get(key);
+      const remoteUpdated = remote ? Number(remote.updated_at_millis || remote.updatedAtMillis) || 0 : 0;
+      const isDeleted = remote ? Boolean(remote.eliminado || remote.deleted) : false;
+      if (!remote || (isDeleted && (Number(local.timestampMillis) || 0) > remoteUpdated)) {
+        movementsToPushUp.push(cashMovementToRemoteDto(local, cleanTaller, false));
+      }
+    });
+
+    return {
+      orders: Array.from(orderMap.values()),
+      spareParts: Array.from(partMap.values()),
+      cashMovements: Array.from(movMap.values()),
+      toPushUp: {
+        ordenes: ordersToPushUp,
+        repuestos: partsToPushUp,
+        caja_movimientos: movementsToPushUp
+      }
+    };
+  }
+
   // ==================== Node Test Exports ====================
   const exportedApi = {
     formatearTelefonoWhatsApp,
@@ -742,6 +1162,24 @@
     parseBackupPayload,
     buildReceiptWhatsAppMessage,
     buildStatusWhatsAppMessage,
+    DEFAULT_SUPABASE_URL,
+    DEFAULT_TALLER_ID,
+    normalizeCloudConfig,
+    validateCloudConfig,
+    orderSyncId,
+    sparePartSyncKey,
+    sparePartSyncId,
+    cashMovementSyncKey,
+    cashMovementSyncId,
+    orderToRemoteDto,
+    remoteDtoToOrder,
+    sparePartToRemoteDto,
+    remoteDtoToSparePart,
+    cashMovementToRemoteDto,
+    remoteDtoToCashMovement,
+    buildSupabaseUpsertRequest,
+    buildSupabaseFetchRequest,
+    mergeRemoteDataIntoLocalState,
     TUTORIAL_STEPS,
     WORKSHOP_TIPS
   };
@@ -767,6 +1205,12 @@
   }
 
   let state = loadState();
+  let cloudConfig = loadCloudConfig();
+  const cloudSyncRuntime = {
+    isSyncing: false,
+    statusType: 'idle', // 'idle' | 'syncing' | 'success' | 'error'
+    statusMessage: cloudConfig.lastSyncMessage || ''
+  };
   const ui = {
     activeTab: 'orders', // 'orders' | 'inventory' | 'reports' | 'guides' | 'settings'
     selectedOrderId: null,
@@ -831,6 +1275,221 @@
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch (e) {
       showToast('No se pudo guardar en almacenamiento local: ' + e.message, 'error');
+    }
+  }
+
+  function loadCloudConfig() {
+    try {
+      const raw = localStorage.getItem(CLOUD_SYNC_STORAGE_KEY);
+      if (!raw) return defaultCloudSyncConfig();
+      return normalizeCloudConfig(JSON.parse(raw));
+    } catch (_e) {
+      return defaultCloudSyncConfig();
+    }
+  }
+
+  function saveCloudConfig(nextConfig) {
+    cloudConfig = normalizeCloudConfig(nextConfig || cloudConfig);
+    try {
+      localStorage.setItem(CLOUD_SYNC_STORAGE_KEY, JSON.stringify(cloudConfig));
+    } catch (_e) {
+      // Ignore storage quota errors
+    }
+  }
+
+  async function parseSupabaseErrorResponse(resp, table) {
+    let detail = '';
+    try {
+      const text = await resp.text();
+      if (text) {
+        try {
+          const j = JSON.parse(text);
+          detail = j.message || j.error_description || j.error || j.hint || text.slice(0, 140);
+        } catch (_parseErr) {
+          detail = text.slice(0, 140);
+        }
+      }
+    } catch (_e) {
+      detail = '';
+    }
+    if (!detail) {
+      if (resp.status === 401 || resp.status === 403) {
+        detail = `Anon Key inválida o políticas RLS bloqueando '${table}'`;
+      } else if (resp.status === 404) {
+        detail = `Tabla '${table}' no encontrada en Supabase`;
+      } else {
+        detail = 'Error de servidor';
+      }
+    }
+    return `Error HTTP ${resp.status} (${table}): ${detail}`;
+  }
+
+  async function upsertRowsToSupabase(table, rows) {
+    if (!rows || !rows.length) return { ok: true };
+    const validationErr = validateCloudConfig(cloudConfig);
+    if (validationErr) return { ok: false, error: validationErr };
+    const req = buildSupabaseUpsertRequest(cloudConfig, table, rows);
+    try {
+      const resp = await fetch(req.url, req.options);
+      if (!resp.ok) {
+        return { ok: false, error: await parseSupabaseErrorResponse(resp, table) };
+      }
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: `Sin conexión al subir ${table}: ${(err && err.message) || 'error de red'}` };
+    }
+  }
+
+  async function fetchRowsFromSupabase(table) {
+    const validationErr = validateCloudConfig(cloudConfig);
+    if (validationErr) return { ok: false, error: validationErr };
+    const req = buildSupabaseFetchRequest(cloudConfig, table);
+    try {
+      const resp = await fetch(req.url, req.options);
+      if (!resp.ok) {
+        return { ok: false, error: await parseSupabaseErrorResponse(resp, table) };
+      }
+      const data = await resp.json();
+      return { ok: true, data: Array.isArray(data) ? data : [] };
+    } catch (err) {
+      return { ok: false, error: `Sin conexión al consultar ${table}: ${(err && err.message) || 'error de red'}` };
+    }
+  }
+
+  function enqueueAndPushSync(table, dto) {
+    if (validateCloudConfig(cloudConfig)) return;
+    if (!cloudConfig.pending || typeof cloudConfig.pending !== 'object') {
+      cloudConfig.pending = { ordenes: {}, repuestos: {}, caja_movimientos: {} };
+    }
+    if (!cloudConfig.pending[table]) cloudConfig.pending[table] = {};
+    cloudConfig.pending[table][dto.id] = dto;
+    saveCloudConfig();
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    upsertRowsToSupabase(table, [dto]).then((res) => {
+      if (res.ok && cloudConfig.pending[table]) {
+        delete cloudConfig.pending[table][dto.id];
+        saveCloudConfig();
+      }
+    });
+  }
+
+  function scheduleOrderSync(order, eliminado) {
+    if (!order || !order.orderCode) return;
+    const dto = orderToRemoteDto(
+      order,
+      cloudConfig.tallerId,
+      Boolean(eliminado),
+      eliminado ? Date.now() : order.updatedAtMillis
+    );
+    enqueueAndPushSync('ordenes', dto);
+  }
+
+  function scheduleSparePartSync(part, eliminado) {
+    if (!part || !part.name) return;
+    const dto = sparePartToRemoteDto(
+      part,
+      cloudConfig.tallerId,
+      Boolean(eliminado),
+      eliminado ? Date.now() : part.updatedAtMillis
+    );
+    enqueueAndPushSync('repuestos', dto);
+  }
+
+  function scheduleCashMovementSync(movement, eliminado) {
+    if (!movement || !movement.description) return;
+    const dto = cashMovementToRemoteDto(
+      movement,
+      cloudConfig.tallerId,
+      Boolean(eliminado),
+      eliminado ? Date.now() : movement.timestampMillis
+    );
+    enqueueAndPushSync('caja_movimientos', dto);
+  }
+
+  async function syncWithSupabase(opts) {
+    const manual = Boolean(opts && opts.manual);
+    if (cloudSyncRuntime.isSyncing) return;
+
+    const validationErr = validateCloudConfig(cloudConfig);
+    if (validationErr) {
+      cloudSyncRuntime.statusType = 'error';
+      cloudSyncRuntime.statusMessage = validationErr;
+      if (manual) {
+        showToast(validationErr, 'error');
+        if (ui.activeTab === 'settings') render();
+      }
+      return;
+    }
+
+    cloudSyncRuntime.isSyncing = true;
+    cloudSyncRuntime.statusType = 'syncing';
+    cloudSyncRuntime.statusMessage = 'Sincronizando con Supabase...';
+    if (manual && ui.activeTab === 'settings') render();
+
+    try {
+      const tables = ['ordenes', 'repuestos', 'caja_movimientos'];
+      for (const table of tables) {
+        const queuedObj = (cloudConfig.pending && cloudConfig.pending[table]) || {};
+        const rows = Object.values(queuedObj);
+        if (rows.length > 0) {
+          const pushRes = await upsertRowsToSupabase(table, rows);
+          if (!pushRes.ok) {
+            throw new Error(pushRes.error);
+          }
+          cloudConfig.pending[table] = {};
+          saveCloudConfig();
+        }
+      }
+
+      const [ordersRes, partsRes, movsRes] = await Promise.all([
+        fetchRowsFromSupabase('ordenes'),
+        fetchRowsFromSupabase('repuestos'),
+        fetchRowsFromSupabase('caja_movimientos')
+      ]);
+      if (!ordersRes.ok) throw new Error(ordersRes.error);
+      if (!partsRes.ok) throw new Error(partsRes.error);
+      if (!movsRes.ok) throw new Error(movsRes.error);
+
+      const merged = mergeRemoteDataIntoLocalState(
+        state,
+        {
+          ordenes: ordersRes.data,
+          repuestos: partsRes.data,
+          caja_movimientos: movsRes.data
+        },
+        cloudConfig.tallerId
+      );
+
+      state.orders = merged.orders;
+      state.spareParts = merged.spareParts;
+      state.cashMovements = merged.cashMovements;
+      saveState();
+
+      for (const table of tables) {
+        const upRows = merged.toPushUp[table] || [];
+        if (upRows.length > 0) {
+          const resUp = await upsertRowsToSupabase(table, upRows);
+          if (!resUp.ok) throw new Error(resUp.error);
+        }
+      }
+
+      const now = Date.now();
+      cloudConfig.lastSyncMillis = now;
+      cloudConfig.lastSyncMessage = 'Conectado y sincronizado ✓';
+      saveCloudConfig();
+      cloudSyncRuntime.statusType = 'success';
+      cloudSyncRuntime.statusMessage = 'Conectado y sincronizado ✓';
+      if (manual) showToast('Conectado y sincronizado ✓', 'success');
+    } catch (err) {
+      const msg = (err && err.message) || 'No se pudo sincronizar con Supabase.';
+      cloudSyncRuntime.statusType = 'error';
+      cloudSyncRuntime.statusMessage = msg;
+      cloudConfig.lastSyncMessage = msg;
+      saveCloudConfig();
+      if (manual) showToast(msg, 'error');
+    } finally {
+      cloudSyncRuntime.isSyncing = false;
+      render();
     }
   }
 
@@ -1709,6 +2368,8 @@
         };
         state.orders.push(newOrder);
         saveState();
+        scheduleOrderSync(newOrder, false);
+        if (selectedPart) scheduleSparePartSync(selectedPart, false);
         ui.editingOrderId = null;
         ui.draftOrder = null;
         ui.selectedOrderId = newOrder.id;
@@ -1740,6 +2401,8 @@
             d.paymentStatus === 'SENADO' ? Math.max(0, parseFloat(d.advancePaymentAmount) || 0) : 0;
           existing.updatedAtMillis = now;
           saveState();
+          scheduleOrderSync(existing, false);
+          if (changedPart && selectedPart) scheduleSparePartSync(selectedPart, false);
           ui.editingOrderId = null;
           ui.draftOrder = null;
           ui.selectedOrderId = existing.id;
@@ -1938,8 +2601,10 @@
         () => {
           document.getElementById('confirm-cancel').addEventListener('click', closeModal);
           document.getElementById('confirm-delete').addEventListener('click', () => {
+            const deletedSnapshot = { ...order };
             state.orders = state.orders.filter((o) => o.id !== order.id);
             saveState();
+            scheduleOrderSync(deletedSnapshot, true);
             closeModal();
             ui.selectedOrderId = null;
             showToast('Orden eliminada.');
@@ -1988,6 +2653,7 @@
           order.deliveredAtMillis = null;
         }
         saveState();
+        scheduleOrderSync(order, false);
         showToast('Estado actualizado.');
         render();
       });
@@ -2005,6 +2671,7 @@
         order.paymentStatus = btn.getAttribute('data-detail-pay');
         order.updatedAtMillis = Date.now();
         saveState();
+        scheduleOrderSync(order, false);
         render();
       });
     });
@@ -2015,6 +2682,7 @@
         order.advancePaymentAmount = Math.max(0, parseFloat(document.getElementById('detail-advance-input').value) || 0);
         order.updatedAtMillis = Date.now();
         saveState();
+        scheduleOrderSync(order, false);
         showToast('Seña actualizada.', 'success');
         render();
       });
@@ -2024,6 +2692,7 @@
       order.repairNotes = document.getElementById('detail-repair-notes').value.trim();
       order.updatedAtMillis = Date.now();
       saveState();
+      scheduleOrderSync(order, false);
       showToast('Notas guardadas.', 'success');
     });
 
@@ -2037,6 +2706,7 @@
         else order.labels.push({ name, colorOption });
         order.updatedAtMillis = Date.now();
         saveState();
+        scheduleOrderSync(order, false);
         render();
       });
     });
@@ -2069,8 +2739,10 @@
             if (!Array.isArray(order.labels)) order.labels = [];
             if (!order.labels.some((l) => l.name.toLowerCase() === name.toLowerCase())) {
               order.labels.push({ name, colorOption });
+              order.updatedAtMillis = Date.now();
             }
             saveState();
+            scheduleOrderSync(order, false);
             closeModal();
             render();
           });
@@ -2184,15 +2856,23 @@
             if (!name) return;
             const now = Date.now();
             if (existing) {
+              const previousSnapshot = { ...existing };
+              const keyChanged =
+                sparePartSyncKey(existing.name, existing.compatibleModel) !== sparePartSyncKey(name, compatibleModel);
               existing.name = name;
               existing.compatibleModel = compatibleModel;
               existing.stockQuantity = stockQuantity;
               existing.unitCost = unitCost;
               existing.updatedAtMillis = now;
+              saveState();
+              if (keyChanged) scheduleSparePartSync(previousSnapshot, true);
+              scheduleSparePartSync(existing, false);
             } else {
-              state.spareParts.push({ id: now, name, compatibleModel, stockQuantity, unitCost, updatedAtMillis: now });
+              const newPart = { id: now, name, compatibleModel, stockQuantity, unitCost, updatedAtMillis: now };
+              state.spareParts.push(newPart);
+              saveState();
+              scheduleSparePartSync(newPart, false);
             }
-            saveState();
             closeModal();
             showToast('Repuesto guardado.', 'success');
             render();
@@ -2209,6 +2889,7 @@
           p.stockQuantity -= 1;
           p.updatedAtMillis = Date.now();
           saveState();
+          scheduleSparePartSync(p, false);
           renderInventory(container);
         }
       })
@@ -2220,6 +2901,7 @@
           p.stockQuantity += 1;
           p.updatedAtMillis = Date.now();
           saveState();
+          scheduleSparePartSync(p, false);
           renderInventory(container);
         }
       })
@@ -2233,8 +2915,10 @@
     container.querySelectorAll('[data-part-del]').forEach((b) =>
       b.addEventListener('click', () => {
         const id = Number(b.getAttribute('data-part-del'));
+        const deletedPart = state.spareParts.find((x) => x.id === id);
         state.spareParts = state.spareParts.filter((x) => x.id !== id);
         saveState();
+        if (deletedPart) scheduleSparePartSync(deletedPart, true);
         showToast('Repuesto eliminado.');
         renderInventory(container);
       })
@@ -2488,8 +3172,10 @@
               const amount = Math.max(0, parseFloat(document.getElementById('cm-amount').value) || 0);
               if (!category || !description || amount <= 0) return;
               const ts = ui.cashFilterMode === 'DIA' ? fromDateInputValue(ui.cashDayInput) : Date.now();
-              state.cashMovements.push({ id: Date.now(), type, category, description, amount, timestampMillis: ts });
+              const newMovement = { id: Date.now(), type, category, description, amount, timestampMillis: ts };
+              state.cashMovements.push(newMovement);
               saveState();
+              scheduleCashMovementSync(newMovement, false);
               closeModal();
               showToast('Movimiento registrado.', 'success');
               renderReportsAndCash(container);
@@ -2502,8 +3188,10 @@
     container.querySelectorAll('[data-del-cash]').forEach((b) =>
       b.addEventListener('click', () => {
         const id = Number(b.getAttribute('data-del-cash'));
+        const deletedMov = state.cashMovements.find((m) => m.id === id);
         state.cashMovements = state.cashMovements.filter((m) => m.id !== id);
         saveState();
+        if (deletedMov) scheduleCashMovementSync(deletedMov, true);
         showToast('Movimiento eliminado.');
         renderReportsAndCash(container);
       })
@@ -2660,6 +3348,50 @@
         </div>
 
         <div class="card stack">
+          <div class="card-header-row">
+            <div>
+              <h2 class="section-title">Nube / Sincronización Multi-dispositivo</h2>
+              <p class="muted" style="margin:2px 0 0;">
+                Sincroniza órdenes, repuestos y caja con Supabase manteniendo el funcionamiento 100% offline.
+              </p>
+            </div>
+            <span class="badge ${cloudSyncRuntime.statusType === 'success' ? 'badge-listo' : cloudSyncRuntime.statusType === 'error' ? 'badge-repuesto' : 'badge-recibido'}">
+              ${cloudSyncRuntime.isSyncing ? 'Sincronizando...' : cloudSyncRuntime.statusType === 'success' ? 'Conectado ✓' : cloudSyncRuntime.statusType === 'error' ? 'Revisar' : 'Supabase REST'}
+            </span>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="cloud-supabase-url">Supabase URL</label>
+            <input id="cloud-supabase-url" class="input" type="url" placeholder="https://cbhvchqjtqrlmvbcfbmh.supabase.co" value="${escapeHtml(cloudConfig.supabaseUrl)}" />
+          </div>
+
+          <div class="grid-2">
+            <div class="form-group">
+              <label class="form-label" for="cloud-supabase-key">Supabase Anon Key</label>
+              <input id="cloud-supabase-key" class="input mono" placeholder="sb_publishable_..." value="${escapeHtml(cloudConfig.supabaseAnonKey)}" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="cloud-taller-id">ID de Taller</label>
+              <input id="cloud-taller-id" class="input" placeholder="mi_taller" value="${escapeHtml(cloudConfig.tallerId)}" />
+            </div>
+          </div>
+
+          <button type="button" class="btn btn-primary btn-full" id="cloud-sync-now-btn" ${cloudSyncRuntime.isSyncing ? 'disabled' : ''}>
+            ${cloudSyncRuntime.isSyncing ? '⏳ Sincronizando...' : '☁️ Probar conexión y Sincronizar ahora'}
+          </button>
+
+          ${
+            cloudSyncRuntime.statusMessage
+              ? `<div id="cloud-sync-feedback" class="sync-feedback ${cloudSyncRuntime.statusType === 'success' ? 'sync-feedback-ok' : cloudSyncRuntime.statusType === 'error' ? 'sync-feedback-err' : ''}">
+                   ${escapeHtml(cloudSyncRuntime.statusMessage)}${cloudSyncRuntime.statusType === 'success' && cloudConfig.lastSyncMillis ? ` (${formatDateTime(cloudConfig.lastSyncMillis)})` : ''}
+                 </div>`
+              : cloudConfig.lastSyncMillis
+                ? `<div class="muted">Última sincronización: ${formatDateTime(cloudConfig.lastSyncMillis)}</div>`
+                : ''
+          }
+        </div>
+
+        <div class="card stack">
           <h2 class="section-title">Respaldo de Datos (.json)</h2>
           <p class="muted" style="margin:0;">
             Compatible con las copias de seguridad de TallerFix Android (órdenes, clientes, inventario, etiquetas y caja).
@@ -2710,6 +3442,26 @@
         </div>
       </div>
     `;
+
+    const cloudUrlInput = document.getElementById('cloud-supabase-url');
+    const cloudKeyInput = document.getElementById('cloud-supabase-key');
+    const cloudTallerInput = document.getElementById('cloud-taller-id');
+    const persistCloudInputs = () => {
+      saveCloudConfig({
+        ...cloudConfig,
+        supabaseUrl: cloudUrlInput ? cloudUrlInput.value : cloudConfig.supabaseUrl,
+        supabaseAnonKey: cloudKeyInput ? cloudKeyInput.value : cloudConfig.supabaseAnonKey,
+        tallerId: cloudTallerInput ? cloudTallerInput.value : cloudConfig.tallerId
+      });
+    };
+    if (cloudUrlInput) cloudUrlInput.addEventListener('input', persistCloudInputs);
+    if (cloudKeyInput) cloudKeyInput.addEventListener('input', persistCloudInputs);
+    if (cloudTallerInput) cloudTallerInput.addEventListener('input', persistCloudInputs);
+
+    document.getElementById('cloud-sync-now-btn').addEventListener('click', () => {
+      persistCloudInputs();
+      syncWithSupabase({ manual: true });
+    });
 
     document.getElementById('settings-form').addEventListener('submit', (e) => {
       e.preventDefault();
@@ -2764,6 +3516,7 @@
                 closeModal();
                 showToast('Respaldo restaurado.', 'success');
                 render();
+                if (!validateCloudConfig(cloudConfig)) syncWithSupabase({ manual: false });
               });
               document.getElementById('imp-merge-btn').addEventListener('click', () => {
                 const existingCodes = new Set(state.orders.map((o) => o.orderCode));
@@ -2783,6 +3536,7 @@
                 closeModal();
                 showToast('Respaldo combinado correctamente.', 'success');
                 render();
+                if (!validateCloudConfig(cloudConfig)) syncWithSupabase({ manual: false });
               });
             }
           );
@@ -2808,8 +3562,7 @@
         unitCost: 32000,
         updatedAtMillis: now
       };
-      state.spareParts.push(samplePart);
-      state.orders.push({
+      const sampleOrder = {
         id: now + 2,
         orderCode: generateOrderCode(state.orders.map((o) => o.orderCode)),
         createdAtMillis: now - 3600000,
@@ -2833,8 +3586,12 @@
         labels: [{ name: 'Urgente', colorOption: 'RED' }],
         paymentStatus: 'SENADO',
         advancePaymentAmount: 20000
-      });
+      };
+      state.spareParts.push(samplePart);
+      state.orders.push(sampleOrder);
       saveState();
+      scheduleSparePartSync(samplePart, false);
+      scheduleOrderSync(sampleOrder, false);
       showToast('Ejemplo cargado.', 'success');
       ui.activeTab = 'orders';
       render();
@@ -3069,11 +3826,20 @@
     });
 
     setupOnboardingInteractions();
-    window.addEventListener('online', updateNetworkIndicator);
+    window.addEventListener('online', () => {
+      updateNetworkIndicator();
+      if (!validateCloudConfig(cloudConfig)) {
+        syncWithSupabase({ manual: false });
+      }
+    });
     window.addEventListener('offline', updateNetworkIndicator);
     updateNetworkIndicator();
     registerServiceWorker();
     render();
+
+    if (!validateCloudConfig(cloudConfig) && navigator.onLine !== false) {
+      syncWithSupabase({ manual: false });
+    }
 
     if (!isTutorialCompleted()) {
       openOnboardingTutorial(0);

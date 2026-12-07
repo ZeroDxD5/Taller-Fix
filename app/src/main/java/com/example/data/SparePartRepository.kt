@@ -26,6 +26,31 @@ class SparePartRepository(private val dao: SparePartDao) {
         dao.adjustStock(partId, delta, System.currentTimeMillis())
     }
 
+    suspend fun getById(partId: Long): SparePart? =
+        dao.getById(partId)?.toDomain()
+
+    suspend fun upsertPartFromSync(part: SparePart) {
+        val cleanName = part.name.trim()
+        if (cleanName.isBlank()) return
+        val targetKey = "${cleanName.lowercase()}|${part.compatibleModel.trim().lowercase()}"
+        val existing = dao.getAllSparePartsSnapshot().find {
+            "${it.name.trim().lowercase()}|${it.compatibleModel.trim().lowercase()}" == targetKey
+        }
+        if (existing != null) {
+            dao.updateSparePart(part.copy(id = existing.id).toEntity())
+        } else {
+            dao.insertSparePart(part.copy(id = 0L).toEntity())
+        }
+    }
+
+    suspend fun deletePartBySyncKeyFromSync(name: String, compatibleModel: String) {
+        val targetKey = "${name.trim().lowercase()}|${compatibleModel.trim().lowercase()}"
+        val existing = dao.getAllSparePartsSnapshot().find {
+            "${it.name.trim().lowercase()}|${it.compatibleModel.trim().lowercase()}" == targetKey
+        } ?: return
+        dao.deleteById(existing.id)
+    }
+
     suspend fun deleteSparePart(partId: Long) {
         dao.deleteById(partId)
     }

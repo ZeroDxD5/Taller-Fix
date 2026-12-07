@@ -23,6 +23,8 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Error
@@ -52,6 +54,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -106,8 +110,11 @@ import com.example.ui.theme.SlateNeutral
 import com.example.ui.theme.SlateNeutralContainer
 import com.example.ui.theme.TechCyanSecondary
 import com.example.ui.theme.WorkshopSurface
+import com.example.sync.CloudSyncConfig
+import com.example.sync.CloudSyncUiState
 import com.example.updater.ReleaseInfo
 import com.example.updater.UpdateState
+import com.example.util.Formatters
 import java.io.File
 
 @Composable
@@ -381,6 +388,10 @@ fun SettingsDialog(
     alertSettings: AlertSettings,
     hasNotificationPermission: Boolean,
     alertTestFeedback: String?,
+    cloudSyncConfig: CloudSyncConfig = CloudSyncConfig(),
+    cloudSyncState: CloudSyncUiState = CloudSyncUiState.Idle,
+    onSaveCloudConfig: (String, String, String) -> Unit = { _, _, _ -> },
+    onTestAndSyncNow: (String, String, String) -> Unit = { _, _, _ -> },
     onToggleAlertsEnabled: (Boolean) -> Unit,
     onChangeAlertTime: (Int, Int) -> Unit,
     onRequestNotificationPermission: () -> Unit,
@@ -392,6 +403,15 @@ fun SettingsDialog(
     onCheckUpdates: () -> Unit
 ) {
     var showTimePicker by remember { mutableStateOf(false) }
+    var supabaseUrlInput by remember(cloudSyncConfig.supabaseUrl) {
+        mutableStateOf(cloudSyncConfig.supabaseUrl)
+    }
+    var supabaseKeyInput by remember(cloudSyncConfig.supabaseAnonKey) {
+        mutableStateOf(cloudSyncConfig.supabaseAnonKey)
+    }
+    var tallerIdInput by remember(cloudSyncConfig.tallerId) {
+        mutableStateOf(cloudSyncConfig.tallerId)
+    }
 
     if (showTimePicker) {
         val timePickerState = rememberTimePickerState(
@@ -629,6 +649,182 @@ fun SettingsDialog(
 
                 HorizontalDivider(color = InkOutline.copy(alpha = 0.6f))
 
+                Surface(
+                    color = InfoBlueContainer.copy(alpha = 0.45f),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, CobaltPrimary.copy(alpha = 0.35f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.CloudSync,
+                                contentDescription = null,
+                                tint = CobaltPrimary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Column {
+                                Text(
+                                    text = "Nube / Sincronización Multi-dispositivo",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = InkPrimary
+                                )
+                                Text(
+                                    text = "Sincroniza tus datos con Supabase manteniendo el modo 100% offline.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = InkSecondary
+                                )
+                            }
+                        }
+
+                        val fieldColors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = CobaltPrimary,
+                            unfocusedBorderColor = InkOutline,
+                            focusedLabelColor = CobaltPrimary,
+                            unfocusedLabelColor = InkSecondary,
+                            focusedTextColor = InkPrimary,
+                            unfocusedTextColor = InkPrimary
+                        )
+
+                        OutlinedTextField(
+                            value = supabaseUrlInput,
+                            onValueChange = { supabaseUrlInput = it },
+                            label = { Text("Supabase URL") },
+                            singleLine = true,
+                            colors = fieldColors,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("cloud_supabase_url_input")
+                        )
+
+                        OutlinedTextField(
+                            value = supabaseKeyInput,
+                            onValueChange = { supabaseKeyInput = it },
+                            label = { Text("Supabase Anon Key") },
+                            placeholder = { Text("sb_publishable_...") },
+                            singleLine = true,
+                            colors = fieldColors,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("cloud_supabase_key_input")
+                        )
+
+                        OutlinedTextField(
+                            value = tallerIdInput,
+                            onValueChange = { tallerIdInput = it },
+                            label = { Text("ID de Taller") },
+                            singleLine = true,
+                            colors = fieldColors,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("cloud_taller_id_input")
+                        )
+
+                        val isSyncing = cloudSyncState is CloudSyncUiState.Syncing
+                        Button(
+                            onClick = {
+                                onSaveCloudConfig(supabaseUrlInput, supabaseKeyInput, tallerIdInput)
+                                onTestAndSyncNow(supabaseUrlInput, supabaseKeyInput, tallerIdInput)
+                            },
+                            enabled = !isSyncing,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = CobaltPrimary,
+                                contentColor = Color.White
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("cloud_sync_now_button")
+                        ) {
+                            if (isSyncing) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    color = Color.White,
+                                    strokeWidth = 2.dp
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Sincronizando...",
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Filled.CloudDone,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Probar conexión y Sincronizar ahora",
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        when (cloudSyncState) {
+                            is CloudSyncUiState.Success -> {
+                                Surface(
+                                    color = EmeraldGreenContainer,
+                                    shape = RoundedCornerShape(8.dp),
+                                    border = BorderStroke(1.dp, EmeraldGreen.copy(alpha = 0.45f)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = "${cloudSyncState.message} (${Formatters.formatDateTime(cloudSyncState.syncedAtMillis)})",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = OnEmeraldContainer,
+                                        modifier = Modifier.padding(10.dp)
+                                    )
+                                }
+                            }
+                            is CloudSyncUiState.Error -> {
+                                Surface(
+                                    color = CrimsonRedContainer,
+                                    shape = RoundedCornerShape(8.dp),
+                                    border = BorderStroke(1.dp, CrimsonRed.copy(alpha = 0.45f)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = cloudSyncState.message,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = OnCrimsonContainer,
+                                        modifier = Modifier.padding(10.dp)
+                                    )
+                                }
+                            }
+                            else -> {
+                                if (cloudSyncConfig.lastSyncMillis > 0L) {
+                                    Text(
+                                        text = "Última sincronización: ${Formatters.formatDateTime(cloudSyncConfig.lastSyncMillis)}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = InkSecondary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = InkOutline.copy(alpha = 0.6f))
+
                 Text(
                     text = "Respalda o restaura todas tus órdenes locales ($totalOrdersCount guardadas) en formato JSON.",
                     style = MaterialTheme.typography.bodySmall,
@@ -737,7 +933,12 @@ fun SettingsDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = {
+                    onSaveCloudConfig(supabaseUrlInput, supabaseKeyInput, tallerIdInput)
+                    onDismiss()
+                }
+            ) {
                 Text("Cerrar", color = InkSecondary)
             }
         }

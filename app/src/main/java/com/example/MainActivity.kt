@@ -75,6 +75,7 @@ import com.example.ui.theme.WorkshopSurface
 import com.example.notifications.AlertPreferences
 import com.example.notifications.DeliveryAlertNotifier
 import com.example.notifications.DeliveryAlertScheduler
+import com.example.sync.DataStoreCloudSyncStore
 import com.example.updater.GitHubUpdater
 import com.example.updater.UpdateState
 import com.example.util.BackupManager
@@ -129,7 +130,8 @@ class MainActivity : ComponentActivity() {
             supplierRepository = supplierRepository,
             diagnosticRepository = diagnosticRepository,
             workshopTagRepository = workshopTagRepository,
-            cashMovementRepository = cashMovementRepository
+            cashMovementRepository = cashMovementRepository,
+            cloudSyncStore = DataStoreCloudSyncStore(applicationContext)
         )
         val updater = GitHubUpdater()
 
@@ -151,6 +153,8 @@ class MainActivity : ComponentActivity() {
                 val backupState by viewModel.backupState.collectAsStateWithLifecycle()
                 val alertSettings by viewModel.alertSettings.collectAsStateWithLifecycle()
                 val alertTestFeedback by viewModel.alertTestFeedback.collectAsStateWithLifecycle()
+                val cloudSyncConfig by viewModel.cloudSyncConfig.collectAsStateWithLifecycle()
+                val cloudSyncState by viewModel.cloudSyncState.collectAsStateWithLifecycle()
 
                 var hasNotificationPermission by remember {
                     mutableStateOf(DeliveryAlertNotifier.hasNotificationPermission(context))
@@ -254,6 +258,12 @@ class MainActivity : ComponentActivity() {
                         alertSettings = alertSettings,
                         hasNotificationPermission = hasNotificationPermission,
                         alertTestFeedback = alertTestFeedback,
+                        cloudSyncConfig = cloudSyncConfig,
+                        cloudSyncState = cloudSyncState,
+                        onSaveCloudConfig = viewModel::saveCloudSyncConfig,
+                        onTestAndSyncNow = { url, key, tallerId ->
+                            viewModel.testAndSyncNow(url, key, tallerId)
+                        },
                         onToggleAlertsEnabled = { enabled ->
                             viewModel.updateAlertSchedule(
                                 context = context,
