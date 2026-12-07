@@ -188,6 +188,7 @@ class TallerFixViewModel(
         viewModelScope.launch {
             supplierRepository?.ensureDefaultsSeeded()
             workshopTagRepository?.ensureDefaultsSeeded()
+            syncManager?.ensureDeviceIdInitialized()
             if (syncManager != null && syncManager.getConfig().hasValidKey && syncManager.isVipActiveNow()) {
                 runQuietStartupSync()
             }
@@ -380,13 +381,27 @@ class TallerFixViewModel(
             initialValue = VipLicenseState()
         )
 
-    val isVipActive: StateFlow<Boolean> = vipLicense
-        .map { it.isCurrentlyActive() }
+    val deviceId: StateFlow<String> = (syncManager?.deviceIdFlow ?: flowOf(""))
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = ""
+        )
+
+    val isTesterBetaMode: StateFlow<Boolean> = (syncManager?.testerBetaModeFlow ?: flowOf(false))
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
             initialValue = false
         )
+
+    val isVipActive: StateFlow<Boolean> = combine(vipLicense, isTesterBetaMode) { license, beta ->
+        beta || license.isCurrentlyActive()
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = false
+    )
 
     private val _cloudSyncState = MutableStateFlow<CloudSyncUiState>(CloudSyncUiState.Idle)
     val cloudSyncState: StateFlow<CloudSyncUiState> = _cloudSyncState.asStateFlow()
@@ -416,6 +431,12 @@ class TallerFixViewModel(
     fun saveVipPurchaseUrl(vipPurchaseUrl: String) {
         viewModelScope.launch {
             syncManager?.saveVipPurchaseUrl(vipPurchaseUrl)
+        }
+    }
+
+    fun setTesterBetaMode(enabled: Boolean) {
+        viewModelScope.launch {
+            syncManager?.setTesterBetaMode(enabled)
         }
     }
 

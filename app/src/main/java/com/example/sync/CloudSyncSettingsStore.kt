@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import java.io.IOException
+import java.util.UUID
 
 private val Context.cloudSyncDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "tallerfix_cloud_sync"
@@ -25,6 +26,8 @@ interface CloudSyncStore {
     val configFlow: Flow<CloudSyncConfig>
     val authSessionFlow: Flow<SupabaseAuthSession>
     val vipLicenseFlow: Flow<VipLicenseState>
+    val deviceIdFlow: Flow<String>
+    val testerBetaModeFlow: Flow<Boolean>
     suspend fun getConfig(): CloudSyncConfig
     suspend fun saveConfig(supabaseUrl: String, supabaseAnonKey: String, tallerId: String)
     suspend fun saveVipPurchaseUrl(vipPurchaseUrl: String)
@@ -35,6 +38,9 @@ interface CloudSyncStore {
     suspend fun getVipLicense(): VipLicenseState
     suspend fun saveVipLicense(license: VipLicenseState)
     suspend fun clearVipLicense()
+    suspend fun getOrCreateDeviceId(): String
+    suspend fun isTesterBetaMode(): Boolean
+    suspend fun setTesterBetaMode(enabled: Boolean)
     suspend fun getPendingQueue(): PendingSyncQueue
     suspend fun savePendingQueue(queue: PendingSyncQueue)
     suspend fun enqueueOrder(dto: RemoteOrderDto)
@@ -68,7 +74,10 @@ class DataStoreCloudSyncStore(
         val VIP_TYPE = stringPreferencesKey("vip_type")
         val VIP_EXPIRES_AT = longPreferencesKey("vip_expires_at")
         val VIP_LINKED_USER_ID = stringPreferencesKey("vip_linked_user_id")
+        val VIP_LINKED_DEVICE_ID = stringPreferencesKey("vip_linked_device_id")
         val VIP_VALIDATED_AT = longPreferencesKey("vip_validated_at")
+        val DEVICE_ID = stringPreferencesKey("device_id")
+        val TESTER_BETA_MODE = booleanPreferencesKey("tester_beta_mode")
     }
 
     private val orderListAdapter = moshi.adapter<List<RemoteOrderDto>>(
@@ -102,6 +111,14 @@ class DataStoreCloudSyncStore(
 
     override val vipLicenseFlow: Flow<VipLicenseState> = safePreferences.map { prefs ->
         mapPrefsToVipLicense(prefs)
+    }
+
+    override val deviceIdFlow: Flow<String> = safePreferences.map { prefs ->
+        prefs[Keys.DEVICE_ID].orEmpty()
+    }
+
+    override val testerBetaModeFlow: Flow<Boolean> = safePreferences.map { prefs ->
+        prefs[Keys.TESTER_BETA_MODE] ?: false
     }
 
     override suspend fun getConfig(): CloudSyncConfig =
@@ -167,6 +184,7 @@ class DataStoreCloudSyncStore(
                 prefs.remove(Keys.VIP_EXPIRES_AT)
             }
             prefs[Keys.VIP_LINKED_USER_ID] = license.linkedUserId.trim()
+            prefs[Keys.VIP_LINKED_DEVICE_ID] = license.linkedDeviceId.trim()
             prefs[Keys.VIP_VALIDATED_AT] = license.validatedAtMillis
         }
     }
@@ -178,7 +196,29 @@ class DataStoreCloudSyncStore(
             prefs.remove(Keys.VIP_TYPE)
             prefs.remove(Keys.VIP_EXPIRES_AT)
             prefs.remove(Keys.VIP_LINKED_USER_ID)
+            prefs.remove(Keys.VIP_LINKED_DEVICE_ID)
             prefs.remove(Keys.VIP_VALIDATED_AT)
+        }
+    }
+
+    override suspend fun getOrCreateDeviceId(): String {
+        val current = safePreferences.first()[Keys.DEVICE_ID]?.trim().orEmpty()
+        if (current.isNotBlank()) return current
+        val created = UUID.randomUUID().toString()
+        context.cloudSyncDataStore.edit { prefs ->
+            if (prefs[Keys.DEVICE_ID].isNullOrBlank()) {
+                prefs[Keys.DEVICE_ID] = created
+            }
+        }
+        return safePreferences.first()[Keys.DEVICE_ID]?.trim()?.ifBlank { created } ?: created
+    }
+
+    override suspend fun isTesterBetaMode(): Boolean =
+        safePreferences.first()[Keys.TESTER_BETA_MODE] ?: false
+
+    override suspend fun setTesterBetaMode(enabled: Boolean) {
+        context.cloudSyncDataStore.edit { prefs ->
+            prefs[Keys.TESTER_BETA_MODE] = enabled
         }
     }
 
@@ -269,6 +309,7 @@ class DataStoreCloudSyncStore(
             tipo = prefs[Keys.VIP_TYPE] ?: "",
             fechaVencimientoMillis = prefs[Keys.VIP_EXPIRES_AT],
             linkedUserId = prefs[Keys.VIP_LINKED_USER_ID] ?: "",
+            linkedDeviceId = prefs[Keys.VIP_LINKED_DEVICE_ID] ?: "",
             validatedAtMillis = prefs[Keys.VIP_VALIDATED_AT] ?: 0L
         )
 

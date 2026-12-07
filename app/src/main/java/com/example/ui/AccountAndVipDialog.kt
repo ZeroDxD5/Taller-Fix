@@ -286,6 +286,7 @@ fun AccountAndVipDialog(
     cloudSyncConfig: CloudSyncConfig,
     authSession: SupabaseAuthSession,
     vipLicense: VipLicenseState,
+    isTesterBetaMode: Boolean = false,
     authUiState: AuthUiState,
     licenseUiState: LicenseUiState,
     cloudSyncState: CloudSyncUiState,
@@ -304,11 +305,9 @@ fun AccountAndVipDialog(
     var passwordInput by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
     var licenseCodeInput by remember(vipLicense.codigo) { mutableStateOf(vipLicense.codigo) }
-    var anonKeyInput by remember(cloudSyncConfig.supabaseAnonKey) {
-        mutableStateOf(cloudSyncConfig.supabaseAnonKey)
-    }
 
-    val isVipActive = vipLicense.isCurrentlyActive()
+    val hasValidLicense = vipLicense.isCurrentlyActive()
+    val isVipActive = hasValidLicense || isTesterBetaMode
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = CobaltPrimary,
         unfocusedBorderColor = InkOutline,
@@ -396,18 +395,20 @@ fun AccountAndVipDialog(
                 }
 
                 if (!cloudSyncConfig.hasValidKey) {
-                    OutlinedTextField(
-                        value = anonKeyInput,
-                        onValueChange = { anonKeyInput = it },
-                        label = { Text("Supabase Anon Key") },
-                        placeholder = { Text("sb_publishable_...") },
-                        singleLine = true,
-                        colors = fieldColors,
+                    Surface(
+                        color = AmberWarningContainer,
                         shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("dialog_anon_key_input")
-                    )
+                        border = BorderStroke(1.dp, AmberWarning.copy(alpha = 0.45f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "La conexión en la nube aún no está configurada. Un administrador puede habilitarla en Ajustes → Acceso Administrador.",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                            color = OnAmberContainer,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
                 }
 
                 if (activeTab == AccountVipTab.ACCOUNT) {
@@ -595,11 +596,10 @@ fun AccountAndVipDialog(
                         val isLoadingAuth = authUiState is AuthUiState.Loading
                         Button(
                             onClick = {
-                                val keyOverride = if (cloudSyncConfig.hasValidKey) null else anonKeyInput.trim()
                                 if (isRegisterMode) {
-                                    onSignUp(emailInput, passwordInput, keyOverride)
+                                    onSignUp(emailInput, passwordInput, null)
                                 } else {
-                                    onSignIn(emailInput, passwordInput, keyOverride)
+                                    onSignIn(emailInput, passwordInput, null)
                                 }
                             },
                             enabled = !isLoadingAuth,
@@ -683,7 +683,7 @@ fun AccountAndVipDialog(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = vipLicense.statusHeadline(),
+                                    text = if (isVipActive) "TallerFix VIP Activo ✓" else vipLicense.statusHeadline(),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = if (isVipActive) OnEmeraldContainer else InkPrimary
@@ -691,16 +691,16 @@ fun AccountAndVipDialog(
                                 ProBadgePill(label = if (isVipActive) "VIP" else "GRATIS")
                             }
                             Text(
-                                text = if (isVipActive) {
-                                    vipLicense.statusDetail()
-                                } else {
-                                    "Órdenes activas: $activeOrdersCount / ${PlanLimits.FREE_ACTIVE_ORDERS_LIMIT} gratis"
+                                text = when {
+                                    hasValidLicense -> vipLicense.statusDetail()
+                                    isTesterBetaMode -> "Modo Tester Beta activo"
+                                    else -> "Órdenes activas: $activeOrdersCount / ${PlanLimits.FREE_ACTIVE_ORDERS_LIMIT} gratis"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (isVipActive) OnEmeraldContainer else InkSecondary
                             )
-                            if (isVipActive && vipLicense.codigo.isNotBlank()) {
+                            if (hasValidLicense && vipLicense.codigo.isNotBlank()) {
                                 Text(
                                     text = "Código: ${vipLicense.codigo}",
                                     fontFamily = JetBrainsMonoFontFamily,
@@ -789,8 +789,7 @@ fun AccountAndVipDialog(
                     val isActivating = licenseUiState is LicenseUiState.Loading
                     Button(
                         onClick = {
-                            val keyOverride = if (cloudSyncConfig.hasValidKey) null else anonKeyInput.trim()
-                            onActivateLicense(licenseCodeInput, keyOverride)
+                            onActivateLicense(licenseCodeInput, null)
                         },
                         enabled = !isActivating,
                         colors = ButtonDefaults.buttonColors(

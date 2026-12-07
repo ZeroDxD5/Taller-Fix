@@ -81,6 +81,8 @@ class SupabaseSyncManager(
     val configFlow: Flow<CloudSyncConfig> = store.configFlow
     val authSessionFlow: Flow<SupabaseAuthSession> = store.authSessionFlow
     val vipLicenseFlow: Flow<VipLicenseState> = store.vipLicenseFlow
+    val deviceIdFlow: Flow<String> = store.deviceIdFlow
+    val testerBetaModeFlow: Flow<Boolean> = store.testerBetaModeFlow
 
     suspend fun getConfig(): CloudSyncConfig = store.getConfig()
 
@@ -88,8 +90,16 @@ class SupabaseSyncManager(
 
     suspend fun getVipLicense(): VipLicenseState = store.getVipLicense()
 
+    suspend fun ensureDeviceIdInitialized(): String = store.getOrCreateDeviceId()
+
+    suspend fun isTesterBetaMode(): Boolean = store.isTesterBetaMode()
+
+    suspend fun setTesterBetaMode(enabled: Boolean) {
+        store.setTesterBetaMode(enabled)
+    }
+
     suspend fun isVipActiveNow(nowMillis: Long = System.currentTimeMillis()): Boolean =
-        store.getVipLicense().isCurrentlyActive(nowMillis)
+        store.isTesterBetaMode() || store.getVipLicense().isCurrentlyActive(nowMillis)
 
     suspend fun saveConfig(supabaseUrl: String, supabaseAnonKey: String, tallerId: String) {
         store.saveConfig(supabaseUrl, supabaseAnonKey, tallerId)
@@ -149,19 +159,46 @@ class SupabaseSyncManager(
         if (!session.isLoggedIn) {
             return LicenseUiState.Error("Inicia sesión en Mi Cuenta TallerFix para verificar tu licencia.")
         }
-        return when (val res = client.fetchActiveLicensesByUserId(config, session.userId, session.accessToken)) {
+        val deviceId = store.getOrCreateDeviceId()
+        return when (val res = client.fetchActiveLicensesByUserId(config, session.userId)) {
             is SupabaseResult.Failure -> LicenseUiState.Error(res.message)
             is SupabaseResult.Success -> {
-                val best = LicenseValidator.pickBestActiveLicense(res.data, session.userId, nowMillis)
+                val best = LicenseValidator.pickBestActiveLicense(
+                    rows = res.data,
+                    currentUserId = session.userId,
+                    nowMillis = nowMillis,
+                    currentDeviceId = deviceId
+                )
                 if (best != null) {
+                    val matchedRow = res.data.firstOrNull {
+                        it.codigo.trim().uppercase(Locale.ROOT) == best.codigo
+                    }
+                    if (matchedRow?.deviceId.isNullOrBlank()) {
+                        client.claimLicenseForUser(
+                            config = config,
+                            codigo = best.codigo,
+                            userId = session.userId,
+                            deviceId = deviceId
+                        )
+                    }
                     store.saveVipLicense(best)
                     LicenseUiState.Success("Licencia VIP restaurada: ${best.statusDetail(nowMillis)}")
                 } else {
+                    val hasDeviceLockedRow = res.data.any { row ->
+                        val assignedDev = row.deviceId?.trim().orEmpty()
+                        row.activa && assignedDev.isNotBlank() && assignedDev != deviceId
+                    }
                     val current = store.getVipLicense()
                     if (current.linkedUserId.isNotBlank() && current.linkedUserId != session.userId) {
                         store.clearVipLicense()
                     }
-                    LicenseUiState.Error("No se encontró una licencia VIP activa vinculada a esta cuenta.")
+                    LicenseUiState.Error(
+                        if (hasDeviceLockedRow) {
+                            "Esta licencia ya está vinculada a otro dispositivo."
+                        } else {
+                            "No se encontró una licencia VIP activa vinculada a esta cuenta."
+                        }
+                    )
                 }
             }
         }
@@ -181,8 +218,9 @@ class SupabaseSyncManager(
         if (!session.isLoggedIn) {
             return LicenseUiState.Error("Inicia sesión o crea tu cuenta en Mi Cuenta TallerFix para vincular tu licencia.")
         }
+        val deviceId = store.getOrCreateDeviceId()
 
-        val lookupRes = client.fetchLicenseByCode(config, cleanCode, session.accessToken)
+        val lookupRes = client.fetchLicenseByCode(config, cleanCode)
         if (lookupRes is SupabaseResult.Failure) {
             return LicenseUiState.Error(lookupRes.message)
         }
@@ -191,14 +229,14 @@ class SupabaseSyncManager(
             return LicenseUiState.Error("El código \"$cleanCode\" no existe o no es válido.")
         }
         val row = rows.first()
-        when (val validation = LicenseValidator.validateRow(row, session.userId, nowMillis)) {
+        when (val validation = LicenseValidator.validateRow(row, session.userId, nowMillis, deviceId)) {
             is LicenseValidationResult.Invalid -> return LicenseUiState.Error(validation.reason)
             is LicenseValidationResult.Valid -> {
                 val patchRes = client.claimLicenseForUser(
                     config = config,
                     codigo = cleanCode,
                     userId = session.userId,
-                    accessToken = session.accessToken
+                    deviceId = deviceId
                 )
                 if (patchRes is SupabaseResult.Failure) {
                     return LicenseUiState.Error(patchRes.message)
@@ -215,16 +253,40 @@ class SupabaseSyncManager(
         nowMillis: Long
     ): String {
         var vipNote = ""
-        when (val licRes = client.fetchActiveLicensesByUserId(config, session.userId, session.accessToken)) {
+        val deviceId = store.getOrCreateDeviceId()
+        when (val licRes = client.fetchActiveLicensesByUserId(config, session.userId)) {
             is SupabaseResult.Success -> {
-                val best = LicenseValidator.pickBestActiveLicense(licRes.data, session.userId, nowMillis)
+                val best = LicenseValidator.pickBestActiveLicense(
+                    rows = licRes.data,
+                    currentUserId = session.userId,
+                    nowMillis = nowMillis,
+                    currentDeviceId = deviceId
+                )
                 if (best != null) {
+                    val matchedRow = licRes.data.firstOrNull {
+                        it.codigo.trim().uppercase(Locale.ROOT) == best.codigo
+                    }
+                    if (matchedRow?.deviceId.isNullOrBlank()) {
+                        client.claimLicenseForUser(
+                            config = config,
+                            codigo = best.codigo,
+                            userId = session.userId,
+                            deviceId = deviceId
+                        )
+                    }
                     store.saveVipLicense(best)
                     vipNote = "• Licencia VIP restaurada (${best.statusDetail(nowMillis)})."
                 } else {
+                    val hasDeviceLockedRow = licRes.data.any { row ->
+                        val assignedDev = row.deviceId?.trim().orEmpty()
+                        row.activa && assignedDev.isNotBlank() && assignedDev != deviceId
+                    }
                     val current = store.getVipLicense()
                     if (current.linkedUserId.isNotBlank() && current.linkedUserId != session.userId) {
                         store.clearVipLicense()
+                    }
+                    if (hasDeviceLockedRow) {
+                        vipNote = "• Esta licencia ya está vinculada a otro dispositivo."
                     }
                 }
             }
@@ -242,9 +304,10 @@ class SupabaseSyncManager(
         val config = store.getConfig()
         if (!config.hasValidKey || !isVipActiveNow()) return
         val session = store.getAuthSession()
-        val dto = order.toRemoteDto(tallerId = config.normalizedTallerId, eliminado = false)
+        val uid = session.userId.takeIf { it.isNotBlank() }
+        val dto = order.toRemoteDto(tallerId = config.normalizedTallerId, eliminado = false, userId = uid)
         store.enqueueOrder(dto)
-        val result = client.upsertOrders(config, listOf(dto), session.accessToken)
+        val result = client.upsertOrders(config, listOf(dto))
         if (result is SupabaseResult.Success) {
             removePendingOrder(dto.id)
         }
@@ -254,13 +317,15 @@ class SupabaseSyncManager(
         val config = store.getConfig()
         if (!config.hasValidKey || !isVipActiveNow()) return
         val session = store.getAuthSession()
+        val uid = session.userId.takeIf { it.isNotBlank() }
         val dto = order.toRemoteDto(
             tallerId = config.normalizedTallerId,
             eliminado = true,
-            overrideUpdatedAt = System.currentTimeMillis()
+            overrideUpdatedAt = System.currentTimeMillis(),
+            userId = uid
         )
         store.enqueueOrder(dto)
-        val result = client.upsertOrders(config, listOf(dto), session.accessToken)
+        val result = client.upsertOrders(config, listOf(dto))
         if (result is SupabaseResult.Success) {
             removePendingOrder(dto.id)
         }
@@ -270,9 +335,10 @@ class SupabaseSyncManager(
         val config = store.getConfig()
         if (!config.hasValidKey || !isVipActiveNow()) return
         val session = store.getAuthSession()
-        val dto = part.toRemoteDto(tallerId = config.normalizedTallerId, eliminado = false)
+        val uid = session.userId.takeIf { it.isNotBlank() }
+        val dto = part.toRemoteDto(tallerId = config.normalizedTallerId, eliminado = false, userId = uid)
         store.enqueueSparePart(dto)
-        val result = client.upsertSpareParts(config, listOf(dto), session.accessToken)
+        val result = client.upsertSpareParts(config, listOf(dto))
         if (result is SupabaseResult.Success) {
             removePendingSparePart(dto.id)
         }
@@ -282,13 +348,15 @@ class SupabaseSyncManager(
         val config = store.getConfig()
         if (!config.hasValidKey || !isVipActiveNow()) return
         val session = store.getAuthSession()
+        val uid = session.userId.takeIf { it.isNotBlank() }
         val dto = part.toRemoteDto(
             tallerId = config.normalizedTallerId,
             eliminado = true,
-            overrideUpdatedAt = System.currentTimeMillis()
+            overrideUpdatedAt = System.currentTimeMillis(),
+            userId = uid
         )
         store.enqueueSparePart(dto)
-        val result = client.upsertSpareParts(config, listOf(dto), session.accessToken)
+        val result = client.upsertSpareParts(config, listOf(dto))
         if (result is SupabaseResult.Success) {
             removePendingSparePart(dto.id)
         }
@@ -298,9 +366,10 @@ class SupabaseSyncManager(
         val config = store.getConfig()
         if (!config.hasValidKey || !isVipActiveNow()) return
         val session = store.getAuthSession()
-        val dto = movement.toRemoteDto(tallerId = config.normalizedTallerId, eliminado = false)
+        val uid = session.userId.takeIf { it.isNotBlank() }
+        val dto = movement.toRemoteDto(tallerId = config.normalizedTallerId, eliminado = false, userId = uid)
         store.enqueueCashMovement(dto)
-        val result = client.upsertCashMovements(config, listOf(dto), session.accessToken)
+        val result = client.upsertCashMovements(config, listOf(dto))
         if (result is SupabaseResult.Success) {
             removePendingCashMovement(dto.id)
         }
@@ -310,13 +379,15 @@ class SupabaseSyncManager(
         val config = store.getConfig()
         if (!config.hasValidKey || !isVipActiveNow()) return
         val session = store.getAuthSession()
+        val uid = session.userId.takeIf { it.isNotBlank() }
         val dto = movement.toRemoteDto(
             tallerId = config.normalizedTallerId,
             eliminado = true,
-            overrideUpdatedAt = System.currentTimeMillis()
+            overrideUpdatedAt = System.currentTimeMillis(),
+            userId = uid
         )
         store.enqueueCashMovement(dto)
-        val result = client.upsertCashMovements(config, listOf(dto), session.accessToken)
+        val result = client.upsertCashMovements(config, listOf(dto))
         if (result is SupabaseResult.Success) {
             removePendingCashMovement(dto.id)
         }
@@ -337,7 +408,6 @@ class SupabaseSyncManager(
         }
 
         val session = store.getAuthSession()
-        val accessToken = session.accessToken.takeIf { it.isNotBlank() }
         val userId = session.userId.takeIf { it.isNotBlank() }
 
         // 1. Push any queued offline mutations first
@@ -345,7 +415,7 @@ class SupabaseSyncManager(
         var remainingPending = pending
 
         if (pending.orders.isNotEmpty()) {
-            when (val res = client.upsertOrders(config, pending.orders.values.toList(), accessToken)) {
+            when (val res = client.upsertOrders(config, pending.orders.values.toList())) {
                 is SupabaseResult.Failure -> {
                     store.updateLastSyncStatus(0L, res.message)
                     return@withLock CloudSyncUiState.Error(res.message)
@@ -358,7 +428,7 @@ class SupabaseSyncManager(
         }
 
         if (pending.spareParts.isNotEmpty()) {
-            when (val res = client.upsertSpareParts(config, pending.spareParts.values.toList(), accessToken)) {
+            when (val res = client.upsertSpareParts(config, pending.spareParts.values.toList())) {
                 is SupabaseResult.Failure -> {
                     store.updateLastSyncStatus(0L, res.message)
                     return@withLock CloudSyncUiState.Error(res.message)
@@ -371,7 +441,7 @@ class SupabaseSyncManager(
         }
 
         if (pending.cashMovements.isNotEmpty()) {
-            when (val res = client.upsertCashMovements(config, pending.cashMovements.values.toList(), accessToken)) {
+            when (val res = client.upsertCashMovements(config, pending.cashMovements.values.toList())) {
                 is SupabaseResult.Failure -> {
                     store.updateLastSyncStatus(0L, res.message)
                     return@withLock CloudSyncUiState.Error(res.message)
@@ -384,17 +454,17 @@ class SupabaseSyncManager(
         }
 
         // 2. Pull remote snapshots scoped by user_id (if signed in) or taller_id
-        val remoteOrdersRes = client.fetchOrders(config, accessToken, userId)
+        val remoteOrdersRes = client.fetchOrders(config, userId = userId)
         if (remoteOrdersRes is SupabaseResult.Failure) {
             store.updateLastSyncStatus(0L, remoteOrdersRes.message)
             return@withLock CloudSyncUiState.Error(remoteOrdersRes.message)
         }
-        val remotePartsRes = client.fetchSpareParts(config, accessToken, userId)
+        val remotePartsRes = client.fetchSpareParts(config, userId = userId)
         if (remotePartsRes is SupabaseResult.Failure) {
             store.updateLastSyncStatus(0L, remotePartsRes.message)
             return@withLock CloudSyncUiState.Error(remotePartsRes.message)
         }
-        val remoteMovementsRes = client.fetchCashMovements(config, accessToken, userId)
+        val remoteMovementsRes = client.fetchCashMovements(config, userId = userId)
         if (remoteMovementsRes is SupabaseResult.Failure) {
             store.updateLastSyncStatus(0L, remoteMovementsRes.message)
             return@withLock CloudSyncUiState.Error(remoteMovementsRes.message)
@@ -436,10 +506,10 @@ class SupabaseSyncManager(
             remote == null ||
                 (remote.eliminado && local.updatedAtMillis > remote.updatedAtMillis) ||
                 (!remote.eliminado && local.updatedAtMillis > remote.updatedAtMillis)
-        }.map { it.toRemoteDto(tallerId = tallerId, eliminado = false) }
+        }.map { it.toRemoteDto(tallerId = tallerId, eliminado = false, userId = userId) }
 
         if (ordersToPushUp.isNotEmpty()) {
-            val pushRes = client.upsertOrders(config, ordersToPushUp, accessToken)
+            val pushRes = client.upsertOrders(config, ordersToPushUp)
             if (pushRes is SupabaseResult.Failure) {
                 store.updateLastSyncStatus(0L, pushRes.message)
                 return@withLock CloudSyncUiState.Error(pushRes.message)
@@ -473,10 +543,10 @@ class SupabaseSyncManager(
             remote == null ||
                 (remote.eliminado && local.updatedAtMillis > remote.updatedAtMillis) ||
                 (!remote.eliminado && local.updatedAtMillis > remote.updatedAtMillis)
-        }.map { it.toRemoteDto(tallerId = tallerId, eliminado = false) }
+        }.map { it.toRemoteDto(tallerId = tallerId, eliminado = false, userId = userId) }
 
         if (partsToPushUp.isNotEmpty()) {
-            val pushRes = client.upsertSpareParts(config, partsToPushUp, accessToken)
+            val pushRes = client.upsertSpareParts(config, partsToPushUp)
             if (pushRes is SupabaseResult.Failure) {
                 store.updateLastSyncStatus(0L, pushRes.message)
                 return@withLock CloudSyncUiState.Error(pushRes.message)
@@ -514,10 +584,10 @@ class SupabaseSyncManager(
             val key = SyncKeyHelper.cashMovementKey(local.type, local.timestampMillis, local.amount, local.description)
             val remote = remoteMovByKey[key]
             remote == null || (remote.eliminado && local.timestampMillis > remote.updatedAtMillis)
-        }.map { it.toRemoteDto(tallerId = tallerId, eliminado = false) }
+        }.map { it.toRemoteDto(tallerId = tallerId, eliminado = false, userId = userId) }
 
         if (movementsToPushUp.isNotEmpty()) {
-            val pushRes = client.upsertCashMovements(config, movementsToPushUp, accessToken)
+            val pushRes = client.upsertCashMovements(config, movementsToPushUp)
             if (pushRes is SupabaseResult.Failure) {
                 store.updateLastSyncStatus(0L, pushRes.message)
                 return@withLock CloudSyncUiState.Error(pushRes.message)

@@ -76,10 +76,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
+import com.example.sync.AdminAccessGate
 import com.example.notifications.AlertSettings
 import com.example.data.RestoreMode
 import com.example.model.CheckItemKey
@@ -403,10 +407,13 @@ fun SettingsDialog(
     cloudSyncState: CloudSyncUiState = CloudSyncUiState.Idle,
     authSession: SupabaseAuthSession = SupabaseAuthSession(),
     vipLicense: VipLicenseState = VipLicenseState(),
+    isTesterBetaMode: Boolean = false,
+    deviceId: String = "",
     onOpenAccountVip: (AccountVipTab, ProLockedFeature?) -> Unit = { _, _ -> },
     onSaveVipPurchaseUrl: (String) -> Unit = {},
     onSaveCloudConfig: (String, String, String) -> Unit = { _, _, _ -> },
     onTestAndSyncNow: (String, String, String) -> Unit = { _, _, _ -> },
+    onToggleTesterBetaMode: (Boolean) -> Unit = {},
     onToggleAlertsEnabled: (Boolean) -> Unit,
     onChangeAlertTime: (Int, Int) -> Unit,
     onRequestNotificationPermission: () -> Unit,
@@ -418,6 +425,11 @@ fun SettingsDialog(
     onCheckUpdates: () -> Unit
 ) {
     var showTimePicker by remember { mutableStateOf(false) }
+    var adminUnlocked by remember { mutableStateOf(false) }
+    var showAdminPinDialog by remember { mutableStateOf(false) }
+    var adminPinInput by remember { mutableStateOf("") }
+    var adminPinError by remember { mutableStateOf<String?>(null) }
+
     var supabaseUrlInput by remember(cloudSyncConfig.supabaseUrl) {
         mutableStateOf(cloudSyncConfig.supabaseUrl)
     }
@@ -430,7 +442,100 @@ fun SettingsDialog(
     var vipPurchaseUrlInput by remember(cloudSyncConfig.vipPurchaseUrl) {
         mutableStateOf(cloudSyncConfig.vipPurchaseUrl)
     }
-    val isVipActive = vipLicense.isCurrentlyActive()
+    val hasValidLicense = vipLicense.isCurrentlyActive()
+    val isVipActive = hasValidLicense || isTesterBetaMode
+
+    if (showAdminPinDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                showAdminPinDialog = false
+                adminPinInput = ""
+                adminPinError = null
+            },
+            containerColor = WorkshopSurface,
+            icon = {
+                Icon(
+                    imageVector = Icons.Filled.Lock,
+                    contentDescription = null,
+                    tint = CobaltPrimary,
+                    modifier = Modifier.size(28.dp)
+                )
+            },
+            title = {
+                Text(
+                    text = "Acceso Administrador",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = InkPrimary
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Ingresa el PIN maestro para ver la configuración técnica y el Modo Tester Beta.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = InkSecondary
+                    )
+                    OutlinedTextField(
+                        value = adminPinInput,
+                        onValueChange = {
+                            adminPinInput = it.filter { ch -> ch.isDigit() }.take(10)
+                            adminPinError = null
+                        },
+                        label = { Text("PIN maestro") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        isError = adminPinError != null,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("admin_pin_input")
+                    )
+                    if (adminPinError != null) {
+                        Text(
+                            text = adminPinError.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = CrimsonRed
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (AdminAccessGate.verifyPin(adminPinInput)) {
+                            adminUnlocked = true
+                            showAdminPinDialog = false
+                            adminPinInput = ""
+                            adminPinError = null
+                        } else {
+                            adminPinError = "PIN incorrecto."
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = CobaltPrimary,
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier.testTag("admin_pin_confirm_button")
+                ) {
+                    Text("Desbloquear", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showAdminPinDialog = false
+                        adminPinInput = ""
+                        adminPinError = null
+                    }
+                ) {
+                    Text("Cancelar", color = InkSecondary)
+                }
+            }
+        )
+    }
 
     if (showTimePicker) {
         val timePickerState = rememberTimePickerState(
@@ -541,8 +646,14 @@ fun SettingsDialog(
                             ProBadgePill(label = if (isVipActive) "VIP ✓" else "PRO")
                         }
 
+                        val statusHeadline = if (isVipActive) "TallerFix VIP Activo ✓" else vipLicense.statusHeadline()
+                        val statusDetail = when {
+                            hasValidLicense -> vipLicense.statusDetail()
+                            isTesterBetaMode -> "Modo Tester Beta activo"
+                            else -> vipLicense.statusDetail()
+                        }
                         Text(
-                            text = "${vipLicense.statusHeadline()} • ${vipLicense.statusDetail()}",
+                            text = "$statusHeadline • $statusDetail",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = if (isVipActive) OnEmeraldContainer else OnCobaltContainer
@@ -554,8 +665,10 @@ fun SettingsDialog(
                         ) {
                             Button(
                                 onClick = {
-                                    onSaveCloudConfig(supabaseUrlInput, supabaseKeyInput, tallerIdInput)
-                                    onSaveVipPurchaseUrl(vipPurchaseUrlInput)
+                                    if (adminUnlocked) {
+                                        onSaveCloudConfig(supabaseUrlInput, supabaseKeyInput, tallerIdInput)
+                                        onSaveVipPurchaseUrl(vipPurchaseUrlInput)
+                                    }
                                     onDismiss()
                                     onOpenAccountVip(AccountVipTab.ACCOUNT, null)
                                 },
@@ -579,8 +692,10 @@ fun SettingsDialog(
                             }
                             OutlinedButton(
                                 onClick = {
-                                    onSaveCloudConfig(supabaseUrlInput, supabaseKeyInput, tallerIdInput)
-                                    onSaveVipPurchaseUrl(vipPurchaseUrlInput)
+                                    if (adminUnlocked) {
+                                        onSaveCloudConfig(supabaseUrlInput, supabaseKeyInput, tallerIdInput)
+                                        onSaveVipPurchaseUrl(vipPurchaseUrlInput)
+                                    }
                                     onDismiss()
                                     onOpenAccountVip(AccountVipTab.VIP, null)
                                 },
@@ -784,209 +899,6 @@ fun SettingsDialog(
 
                 HorizontalDivider(color = InkOutline.copy(alpha = 0.6f))
 
-                Surface(
-                    color = InfoBlueContainer.copy(alpha = 0.45f),
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, CobaltPrimary.copy(alpha = 0.35f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.CloudSync,
-                                contentDescription = null,
-                                tint = CobaltPrimary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Text(
-                                        text = "Nube / Sincronización",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = InkPrimary
-                                    )
-                                    if (!isVipActive) {
-                                        ProBadgePill(label = "PRO")
-                                    }
-                                }
-                                Text(
-                                    text = "Sincroniza tus datos con Supabase manteniendo el modo 100% offline.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = InkSecondary
-                                )
-                            }
-                        }
-
-                        val fieldColors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = CobaltPrimary,
-                            unfocusedBorderColor = InkOutline,
-                            focusedLabelColor = CobaltPrimary,
-                            unfocusedLabelColor = InkSecondary,
-                            focusedTextColor = InkPrimary,
-                            unfocusedTextColor = InkPrimary
-                        )
-
-                        OutlinedTextField(
-                            value = supabaseUrlInput,
-                            onValueChange = { supabaseUrlInput = it },
-                            label = { Text("Supabase URL") },
-                            singleLine = true,
-                            colors = fieldColors,
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("cloud_supabase_url_input")
-                        )
-
-                        OutlinedTextField(
-                            value = supabaseKeyInput,
-                            onValueChange = { supabaseKeyInput = it },
-                            label = { Text("Supabase Anon Key") },
-                            placeholder = { Text("sb_publishable_...") },
-                            singleLine = true,
-                            colors = fieldColors,
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("cloud_supabase_key_input")
-                        )
-
-                        OutlinedTextField(
-                            value = tallerIdInput,
-                            onValueChange = { tallerIdInput = it },
-                            label = { Text("ID de Taller") },
-                            singleLine = true,
-                            colors = fieldColors,
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("cloud_taller_id_input")
-                        )
-
-                        OutlinedTextField(
-                            value = vipPurchaseUrlInput,
-                            onValueChange = { vipPurchaseUrlInput = it },
-                            label = { Text("Enlace de pago o WhatsApp VIP (opcional)") },
-                            placeholder = { Text("Por defecto: +5491154703299 o link https://...") },
-                            singleLine = true,
-                            colors = fieldColors,
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("vip_purchase_url_input")
-                        )
-
-                        val isSyncing = cloudSyncState is CloudSyncUiState.Syncing
-                        Button(
-                            onClick = {
-                                onSaveCloudConfig(supabaseUrlInput, supabaseKeyInput, tallerIdInput)
-                                onSaveVipPurchaseUrl(vipPurchaseUrlInput)
-                                if (isVipActive) {
-                                    onTestAndSyncNow(supabaseUrlInput, supabaseKeyInput, tallerIdInput)
-                                } else {
-                                    onDismiss()
-                                    onOpenAccountVip(AccountVipTab.VIP, ProLockedFeature.CLOUD_AUTO_SYNC)
-                                }
-                            },
-                            enabled = !isSyncing,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = CobaltPrimary,
-                                contentColor = Color.White
-                            ),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("cloud_sync_now_button")
-                        ) {
-                            if (isSyncing) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    color = Color.White,
-                                    strokeWidth = 2.dp
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "Sincronizando...",
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Filled.CloudDone,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "Probar conexión y Sincronizar ahora",
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-
-                        when (cloudSyncState) {
-                            is CloudSyncUiState.Success -> {
-                                Surface(
-                                    color = EmeraldGreenContainer,
-                                    shape = RoundedCornerShape(8.dp),
-                                    border = BorderStroke(1.dp, EmeraldGreen.copy(alpha = 0.45f)),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text(
-                                        text = "${cloudSyncState.message} (${Formatters.formatDateTime(cloudSyncState.syncedAtMillis)})",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = OnEmeraldContainer,
-                                        modifier = Modifier.padding(10.dp)
-                                    )
-                                }
-                            }
-                            is CloudSyncUiState.Error -> {
-                                Surface(
-                                    color = CrimsonRedContainer,
-                                    shape = RoundedCornerShape(8.dp),
-                                    border = BorderStroke(1.dp, CrimsonRed.copy(alpha = 0.45f)),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text(
-                                        text = cloudSyncState.message,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = OnCrimsonContainer,
-                                        modifier = Modifier.padding(10.dp)
-                                    )
-                                }
-                            }
-                            else -> {
-                                if (cloudSyncConfig.lastSyncMillis > 0L) {
-                                    Text(
-                                        text = "Última sincronización: ${Formatters.formatDateTime(cloudSyncConfig.lastSyncMillis)}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = InkSecondary
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                HorizontalDivider(color = InkOutline.copy(alpha = 0.6f))
-
                 Text(
                     text = "Respalda o restaura todas tus órdenes locales ($totalOrdersCount guardadas) en formato JSON.",
                     style = MaterialTheme.typography.bodySmall,
@@ -1092,13 +1004,294 @@ fun SettingsDialog(
                         color = CobaltPrimary
                     )
                 }
+                HorizontalDivider(color = InkOutline.copy(alpha = 0.4f))
+
+                if (adminUnlocked) {
+                    Surface(
+                        color = InfoBlueContainer.copy(alpha = 0.45f),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, CobaltPrimary.copy(alpha = 0.4f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("admin_unlocked_panel")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.CloudSync,
+                                        contentDescription = null,
+                                        tint = CobaltPrimary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Column {
+                                        Text(
+                                            text = "Panel Administrador",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = InkPrimary
+                                        )
+                                        Text(
+                                            text = "Configuración técnica Supabase y Tester Beta",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = InkSecondary
+                                        )
+                                    }
+                                }
+                                TextButton(onClick = { adminUnlocked = false }) {
+                                    Text("Ocultar", color = InkSecondary)
+                                }
+                            }
+
+                            Surface(
+                                color = WorkshopSurface,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, InkOutline.copy(alpha = 0.6f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Modo Tester Beta",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = InkPrimary
+                                        )
+                                        Text(
+                                            text = "Desbloquea funciones PRO / VIP localmente para pruebas",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = InkSecondary
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Switch(
+                                        checked = isTesterBetaMode,
+                                        onCheckedChange = onToggleTesterBetaMode,
+                                        colors = SwitchDefaults.colors(
+                                            checkedThumbColor = Color.White,
+                                            checkedTrackColor = EmeraldGreen
+                                        ),
+                                        modifier = Modifier.testTag("admin_tester_beta_switch")
+                                    )
+                                }
+                            }
+
+                            if (deviceId.isNotBlank()) {
+                                Text(
+                                    text = "Device ID: $deviceId",
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = InkSecondary
+                                )
+                            }
+
+                            val fieldColors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = CobaltPrimary,
+                                unfocusedBorderColor = InkOutline,
+                                focusedLabelColor = CobaltPrimary,
+                                unfocusedLabelColor = InkSecondary,
+                                focusedTextColor = InkPrimary,
+                                unfocusedTextColor = InkPrimary
+                            )
+
+                            OutlinedTextField(
+                                value = supabaseUrlInput,
+                                onValueChange = { supabaseUrlInput = it },
+                                label = { Text("Supabase URL") },
+                                singleLine = true,
+                                colors = fieldColors,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("cloud_supabase_url_input")
+                            )
+
+                            OutlinedTextField(
+                                value = supabaseKeyInput,
+                                onValueChange = { supabaseKeyInput = it },
+                                label = { Text("Supabase Anon Key") },
+                                placeholder = { Text("sb_publishable_...") },
+                                singleLine = true,
+                                colors = fieldColors,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("cloud_supabase_key_input")
+                            )
+
+                            OutlinedTextField(
+                                value = tallerIdInput,
+                                onValueChange = { tallerIdInput = it },
+                                label = { Text("ID de Taller") },
+                                singleLine = true,
+                                colors = fieldColors,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("cloud_taller_id_input")
+                            )
+
+                            OutlinedTextField(
+                                value = vipPurchaseUrlInput,
+                                onValueChange = { vipPurchaseUrlInput = it },
+                                label = { Text("Enlace de pago o WhatsApp VIP (opcional)") },
+                                placeholder = { Text("Por defecto: +5491154703299 o link https://...") },
+                                singleLine = true,
+                                colors = fieldColors,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("vip_purchase_url_input")
+                            )
+
+                            val isSyncing = cloudSyncState is CloudSyncUiState.Syncing
+                            Button(
+                                onClick = {
+                                    onSaveCloudConfig(supabaseUrlInput, supabaseKeyInput, tallerIdInput)
+                                    onSaveVipPurchaseUrl(vipPurchaseUrlInput)
+                                    if (isVipActive) {
+                                        onTestAndSyncNow(supabaseUrlInput, supabaseKeyInput, tallerIdInput)
+                                    } else {
+                                        onDismiss()
+                                        onOpenAccountVip(AccountVipTab.VIP, ProLockedFeature.CLOUD_AUTO_SYNC)
+                                    }
+                                },
+                                enabled = !isSyncing,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = CobaltPrimary,
+                                    contentColor = Color.White
+                                ),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("cloud_sync_now_button")
+                            ) {
+                                if (isSyncing) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        color = Color.White,
+                                        strokeWidth = 2.dp
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "Sincronizando...",
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Filled.CloudDone,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "Probar conexión y Sincronizar ahora",
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+
+                            when (cloudSyncState) {
+                                is CloudSyncUiState.Success -> {
+                                    Surface(
+                                        color = EmeraldGreenContainer,
+                                        shape = RoundedCornerShape(8.dp),
+                                        border = BorderStroke(1.dp, EmeraldGreen.copy(alpha = 0.45f)),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = "${cloudSyncState.message} (${Formatters.formatDateTime(cloudSyncState.syncedAtMillis)})",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = OnEmeraldContainer,
+                                            modifier = Modifier.padding(10.dp)
+                                        )
+                                    }
+                                }
+                                is CloudSyncUiState.Error -> {
+                                    Surface(
+                                        color = CrimsonRedContainer,
+                                        shape = RoundedCornerShape(8.dp),
+                                        border = BorderStroke(1.dp, CrimsonRed.copy(alpha = 0.45f)),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = cloudSyncState.message,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = OnCrimsonContainer,
+                                            modifier = Modifier.padding(10.dp)
+                                        )
+                                    }
+                                }
+                                else -> {
+                                    if (cloudSyncConfig.lastSyncMillis > 0L) {
+                                        Text(
+                                            text = "Última sincronización: ${Formatters.formatDateTime(cloudSyncConfig.lastSyncMillis)}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = InkSecondary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        TextButton(
+                            onClick = { showAdminPinDialog = true },
+                            modifier = Modifier.testTag("settings_admin_access_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Lock,
+                                contentDescription = null,
+                                tint = InkSecondary.copy(alpha = 0.7f),
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Acceso Administrador",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = InkSecondary.copy(alpha = 0.75f)
+                            )
+                        }
+                    }
+                }
             }
         },
         confirmButton = {
             TextButton(
                 onClick = {
-                    onSaveCloudConfig(supabaseUrlInput, supabaseKeyInput, tallerIdInput)
-                    onSaveVipPurchaseUrl(vipPurchaseUrlInput)
+                    if (adminUnlocked) {
+                        onSaveCloudConfig(supabaseUrlInput, supabaseKeyInput, tallerIdInput)
+                        onSaveVipPurchaseUrl(vipPurchaseUrlInput)
+                    }
                     onDismiss()
                 }
             ) {

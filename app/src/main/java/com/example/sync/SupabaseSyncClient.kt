@@ -60,6 +60,13 @@ class SupabaseSyncClient(
         Types.newParameterizedType(Map::class.java, String::class.java, Any::class.java)
     )
 
+    private val rawMapListAdapter: JsonAdapter<List<Map<String, Any?>>> = moshi.adapter<List<Map<String, Any?>>>(
+        Types.newParameterizedType(
+            List::class.java,
+            Types.newParameterizedType(Map::class.java, String::class.java, Any::class.java)
+        )
+    ).serializeNulls()
+
     fun validateConfig(config: CloudSyncConfig): String? {
         val cleanUrl = config.normalizedUrl
         if (cleanUrl.isBlank() || (!cleanUrl.startsWith("https://") && !cleanUrl.startsWith("http://"))) {
@@ -220,12 +227,11 @@ class SupabaseSyncClient(
                 val encodedCode = URLEncoder.encode(cleanCode, StandardCharsets.UTF_8.name())
                 val url = "${config.normalizedUrl}/rest/v1/${CloudSyncDefaults.TABLE_LICENCIAS}?codigo=eq.$encodedCode&select=*"
                 val key = config.normalizedKey
-                val bearer = accessToken?.takeIf { it.isNotBlank() } ?: key
                 val request = Request.Builder()
                     .url(url)
                     .get()
                     .header("apikey", key)
-                    .header("Authorization", "Bearer $bearer")
+                    .header("Authorization", "Bearer $key")
                     .header("Accept", "application/json")
                     .build()
 
@@ -263,12 +269,11 @@ class SupabaseSyncClient(
                 val encodedUid = URLEncoder.encode(cleanUid, StandardCharsets.UTF_8.name())
                 val url = "${config.normalizedUrl}/rest/v1/${CloudSyncDefaults.TABLE_LICENCIAS}?user_id=eq.$encodedUid&activa=eq.true&select=*"
                 val key = config.normalizedKey
-                val bearer = accessToken?.takeIf { it.isNotBlank() } ?: key
                 val request = Request.Builder()
                     .url(url)
                     .get()
                     .header("apikey", key)
-                    .header("Authorization", "Bearer $bearer")
+                    .header("Authorization", "Bearer $key")
                     .header("Accept", "application/json")
                     .build()
 
@@ -297,7 +302,8 @@ class SupabaseSyncClient(
         config: CloudSyncConfig,
         codigo: String,
         userId: String,
-        accessToken: String? = null
+        accessToken: String? = null,
+        deviceId: String? = null
     ): SupabaseResult<Unit> {
         validateConfig(config)?.let { return SupabaseResult.Failure(null, it) }
         val cleanCode = codigo.trim().uppercase(Locale.ROOT)
@@ -310,14 +316,18 @@ class SupabaseSyncClient(
                 val encodedCode = URLEncoder.encode(cleanCode, StandardCharsets.UTF_8.name())
                 val url = "${config.normalizedUrl}/rest/v1/${CloudSyncDefaults.TABLE_LICENCIAS}?codigo=eq.$encodedCode"
                 val key = config.normalizedKey
-                val bearer = accessToken?.takeIf { it.isNotBlank() } ?: key
-                val jsonBody = mapAdapter.toJson(mapOf("user_id" to cleanUid))
+                val payload = linkedMapOf<String, Any?>("user_id" to cleanUid)
+                val cleanDevice = deviceId?.trim().orEmpty()
+                if (cleanDevice.isNotBlank()) {
+                    payload["device_id"] = cleanDevice
+                }
+                val jsonBody = mapAdapter.toJson(payload)
                 val request = Request.Builder()
                     .url(url)
                     .patch(jsonBody.toRequestBody(jsonMediaType))
                     .header("Prefer", "return=representation")
                     .header("apikey", key)
-                    .header("Authorization", "Bearer $bearer")
+                    .header("Authorization", "Bearer $key")
                     .header("Content-Type", "application/json")
                     .build()
 
@@ -413,26 +423,49 @@ class SupabaseSyncClient(
             runCatching {
                 val url = "${config.normalizedUrl}/rest/v1/$table"
                 val key = config.normalizedKey
-                val bearer = accessToken?.takeIf { it.isNotBlank() } ?: key
-                val request = Request.Builder()
-                    .url(url)
-                    .post(jsonBody.toRequestBody(jsonMediaType))
-                    .header("Prefer", "resolution=merge-duplicates")
-                    .header("apikey", key)
-                    .header("Authorization", "Bearer $bearer")
-                    .header("Content-Type", "application/json")
-                    .build()
 
-                client.newCall(request).execute().use { response ->
-                    val bodyStr = response.body?.string().orEmpty()
-                    if (!response.isSuccessful) {
-                        SupabaseResult.Failure(
-                            httpCode = response.code,
-                            message = formatHttpError(response.code, table, bodyStr)
-                        )
-                    } else {
-                        SupabaseResult.Success(Unit)
+                fun sanitizeBody(raw: String, stripAllUserId: Boolean): String {
+                    val rows = runCatching { rawMapListAdapter.fromJson(raw) }.getOrNull() ?: return raw
+                    val cleaned = rows.map { row ->
+                        val copy = LinkedHashMap<String, Any?>(row)
+                        val uidVal = copy["user_id"]
+                        if (stripAllUserId || uidVal == null || (uidVal is String && uidVal.isBlank())) {
+                            copy.remove("user_id")
+                        }
+                        copy
                     }
+                    return rawMapListAdapter.toJson(cleaned)
+                }
+
+                fun executePost(payload: String): Pair<Int, String> {
+                    val request = Request.Builder()
+                        .url(url)
+                        .post(payload.toRequestBody(jsonMediaType))
+                        .header("Prefer", "resolution=merge-duplicates")
+                        .header("apikey", key)
+                        .header("Authorization", "Bearer $key")
+                        .header("Content-Type", "application/json")
+                        .build()
+                    return client.newCall(request).execute().use { response ->
+                        response.code to response.body?.string().orEmpty()
+                    }
+                }
+
+                val initialPayload = sanitizeBody(jsonBody, stripAllUserId = false)
+                var (code, bodyStr) = executePost(initialPayload)
+                if (code == 400 && bodyStr.contains("user_id", ignoreCase = true)) {
+                    val fallbackRes = executePost(sanitizeBody(initialPayload, stripAllUserId = true))
+                    code = fallbackRes.first
+                    bodyStr = fallbackRes.second
+                }
+
+                if (code !in 200..299) {
+                    SupabaseResult.Failure(
+                        httpCode = code,
+                        message = formatHttpError(code, table, bodyStr)
+                    )
+                } else {
+                    SupabaseResult.Success(Unit)
                 }
             }.getOrElse { err ->
                 SupabaseResult.Failure(
@@ -458,7 +491,6 @@ class SupabaseSyncClient(
                 val encodedTaller = URLEncoder.encode(config.normalizedTallerId, StandardCharsets.UTF_8.name())
                 val cleanUid = userId?.trim().orEmpty()
                 val key = config.normalizedKey
-                val bearer = accessToken?.takeIf { it.isNotBlank() } ?: key
 
                 val primaryUrl = if (cleanUid.isNotBlank()) {
                     val encodedUid = URLEncoder.encode(cleanUid, StandardCharsets.UTF_8.name())
@@ -473,7 +505,7 @@ class SupabaseSyncClient(
                         .url(targetUrl)
                         .get()
                         .header("apikey", key)
-                        .header("Authorization", "Bearer $bearer")
+                        .header("Authorization", "Bearer $key")
                         .header("Accept", "application/json")
                         .build()
                     return client.newCall(request).execute().use { response ->

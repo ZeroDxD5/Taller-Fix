@@ -40,6 +40,7 @@ import com.example.model.WorkshopTag
 import com.example.model.WorkshopTips
 import com.example.notifications.DeliveryAlertNotifier
 import com.example.notifications.DeliveryAlertScheduler
+import com.example.sync.AdminAccessGate
 import com.example.sync.AuthUiState
 import com.example.sync.CloudSyncConfig
 import com.example.sync.CloudSyncDefaults
@@ -1092,16 +1093,22 @@ class TallerFixUnitTest {
     private class InMemoryCloudSyncStore(
         initialConfig: CloudSyncConfig = CloudSyncConfig(),
         initialAuthSession: SupabaseAuthSession = SupabaseAuthSession(),
-        initialVipLicense: VipLicenseState = VipLicenseState()
+        initialVipLicense: VipLicenseState = VipLicenseState(),
+        initialDeviceId: String = "device-uuid-test-001",
+        initialTesterBeta: Boolean = false
     ) : CloudSyncStore {
         private val configState = MutableStateFlow(initialConfig)
         private val authSessionState = MutableStateFlow(initialAuthSession)
         private val vipLicenseState = MutableStateFlow(initialVipLicense)
+        private val deviceIdState = MutableStateFlow(initialDeviceId)
+        private val testerBetaState = MutableStateFlow(initialTesterBeta)
         private var queue = PendingSyncQueue()
 
         override val configFlow: Flow<CloudSyncConfig> = configState
         override val authSessionFlow: Flow<SupabaseAuthSession> = authSessionState
         override val vipLicenseFlow: Flow<VipLicenseState> = vipLicenseState
+        override val deviceIdFlow: Flow<String> = deviceIdState
+        override val testerBetaModeFlow: Flow<Boolean> = testerBetaState
 
         override suspend fun getConfig(): CloudSyncConfig = configState.value
 
@@ -1142,6 +1149,20 @@ class TallerFixUnitTest {
 
         override suspend fun clearVipLicense() {
             vipLicenseState.value = VipLicenseState()
+        }
+
+        override suspend fun getOrCreateDeviceId(): String {
+            val cur = deviceIdState.value.trim()
+            if (cur.isNotBlank()) return cur
+            val generated = "device-uuid-generated-1"
+            deviceIdState.value = generated
+            return generated
+        }
+
+        override suspend fun isTesterBetaMode(): Boolean = testerBetaState.value
+
+        override suspend fun setTesterBetaMode(enabled: Boolean) {
+            testerBetaState.value = enabled
         }
 
         override suspend fun getPendingQueue(): PendingSyncQueue = queue
@@ -1631,11 +1652,24 @@ class TallerFixUnitTest {
         val licFetchRes = client.fetchLicenseByCode(config, "TALLER-VIP-2026", session.accessToken)
         assertTrue(licFetchRes is SupabaseResult.Success)
         assertEquals("TALLER-VIP-2026", (licFetchRes as SupabaseResult.Success).data.first().codigo)
-        assertEquals("Bearer jwt-token-123", captured[1].header("Authorization"))
+        assertEquals("Bearer sb_publishable_demo_key", captured[1].header("Authorization"))
+        assertEquals("sb_publishable_demo_key", captured[1].header("apikey"))
 
-        val claimRes = client.claimLicenseForUser(config, "TALLER-VIP-2026", "uid-1", session.accessToken)
+        val claimRes = client.claimLicenseForUser(
+            config = config,
+            codigo = "TALLER-VIP-2026",
+            userId = "uid-1",
+            accessToken = session.accessToken,
+            deviceId = "dev-uuid-123"
+        )
         assertTrue(claimRes is SupabaseResult.Success)
         assertEquals("PATCH", captured[2].method)
+        assertEquals("Bearer sb_publishable_demo_key", captured[2].header("Authorization"))
+        val patchBuffer = okio.Buffer()
+        captured[2].body?.writeTo(patchBuffer)
+        val patchBody = patchBuffer.readUtf8()
+        assertTrue(patchBody.contains("\"user_id\":\"uid-1\""))
+        assertTrue(patchBody.contains("\"device_id\":\"dev-uuid-123\""))
     }
 
     @Test
@@ -1834,5 +1868,95 @@ class TallerFixUnitTest {
         assertTrue(secondDomain.unlockPattern.isEmpty())
         assertTrue(secondDomain.labels.isEmpty())
         assertEquals(CheckStatus.SIN_PROBAR, secondDomain.receptionCheck[CheckItemKey.ENCIENDE])
+    }
+
+    @Test
+    fun licenseValidator_enforcesDeviceIdLockAndRejectsOtherDevices() {
+        val now = 1767225600000L
+        val uid = "user-abc-123"
+        val myDevice = "dev-uuid-111"
+
+        val freeRow = RemoteLicenseDto(
+            codigo = "VIP-DEVICE-1",
+            tipo = "DE_POR_VIDA",
+            activa = true,
+            userId = uid,
+            deviceId = null
+        )
+        val freeRes = LicenseValidator.validateRow(freeRow, uid, now, myDevice)
+        assertTrue(freeRes is LicenseValidationResult.Valid)
+        assertEquals(myDevice, (freeRes as LicenseValidationResult.Valid).license.linkedDeviceId)
+
+        val sameDeviceRes = LicenseValidator.validateRow(freeRow.copy(deviceId = myDevice), uid, now, myDevice)
+        assertTrue(sameDeviceRes is LicenseValidationResult.Valid)
+
+        val otherDeviceRes = LicenseValidator.validateRow(freeRow.copy(deviceId = "other-device-999"), uid, now, myDevice)
+        assertTrue(otherDeviceRes is LicenseValidationResult.Invalid)
+        assertEquals(
+            "Esta licencia ya está vinculada a otro dispositivo.",
+            (otherDeviceRes as LicenseValidationResult.Invalid).reason
+        )
+    }
+
+    @Test
+    fun supabaseSyncClient_restEndpointsAlwaysUseAnonKeyInsteadOfExpiredJwt() = runBlocking {
+        val capturedAuthHeaders = mutableListOf<Pair<String, String?>>()
+        val mockHttp = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val req = chain.request()
+                capturedAuthHeaders.add(req.url.encodedPath to req.header("Authorization"))
+                val body = if (req.method == "GET") "[]" else ""
+                Response.Builder()
+                    .request(req)
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(body.toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        val client = SupabaseSyncClient(client = mockHttp)
+        val config = CloudSyncConfig(
+            supabaseUrl = CloudSyncDefaults.DEFAULT_SUPABASE_URL,
+            supabaseAnonKey = "sb_publishable_fixed_key",
+            tallerId = "mi_taller"
+        )
+        val expiredJwt = "expired.jwt.session.token"
+
+        client.fetchOrders(config, accessToken = expiredJwt, userId = "uid-1")
+        client.fetchSpareParts(config, accessToken = expiredJwt, userId = "uid-1")
+        client.fetchCashMovements(config, accessToken = expiredJwt, userId = "uid-1")
+        client.fetchActiveLicensesByUserId(config, userId = "uid-1", accessToken = expiredJwt)
+        client.upsertSpareParts(
+            config,
+            listOf(SparePart(1L, "Modulo A54", "A54", 2, 15000.0).toRemoteDto("mi_taller", userId = "uid-1")),
+            accessToken = expiredJwt
+        )
+
+        assertEquals(5, capturedAuthHeaders.size)
+        capturedAuthHeaders.forEach { (path, authHeader) ->
+            assertEquals("Failed on $path", "Bearer sb_publishable_fixed_key", authHeader)
+        }
+    }
+
+    @Test
+    fun adminAccessGate_andTesterBetaMode_workCorrectly() = runBlocking {
+        assertTrue(AdminAccessGate.verifyPin("202699"))
+        assertTrue(AdminAccessGate.verifyPin(" 202699 "))
+        assertFalse(AdminAccessGate.verifyPin("000000"))
+        assertFalse(AdminAccessGate.verifyPin(""))
+
+        val store = InMemoryCloudSyncStore()
+        val manager = SupabaseSyncManager(
+            store = store,
+            client = SupabaseSyncClient(),
+            localData = InMemoryLocalSyncDataSource()
+        )
+        assertFalse(manager.isVipActiveNow())
+        manager.setTesterBetaMode(true)
+        assertTrue(manager.isVipActiveNow())
+        manager.setTesterBetaMode(false)
+        assertFalse(manager.isVipActiveNow())
     }
 }

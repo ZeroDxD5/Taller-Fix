@@ -65,6 +65,7 @@ data class VipLicenseState(
     val tipo: String = "",
     val fechaVencimientoMillis: Long? = null,
     val linkedUserId: String = "",
+    val linkedDeviceId: String = "",
     val validatedAtMillis: Long = 0L
 ) {
     val isLifetime: Boolean
@@ -142,6 +143,7 @@ data class RemoteLicenseDto(
     val tipo: String = "MENSUAL",
     val activa: Boolean = false,
     @Json(name = "user_id") val userId: String? = null,
+    @Json(name = "device_id") val deviceId: String? = null,
     @Json(name = "fecha_vencimiento") val fechaVencimiento: String? = null
 )
 
@@ -197,7 +199,8 @@ object LicenseValidator {
     fun validateRow(
         dto: RemoteLicenseDto,
         currentUserId: String,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        currentDeviceId: String = ""
     ): LicenseValidationResult {
         val cleanCode = dto.codigo.trim().uppercase(Locale.ROOT)
         if (cleanCode.isBlank()) {
@@ -214,6 +217,12 @@ object LicenseValidator {
         if (assignedUid.isNotBlank() && assignedUid != cleanCurrentUid) {
             return LicenseValidationResult.Invalid("Esta licencia ya está vinculada a otra cuenta de usuario.")
         }
+        val cleanCurrentDevice = currentDeviceId.trim()
+        val assignedDeviceId = dto.deviceId?.trim().orEmpty()
+        if (assignedDeviceId.isNotBlank() && assignedDeviceId != cleanCurrentDevice) {
+            return LicenseValidationResult.Invalid("Esta licencia ya está vinculada a otro dispositivo.")
+        }
+        val resolvedDeviceId = cleanCurrentDevice.ifBlank { assignedDeviceId }
 
         val normalizedType = dto.tipo.trim().uppercase(Locale.ROOT).ifBlank { "MENSUAL" }
         val isLifetime = normalizedType == "DE_POR_VIDA" ||
@@ -228,6 +237,7 @@ object LicenseValidator {
                     tipo = normalizedType,
                     fechaVencimientoMillis = null,
                     linkedUserId = cleanCurrentUid,
+                    linkedDeviceId = resolvedDeviceId,
                     validatedAtMillis = nowMillis
                 )
             )
@@ -249,6 +259,7 @@ object LicenseValidator {
                 tipo = "MENSUAL",
                 fechaVencimientoMillis = expiryMillis,
                 linkedUserId = cleanCurrentUid,
+                linkedDeviceId = resolvedDeviceId,
                 validatedAtMillis = nowMillis
             )
         )
@@ -257,15 +268,22 @@ object LicenseValidator {
     fun pickBestActiveLicense(
         rows: List<RemoteLicenseDto>,
         currentUserId: String,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        currentDeviceId: String = ""
     ): VipLicenseState? {
         val validLicenses = rows.mapNotNull { row ->
-            (validateRow(row, currentUserId, nowMillis) as? LicenseValidationResult.Valid)?.license
+            (validateRow(row, currentUserId, nowMillis, currentDeviceId) as? LicenseValidationResult.Valid)?.license
         }
         if (validLicenses.isEmpty()) return null
         return validLicenses.firstOrNull { it.isLifetime }
             ?: validLicenses.maxByOrNull { it.fechaVencimientoMillis ?: 0L }
     }
+}
+
+object AdminAccessGate {
+    private val MASTER_PIN = listOf("2026", "99").joinToString("")
+
+    fun verifyPin(input: String): Boolean = input.trim() == MASTER_PIN
 }
 
 object VipPurchaseLinkHelper {

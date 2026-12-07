@@ -84,7 +84,8 @@ data class RemoteOrderDto(
     val labels: List<RemoteOrderLabelDto> = emptyList(),
     @Json(name = "payment_status") val paymentStatus: String = PaymentStatus.PENDIENTE.name,
     @Json(name = "advance_payment_amount") val advancePaymentAmount: Double = 0.0,
-    val eliminado: Boolean = false
+    val eliminado: Boolean = false,
+    @Json(name = "user_id") val userId: String? = null
 )
 
 @JsonClass(generateAdapter = true)
@@ -96,7 +97,8 @@ data class RemoteSparePartDto(
     val stock: Int = 0,
     @Json(name = "costo_unitario") val costoUnitario: Double = 0.0,
     @Json(name = "updated_at_millis") val updatedAtMillis: Long = 0L,
-    val eliminado: Boolean = false
+    val eliminado: Boolean = false,
+    @Json(name = "user_id") val userId: String? = null
 )
 
 @JsonClass(generateAdapter = true)
@@ -109,7 +111,8 @@ data class RemoteCashMovementDto(
     val monto: Double = 0.0,
     @Json(name = "timestamp_millis") val timestampMillis: Long = 0L,
     @Json(name = "updated_at_millis") val updatedAtMillis: Long = 0L,
-    val eliminado: Boolean = false
+    val eliminado: Boolean = false,
+    @Json(name = "user_id") val userId: String? = null
 )
 
 data class PendingSyncQueue(
@@ -153,7 +156,12 @@ object SyncKeyHelper {
     }
 }
 
-fun RepairOrder.toRemoteDto(tallerId: String, eliminado: Boolean = false, overrideUpdatedAt: Long? = null): RemoteOrderDto {
+fun RepairOrder.toRemoteDto(
+    tallerId: String,
+    eliminado: Boolean = false,
+    overrideUpdatedAt: Long? = null,
+    userId: String? = null
+): RemoteOrderDto {
     val cleanCode = orderCode.trim().uppercase(Locale.ROOT)
     val cleanTaller = tallerId.trim().ifBlank { CloudSyncDefaults.DEFAULT_TALLER_ID }
     return RemoteOrderDto(
@@ -181,7 +189,8 @@ fun RepairOrder.toRemoteDto(tallerId: String, eliminado: Boolean = false, overri
         labels = labels.map { RemoteOrderLabelDto(name = it.name, colorOption = it.colorOption.name) },
         paymentStatus = paymentStatus.name,
         advancePaymentAmount = advancePaymentAmount,
-        eliminado = eliminado
+        eliminado = eliminado,
+        userId = userId?.trim()?.ifBlank { null }
     )
 }
 
@@ -238,7 +247,12 @@ fun RemoteOrderDto.toDomain(existingLocalId: Long = 0L): RepairOrder {
     )
 }
 
-fun SparePart.toRemoteDto(tallerId: String, eliminado: Boolean = false, overrideUpdatedAt: Long? = null): RemoteSparePartDto {
+fun SparePart.toRemoteDto(
+    tallerId: String,
+    eliminado: Boolean = false,
+    overrideUpdatedAt: Long? = null,
+    userId: String? = null
+): RemoteSparePartDto {
     val cleanTaller = tallerId.trim().ifBlank { CloudSyncDefaults.DEFAULT_TALLER_ID }
     return RemoteSparePartDto(
         id = SyncKeyHelper.sparePartSyncId(cleanTaller, name, compatibleModel),
@@ -248,7 +262,8 @@ fun SparePart.toRemoteDto(tallerId: String, eliminado: Boolean = false, override
         stock = stockQuantity.coerceAtLeast(0),
         costoUnitario = unitCost.coerceAtLeast(0.0),
         updatedAtMillis = overrideUpdatedAt ?: updatedAtMillis,
-        eliminado = eliminado
+        eliminado = eliminado,
+        userId = userId?.trim()?.ifBlank { null }
     )
 }
 
@@ -261,7 +276,12 @@ fun RemoteSparePartDto.toDomain(existingLocalId: Long = 0L): SparePart = SparePa
     updatedAtMillis = if (updatedAtMillis > 0L) updatedAtMillis else System.currentTimeMillis()
 )
 
-fun CashMovement.toRemoteDto(tallerId: String, eliminado: Boolean = false, overrideUpdatedAt: Long? = null): RemoteCashMovementDto {
+fun CashMovement.toRemoteDto(
+    tallerId: String,
+    eliminado: Boolean = false,
+    overrideUpdatedAt: Long? = null,
+    userId: String? = null
+): RemoteCashMovementDto {
     val cleanTaller = tallerId.trim().ifBlank { CloudSyncDefaults.DEFAULT_TALLER_ID }
     return RemoteCashMovementDto(
         id = SyncKeyHelper.cashMovementSyncId(cleanTaller, type, timestampMillis, amount, description),
@@ -272,7 +292,8 @@ fun CashMovement.toRemoteDto(tallerId: String, eliminado: Boolean = false, overr
         monto = amount.coerceAtLeast(0.0),
         timestampMillis = timestampMillis,
         updatedAtMillis = overrideUpdatedAt ?: timestampMillis,
-        eliminado = eliminado
+        eliminado = eliminado,
+        userId = userId?.trim()?.ifBlank { null }
     )
 }
 

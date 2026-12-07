@@ -172,6 +172,8 @@ class MainActivity : ComponentActivity() {
                 val activeOrdersCount by viewModel.activeOrdersCount.collectAsStateWithLifecycle()
                 val authSession by viewModel.authSession.collectAsStateWithLifecycle()
                 val vipLicense by viewModel.vipLicense.collectAsStateWithLifecycle()
+                val deviceId by viewModel.deviceId.collectAsStateWithLifecycle()
+                val isTesterBetaMode by viewModel.isTesterBetaMode.collectAsStateWithLifecycle()
                 val isVipActive by viewModel.isVipActive.collectAsStateWithLifecycle()
                 val authUiState by viewModel.authUiState.collectAsStateWithLifecycle()
                 val licenseUiState by viewModel.licenseUiState.collectAsStateWithLifecycle()
@@ -302,12 +304,15 @@ class MainActivity : ComponentActivity() {
                         cloudSyncState = cloudSyncState,
                         authSession = authSession,
                         vipLicense = vipLicense,
+                        isTesterBetaMode = isTesterBetaMode,
+                        deviceId = deviceId,
                         onOpenAccountVip = openAccountVipModal,
                         onSaveVipPurchaseUrl = viewModel::saveVipPurchaseUrl,
                         onSaveCloudConfig = viewModel::saveCloudSyncConfig,
                         onTestAndSyncNow = { url, key, tallerId ->
                             viewModel.testAndSyncNow(url, key, tallerId)
                         },
+                        onToggleTesterBetaMode = viewModel::setTesterBetaMode,
                         onToggleAlertsEnabled = { enabled ->
                             viewModel.updateAlertSchedule(
                                 context = context,
@@ -377,6 +382,7 @@ class MainActivity : ComponentActivity() {
                         cloudSyncConfig = cloudSyncConfig,
                         authSession = authSession,
                         vipLicense = vipLicense,
+                        isTesterBetaMode = isTesterBetaMode,
                         authUiState = authUiState,
                         licenseUiState = licenseUiState,
                         cloudSyncState = cloudSyncState,

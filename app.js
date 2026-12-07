@@ -840,6 +840,9 @@
   const CLOUD_SYNC_STORAGE_KEY = 'tallerfix_cloud_sync_v1';
   const AUTH_SESSION_STORAGE_KEY = 'tallerfix_auth_session_v1';
   const VIP_LICENSE_STORAGE_KEY = 'tallerfix_vip_license_v1';
+  const DEVICE_ID_STORAGE_KEY = 'tallerfix_device_id_v1';
+  const TESTER_BETA_STORAGE_KEY = 'tallerfix_tester_beta_v1';
+  const ADMIN_MASTER_PIN = ['2026', '99'].join('');
   const DEFAULT_SUPABASE_URL = 'https://cbhvchqjtqrlmvbcfbmh.supabase.co';
   const DEFAULT_TALLER_ID = 'mi_taller';
   const FREE_ACTIVE_ORDERS_LIMIT = 15;
@@ -851,6 +854,44 @@
     { id: 'premiumcell', name: 'Premium Cell', urlTemplate: 'https://www.premiumcell.com.ar/search/?q={QUERY}', tag: 'Gremio AR' },
     { id: 'mercadolibre', name: 'MercadoLibre AR', urlTemplate: 'https://listado.mercadolibre.com.ar/{QUERY}', tag: 'Marketplace' }
   ];
+
+  function verifyAdminPin(pinInput) {
+    return String(pinInput != null ? pinInput : '').trim() === ADMIN_MASTER_PIN;
+  }
+
+  function generateDeviceUuid() {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return crypto.randomUUID();
+    }
+    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+      const bytes = new Uint8Array(16);
+      crypto.getRandomValues(bytes);
+      bytes[6] = (bytes[6] & 0x0f) | 0x40;
+      bytes[8] = (bytes[8] & 0x3f) | 0x80;
+      const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+      return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+    }
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+      const r = (Math.random() * 16) | 0;
+      const v = c === 'x' ? r : (r & 0x3) | 0x8;
+      return v.toString(16);
+    });
+  }
+
+  function getOrCreateDeviceId() {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        const existing = String(localStorage.getItem(DEVICE_ID_STORAGE_KEY) || '').trim();
+        if (existing) return existing;
+        const created = generateDeviceUuid();
+        localStorage.setItem(DEVICE_ID_STORAGE_KEY, created);
+        return created;
+      }
+    } catch (_e) {
+      // Ignore storage access errors
+    }
+    return generateDeviceUuid();
+  }
 
   function defaultCloudSyncConfig() {
     return {
@@ -937,7 +978,14 @@
     return expiry != null && expiry > now;
   }
 
-  function getVipStatusSummary(vipLicense, activeOrdersCount, nowMillis) {
+  let testerBetaMode = false;
+
+  function hasProAccess(vipLicense, betaEnabled, nowMillis) {
+    const tester = betaEnabled !== undefined ? Boolean(betaEnabled) : Boolean(testerBetaMode);
+    return tester || isVipActive(vipLicense, nowMillis);
+  }
+
+  function getVipStatusSummary(vipLicense, activeOrdersCount, nowMillis, betaEnabled) {
     const now = nowMillis != null ? Number(nowMillis) : Date.now();
     if (isVipActive(vipLicense, now)) {
       const lifetime = isLifetimeLicenseType(vipLicense.tipo);
@@ -947,6 +995,13 @@
         detail: lifetime
           ? 'Licencia De Por Vida'
           : `Vence el: ${formatDate(vipLicense.fechaVencimientoMillis)}`
+      };
+    }
+    if (betaEnabled) {
+      return {
+        isVip: true,
+        headline: 'TallerFix VIP Activo ✓',
+        detail: 'Modo Tester Beta activo'
       };
     }
     const isExpiredMonthly =
@@ -964,8 +1019,8 @@
     };
   }
 
-  function canCreateNewOrder(orders, vipLicense, nowMillis) {
-    if (isVipActive(vipLicense, nowMillis)) return true;
+  function canCreateNewOrder(orders, vipLicense, nowMillis, betaEnabled) {
+    if (hasProAccess(vipLicense, betaEnabled, nowMillis)) return true;
     return countActiveOrders(orders) < FREE_ACTIVE_ORDERS_LIMIT;
   }
 
@@ -973,7 +1028,7 @@
     return Boolean(authSession && String(authSession.accessToken || '').trim() && String(authSession.userId || '').trim());
   }
 
-  function validateLicenseRow(row, currentUserId, nowMillis) {
+  function validateLicenseRow(row, currentUserId, nowMillis, currentDeviceId) {
     const now = nowMillis != null ? Number(nowMillis) : Date.now();
     if (!row || typeof row !== 'object') {
       return { valid: false, reason: 'Código de licencia no encontrado.' };
@@ -993,6 +1048,11 @@
     if (assignedUid && assignedUid !== cleanUid) {
       return { valid: false, reason: 'Esta licencia ya está vinculada a otra cuenta de usuario.' };
     }
+    const cleanDeviceId = String(currentDeviceId != null ? currentDeviceId : '').trim();
+    const assignedDeviceId = String(row.device_id != null ? row.device_id : row.deviceId || '').trim();
+    if (assignedDeviceId && assignedDeviceId !== cleanDeviceId) {
+      return { valid: false, reason: 'Esta licencia ya está vinculada a otro dispositivo.' };
+    }
     const normType = String(row.tipo || 'MENSUAL').trim().toUpperCase() || 'MENSUAL';
     if (isLifetimeLicenseType(normType)) {
       return {
@@ -1003,6 +1063,7 @@
           tipo: normType,
           fechaVencimientoMillis: null,
           linkedUserId: cleanUid,
+          linkedDeviceId: cleanDeviceId || assignedDeviceId,
           validatedAtMillis: now
         }
       };
@@ -1024,16 +1085,17 @@
         tipo: 'MENSUAL',
         fechaVencimientoMillis: expiryMillis,
         linkedUserId: cleanUid,
+        linkedDeviceId: cleanDeviceId || assignedDeviceId,
         validatedAtMillis: now
       }
     };
   }
 
-  function pickBestActiveLicense(rows, currentUserId, nowMillis) {
+  function pickBestActiveLicense(rows, currentUserId, nowMillis, currentDeviceId) {
     const now = nowMillis != null ? Number(nowMillis) : Date.now();
     const list = Array.isArray(rows) ? rows : [];
     const validOnes = list
-      .map((r) => validateLicenseRow(r, currentUserId, now))
+      .map((r) => validateLicenseRow(r, currentUserId, now, currentDeviceId))
       .filter((res) => res.valid)
       .map((res) => res.license);
     if (validOnes.length === 0) return null;
@@ -1335,9 +1397,8 @@
     };
   }
 
-  function buildSupabaseUpsertRequest(config, table, rows, accessToken) {
+  function buildSupabaseUpsertRequest(config, table, rows) {
     const cfg = normalizeCloudConfig(config);
-    const bearer = String(accessToken || '').trim() || cfg.supabaseAnonKey;
     return {
       url: `${cfg.supabaseUrl}/rest/v1/${table}`,
       options: {
@@ -1345,7 +1406,7 @@
         headers: {
           Prefer: 'resolution=merge-duplicates',
           apikey: cfg.supabaseAnonKey,
-          Authorization: `Bearer ${bearer}`,
+          Authorization: `Bearer ${cfg.supabaseAnonKey}`,
           'Content-Type': 'application/json'
         },
         body: JSON.stringify(rows || [])
@@ -1353,9 +1414,8 @@
     };
   }
 
-  function buildSupabaseFetchRequest(config, table, userId, accessToken) {
+  function buildSupabaseFetchRequest(config, table, userId) {
     const cfg = normalizeCloudConfig(config);
-    const bearer = String(accessToken || '').trim() || cfg.supabaseAnonKey;
     const cleanUid = String(userId || '').trim();
     const filterQuery = cleanUid
       ? `or=(user_id.eq.${encodeURIComponent(cleanUid)},taller_id.eq.${encodeURIComponent(cfg.tallerId)})`
@@ -1366,7 +1426,7 @@
         method: 'GET',
         headers: {
           apikey: cfg.supabaseAnonKey,
-          Authorization: `Bearer ${bearer}`,
+          Authorization: `Bearer ${cfg.supabaseAnonKey}`,
           Accept: 'application/json'
         }
       }
@@ -1393,9 +1453,8 @@
     };
   }
 
-  function buildSupabaseLicenseFetchRequest(config, codigo, accessToken) {
+  function buildSupabaseLicenseFetchRequest(config, codigo) {
     const cfg = normalizeCloudConfig(config);
-    const bearer = String(accessToken || '').trim() || cfg.supabaseAnonKey;
     const cleanCode = String(codigo || '').trim().toUpperCase();
     return {
       url: `${cfg.supabaseUrl}/rest/v1/licencias?codigo=eq.${encodeURIComponent(cleanCode)}&select=*`,
@@ -1403,16 +1462,15 @@
         method: 'GET',
         headers: {
           apikey: cfg.supabaseAnonKey,
-          Authorization: `Bearer ${bearer}`,
+          Authorization: `Bearer ${cfg.supabaseAnonKey}`,
           Accept: 'application/json'
         }
       }
     };
   }
 
-  function buildSupabaseUserLicensesFetchRequest(config, userId, accessToken) {
+  function buildSupabaseUserLicensesFetchRequest(config, userId) {
     const cfg = normalizeCloudConfig(config);
-    const bearer = String(accessToken || '').trim() || cfg.supabaseAnonKey;
     const cleanUid = String(userId || '').trim();
     return {
       url: `${cfg.supabaseUrl}/rest/v1/licencias?user_id=eq.${encodeURIComponent(cleanUid)}&activa=eq.true&select=*`,
@@ -1420,17 +1478,21 @@
         method: 'GET',
         headers: {
           apikey: cfg.supabaseAnonKey,
-          Authorization: `Bearer ${bearer}`,
+          Authorization: `Bearer ${cfg.supabaseAnonKey}`,
           Accept: 'application/json'
         }
       }
     };
   }
 
-  function buildSupabaseLicenseClaimRequest(config, codigo, userId, accessToken) {
+  function buildSupabaseLicenseClaimRequest(config, codigo, userId, deviceId) {
     const cfg = normalizeCloudConfig(config);
-    const bearer = String(accessToken || '').trim() || cfg.supabaseAnonKey;
     const cleanCode = String(codigo || '').trim().toUpperCase();
+    const payload = { user_id: String(userId || '').trim() };
+    const cleanDevice = String(deviceId || '').trim();
+    if (cleanDevice) {
+      payload.device_id = cleanDevice;
+    }
     return {
       url: `${cfg.supabaseUrl}/rest/v1/licencias?codigo=eq.${encodeURIComponent(cleanCode)}`,
       options: {
@@ -1438,11 +1500,11 @@
         headers: {
           Prefer: 'return=representation',
           apikey: cfg.supabaseAnonKey,
-          Authorization: `Bearer ${bearer}`,
+          Authorization: `Bearer ${cfg.supabaseAnonKey}`,
           'Content-Type': 'application/json',
           Accept: 'application/json'
         },
-        body: JSON.stringify({ user_id: String(userId || '').trim() })
+        body: JSON.stringify(payload)
       }
     };
   }
@@ -1633,11 +1695,15 @@
     parseLicenseExpiryMillis,
     isLifetimeLicenseType,
     isVipActive,
+    hasProAccess,
     getVipStatusSummary,
     canCreateNewOrder,
     isAuthLoggedIn,
     validateLicenseRow,
     pickBestActiveLicense,
+    verifyAdminPin,
+    generateDeviceUuid,
+    getOrCreateDeviceId,
     DEFAULT_VIP_WHATSAPP_NUMBER,
     DEFAULT_VIP_REQUEST_MESSAGE,
     parseFlexiblePattern,
@@ -1677,6 +1743,8 @@
   let cloudConfig = loadCloudConfig();
   let authSession = loadAuthSession();
   let vipLicense = loadVipLicense();
+  let deviceId = getOrCreateDeviceId();
+  testerBetaMode = loadTesterBetaMode();
   const cloudSyncRuntime = {
     isSyncing: false,
     statusType: 'idle', // 'idle' | 'syncing' | 'success' | 'error'
@@ -1692,6 +1760,7 @@
   };
   const ui = {
     activeTab: 'orders', // 'orders' | 'inventory' | 'reports' | 'guides' | 'settings'
+    adminUnlocked: false,
     selectedOrderId: null,
     editingOrderId: null, // null = not editing/creating, 'NEW' = new order, number = editing id
     prefillClient: null,
@@ -1825,6 +1894,23 @@
     }
   }
 
+  function loadTesterBetaMode() {
+    try {
+      return localStorage.getItem(TESTER_BETA_STORAGE_KEY) === 'true';
+    } catch (_e) {
+      return false;
+    }
+  }
+
+  function saveTesterBetaMode(enabled) {
+    testerBetaMode = Boolean(enabled);
+    try {
+      localStorage.setItem(TESTER_BETA_STORAGE_KEY, testerBetaMode ? 'true' : 'false');
+    } catch (_e) {
+      // Ignore storage errors
+    }
+  }
+
   async function parseSupabaseErrorResponse(resp, table) {
     let detail = '';
     try {
@@ -1856,8 +1942,7 @@
     if (!rows || !rows.length) return { ok: true };
     const validationErr = validateCloudConfig(cloudConfig);
     if (validationErr) return { ok: false, error: validationErr };
-    const token = isAuthLoggedIn(authSession) ? authSession.accessToken : '';
-    const req = buildSupabaseUpsertRequest(cloudConfig, table, rows, token);
+    const req = buildSupabaseUpsertRequest(cloudConfig, table, rows);
     try {
       let resp = await fetch(req.url, req.options);
       if (!resp.ok && resp.status === 400 && rows.some((r) => r && r.user_id)) {
@@ -1866,7 +1951,7 @@
           delete copy.user_id;
           return copy;
         });
-        const retryReq = buildSupabaseUpsertRequest(cloudConfig, table, sanitizedRows, token);
+        const retryReq = buildSupabaseUpsertRequest(cloudConfig, table, sanitizedRows);
         resp = await fetch(retryReq.url, retryReq.options);
       }
       if (!resp.ok) {
@@ -1882,12 +1967,11 @@
     const validationErr = validateCloudConfig(cloudConfig);
     if (validationErr) return { ok: false, error: validationErr };
     const uid = isAuthLoggedIn(authSession) ? authSession.userId : '';
-    const token = isAuthLoggedIn(authSession) ? authSession.accessToken : '';
-    const req = buildSupabaseFetchRequest(cloudConfig, table, uid, token);
+    const req = buildSupabaseFetchRequest(cloudConfig, table, uid);
     try {
       let resp = await fetch(req.url, req.options);
       if (!resp.ok && resp.status === 400 && uid) {
-        const fallbackReq = buildSupabaseFetchRequest(cloudConfig, table, '', token);
+        const fallbackReq = buildSupabaseFetchRequest(cloudConfig, table, '');
         resp = await fetch(fallbackReq.url, fallbackReq.options);
       }
       if (!resp.ok) {
@@ -1901,7 +1985,7 @@
   }
 
   function enqueueAndPushSync(table, dto) {
-    if (!isVipActive(vipLicense)) return;
+    if (!hasProAccess(vipLicense)) return;
     if (validateCloudConfig(cloudConfig)) return;
     if (!cloudConfig.pending || typeof cloudConfig.pending !== 'object') {
       cloudConfig.pending = { ordenes: {}, repuestos: {}, caja_movimientos: {} };
@@ -1960,13 +2044,24 @@
   async function restoreVipFromSupabaseForSession(session) {
     if (!isAuthLoggedIn(session)) return null;
     if (validateCloudConfig(cloudConfig)) return null;
-    const req = buildSupabaseUserLicensesFetchRequest(cloudConfig, session.userId, session.accessToken);
+    deviceId = getOrCreateDeviceId();
+    const req = buildSupabaseUserLicensesFetchRequest(cloudConfig, session.userId);
     try {
       const resp = await fetch(req.url, req.options);
       if (!resp.ok) return null;
       const rows = await resp.json();
-      const best = pickBestActiveLicense(rows, session.userId);
+      const best = pickBestActiveLicense(rows, session.userId, Date.now(), deviceId);
       if (best) {
+        const matchingRow = (Array.isArray(rows) ? rows : []).find(
+          (r) => String(r && r.codigo ? r.codigo : '').trim().toUpperCase() === best.codigo
+        );
+        const existingDevice = String(
+          matchingRow && (matchingRow.device_id != null ? matchingRow.device_id : matchingRow.deviceId || '')
+        ).trim();
+        if (!existingDevice) {
+          const claimReq = buildSupabaseLicenseClaimRequest(cloudConfig, best.codigo, session.userId, deviceId);
+          await fetch(claimReq.url, claimReq.options).catch(() => null);
+        }
         saveVipLicense(best);
         return best;
       }
@@ -1981,7 +2076,7 @@
     const requireVip = opts && opts.requireVip !== undefined ? Boolean(opts.requireVip) : true;
     if (cloudSyncRuntime.isSyncing) return false;
 
-    if (requireVip && !isVipActive(vipLicense)) {
+    if (requireVip && !hasProAccess(vipLicense)) {
       if (manual) {
         openAccountVipModal('vip', 'Sincronización automática en la nube con Supabase');
       }
@@ -2142,7 +2237,8 @@
       return { ok: false, error: 'Inicia sesión primero en "Mi Cuenta TallerFix" para vincular tu licencia.' };
     }
 
-    const fetchReq = buildSupabaseLicenseFetchRequest(cloudConfig, cleanCode, authSession.accessToken);
+    deviceId = getOrCreateDeviceId();
+    const fetchReq = buildSupabaseLicenseFetchRequest(cloudConfig, cleanCode);
     try {
       const fetchResp = await fetch(fetchReq.url, fetchReq.options);
       if (!fetchResp.ok) {
@@ -2153,14 +2249,15 @@
       if (!firstRow) {
         return { ok: false, error: `No se encontró el código "${cleanCode}".` };
       }
-      const check = validateLicenseRow(firstRow, authSession.userId);
+      const check = validateLicenseRow(firstRow, authSession.userId, Date.now(), deviceId);
       if (!check.valid) {
         return { ok: false, error: check.reason };
       }
 
-      const existingAssigned = String(firstRow.user_id != null ? firstRow.user_id : firstRow.userId || '').trim();
-      if (!existingAssigned) {
-        const claimReq = buildSupabaseLicenseClaimRequest(cloudConfig, cleanCode, authSession.userId, authSession.accessToken);
+      const existingAssignedUid = String(firstRow.user_id != null ? firstRow.user_id : firstRow.userId || '').trim();
+      const existingAssignedDevice = String(firstRow.device_id != null ? firstRow.device_id : firstRow.deviceId || '').trim();
+      if (existingAssignedUid !== authSession.userId || existingAssignedDevice !== deviceId) {
+        const claimReq = buildSupabaseLicenseClaimRequest(cloudConfig, cleanCode, authSession.userId, deviceId);
         const claimResp = await fetch(claimReq.url, claimReq.options);
         if (!claimResp.ok) {
           return { ok: false, error: await parseSupabaseErrorResponse(claimResp, 'licencias') };
@@ -2168,7 +2265,7 @@
       }
 
       saveVipLicense(check.license);
-      const summary = getVipStatusSummary(check.license, countActiveOrders(state.orders));
+      const summary = getVipStatusSummary(check.license, countActiveOrders(state.orders), Date.now(), testerBetaMode);
       return {
         ok: true,
         license: check.license,
@@ -2184,11 +2281,11 @@
     let authMode = 'login'; // 'login' | 'signup'
 
     function buildModalHtml() {
-      const vipActive = isVipActive(vipLicense);
+      const vipActive = hasProAccess(vipLicense);
       const loggedIn = isAuthLoggedIn(authSession);
       const activeCount = countActiveOrders(state.orders);
-      const vipSummary = getVipStatusSummary(vipLicense, activeCount);
-      const needsAnonKey = !String(cloudConfig.supabaseAnonKey || '').trim();
+      const vipSummary = getVipStatusSummary(vipLicense, activeCount, Date.now(), testerBetaMode);
+      const needsCloudConfig = Boolean(validateCloudConfig(cloudConfig));
 
       return `
         <div class="stack">
@@ -2207,10 +2304,9 @@
           </div>
 
           ${
-            needsAnonKey
-              ? `<div class="card-subtle stack">
-                   <div class="form-label">Supabase Anon Key (necesaria para conectar)</div>
-                   <input id="modal-anon-key-input" class="input mono" placeholder="sb_publishable_..." value="${escapeHtml(cloudConfig.supabaseAnonKey)}" />
+            needsCloudConfig
+              ? `<div class="card-subtle muted" style="font-size:0.84rem;">
+                   ℹ️ Conexión en la nube pendiente de configuración por el administrador (Ajustes → Acceso Administrador).
                  </div>`
               : ''
           }
@@ -2327,13 +2423,6 @@
     function mountModalEvents() {
       const body = document.getElementById('modal-body');
       if (!body) return;
-
-      const keyIn = document.getElementById('modal-anon-key-input');
-      if (keyIn) {
-        keyIn.addEventListener('input', (e) => {
-          saveCloudConfig({ ...cloudConfig, supabaseAnonKey: e.target.value });
-        });
-      }
 
       body.querySelectorAll('[data-acc-tab]').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -2503,6 +2592,9 @@
     ui.selectedOrderId = null;
     ui.editingOrderId = null;
     ui.draftOrder = null;
+    if (itemId !== 'settings') {
+      ui.adminUnlocked = false;
+    }
     if (itemId === 'cashShortcut') {
       ui.activeTab = 'reports';
       ui.reportsSubTab = 'cash';
@@ -2518,7 +2610,7 @@
   function renderNav() {
     const sidebar = document.getElementById('sidebar-nav');
     const bottom = document.getElementById('bottom-nav');
-    const showProBadges = !isVipActive(vipLicense);
+    const showProBadges = !hasProAccess(vipLicense);
 
     sidebar.innerHTML = NAV_ITEMS.map(
       (item) => `
@@ -2544,7 +2636,7 @@
       btn.addEventListener('click', () => switchNav(btn.getAttribute('data-nav')));
     });
 
-    const canNew = canCreateNewOrder(state.orders, vipLicense);
+    const canNew = canCreateNewOrder(state.orders, vipLicense, Date.now(), testerBetaMode);
     const deskNewBtn = document.getElementById('desktop-new-order-btn');
     if (deskNewBtn) {
       deskNewBtn.innerHTML = canNew ? '+ Nueva Orden' : '+ Nueva Orden <span class="badge-pro" style="margin-left:6px;">PRO</span>';
@@ -2560,7 +2652,7 @@
     const subEl = document.getElementById('topbar-subtitle');
     const accountBtn = document.getElementById('topbar-account-vip-btn');
     const workshop = state.settings.workshopName || 'TallerFix';
-    const vip = isVipActive(vipLicense);
+    const vip = hasProAccess(vipLicense);
     const loggedIn = isAuthLoggedIn(authSession);
 
     if (accountBtn) {
@@ -2588,7 +2680,7 @@
         ui.reportsSubTab === 'cash' ? 'Ingresos extra, gastos y saldo real' : 'Facturación, ganancia neta y Top 5'
       ],
       guides: ['Asistente Técnico', '16 guías de diagnóstico 100% offline'],
-      settings: ['Ajustes y Respaldo', 'Cuenta, VIP, nube Supabase e instalación iOS']
+      settings: ['Ajustes y Respaldo', 'Cuenta, VIP, tutorial y respaldo .json']
     };
     const [t, s] = titles[ui.activeTab] || [workshop, 'Panel del taller'];
     titleEl.textContent = t;
@@ -2745,7 +2837,7 @@
 
     const cur = state.settings.currency;
     const activeOrdersCount = countActiveOrders(state.orders);
-    const vipSummary = getVipStatusSummary(vipLicense, activeOrdersCount);
+    const vipSummary = getVipStatusSummary(vipLicense, activeOrdersCount, Date.now(), testerBetaMode);
     const loggedIn = isAuthLoggedIn(authSession);
 
     container.innerHTML = `
@@ -2831,7 +2923,7 @@
                      ? 'Crea la primera orden de reparación o carga un respaldo .json en Ajustes.'
                      : 'Prueba quitando el filtro o cambiando el texto de búsqueda.'
                  }</p>
-                 <button type="button" class="btn btn-primary" id="empty-new-order-btn">+ Nueva Orden ${canCreateNewOrder(state.orders, vipLicense) ? '' : '<span class="badge-pro" style="margin-left:6px;">PRO</span>'}</button>
+                 <button type="button" class="btn btn-primary" id="empty-new-order-btn">+ Nueva Orden ${canCreateNewOrder(state.orders, vipLicense, Date.now(), testerBetaMode) ? '' : '<span class="badge-pro" style="margin-left:6px;">PRO</span>'}</button>
                </div>`
             : filtered
                 .map((order) => {
@@ -2962,7 +3054,7 @@
 
   // ==================== Screen: New / Edit Order Form ====================
   function startNewOrder(prefillClient) {
-    if (!canCreateNewOrder(state.orders, vipLicense)) {
+    if (!canCreateNewOrder(state.orders, vipLicense, Date.now(), testerBetaMode)) {
       openAccountVipModal('vip', 'Órdenes ilimitadas (superaste las 15 activas del Plan Gratuito)');
       return;
     }
@@ -3527,7 +3619,7 @@
           }
 
           <div class="grid-2">
-            <button type="button" class="btn btn-outline-primary" id="detail-new-for-client-btn">👤 Nueva orden ${canCreateNewOrder(state.orders, vipLicense) ? '' : '<span class="badge-pro" style="margin-left:4px;">PRO</span>'}</button>
+            <button type="button" class="btn btn-outline-primary" id="detail-new-for-client-btn">👤 Nueva orden ${canCreateNewOrder(state.orders, vipLicense, Date.now(), testerBetaMode) ? '' : '<span class="badge-pro" style="margin-left:4px;">PRO</span>'}</button>
             <button type="button" class="btn btn-outline" id="detail-print-label-btn">🏷️ Etiqueta / Imprimir</button>
           </div>
         </div>
@@ -3787,7 +3879,7 @@
   function renderInventory(container) {
     const q = ui.inventorySearch.trim().toLowerCase();
     const cur = state.settings.currency;
-    const vipActive = isVipActive(vipLicense);
+    const vipActive = hasProAccess(vipLicense);
     const filtered = [...state.spareParts]
       .filter((p) => !q || p.name.toLowerCase().includes(q) || p.compatibleModel.toLowerCase().includes(q))
       .sort((a, b) => a.stockQuantity - b.stockQuantity || a.name.localeCompare(b.name));
@@ -4093,7 +4185,7 @@
       `;
     }
 
-    const vipActive = isVipActive(vipLicense);
+    const vipActive = hasProAccess(vipLicense);
 
     container.innerHTML = `
       <div class="stack">
@@ -4746,11 +4838,10 @@
 
   // ==================== Screen: Settings & JSON Backup ====================
   function renderSettings(container) {
-    const isStandalone =
-      window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
     const loggedIn = isAuthLoggedIn(authSession);
     const activeOrdersCount = countActiveOrders(state.orders);
-    const vipSummary = getVipStatusSummary(vipLicense, activeOrdersCount);
+    const vipSummary = getVipStatusSummary(vipLicense, activeOrdersCount, Date.now(), testerBetaMode);
+    const adminOpen = Boolean(ui.adminUnlocked);
 
     container.innerHTML = `
       <div class="stack">
@@ -4792,75 +4883,7 @@
         </div>
 
         <div class="card stack">
-          <h2 class="section-title">Instalación PWA en iPhone (Safari)</h2>
-          <p class="muted" style="margin:0;">
-            ${
-              isStandalone
-                ? '✅ TallerFix ya está ejecutándose como aplicación instalada en pantalla de inicio.'
-                : 'Para usar TallerFix a pantalla completa y 100% sin internet en iPhone: abre en Safari → toca el botón <strong>Compartir</strong> (cuadrado con flecha) → <strong>Agregar a inicio</strong>.'
-            }
-          </p>
-          <div class="muted">Service Worker: <strong id="sw-status-text">${'serviceWorker' in navigator ? 'Compatible y habilitado' : 'No disponible'}</strong></div>
-        </div>
-
-        <div class="card stack">
-          <div class="card-header-row">
-            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-              <h2 class="section-title">Nube / Sincronización Multi-dispositivo</h2>
-              ${!vipSummary.isVip ? '<span class="badge-pro">PRO</span>' : ''}
-            </div>
-            <span class="badge ${cloudSyncRuntime.statusType === 'success' ? 'badge-listo' : cloudSyncRuntime.statusType === 'error' ? 'badge-repuesto' : 'badge-recibido'}">
-              ${cloudSyncRuntime.isSyncing ? 'Sincronizando...' : cloudSyncRuntime.statusType === 'success' ? 'Conectado ✓' : cloudSyncRuntime.statusType === 'error' ? 'Revisar' : 'Supabase REST'}
-            </span>
-          </div>
-          <p class="muted" style="margin:0;">
-            Sincroniza órdenes, repuestos y caja con Supabase manteniendo el funcionamiento 100% offline.
-          </p>
-
-          <div class="form-group">
-            <label class="form-label" for="cloud-supabase-url">Supabase URL</label>
-            <input id="cloud-supabase-url" class="input" type="url" placeholder="https://cbhvchqjtqrlmvbcfbmh.supabase.co" value="${escapeHtml(cloudConfig.supabaseUrl)}" />
-          </div>
-
-          <div class="grid-2">
-            <div class="form-group">
-              <label class="form-label" for="cloud-supabase-key">Supabase Anon Key</label>
-              <input id="cloud-supabase-key" class="input mono" placeholder="sb_publishable_..." value="${escapeHtml(cloudConfig.supabaseAnonKey)}" />
-            </div>
-            <div class="form-group">
-              <label class="form-label" for="cloud-taller-id">ID de Taller</label>
-              <input id="cloud-taller-id" class="input" placeholder="mi_taller" value="${escapeHtml(cloudConfig.tallerId)}" />
-            </div>
-          </div>
-
-          <div class="form-group">
-            <label class="form-label" for="cloud-vip-purchase-url">Enlace de pago o WhatsApp VIP (opcional)</label>
-            <input id="cloud-vip-purchase-url" class="input" placeholder="Por defecto: +5491154703299 o link de pago" value="${escapeHtml(cloudConfig.vipPurchaseUrl || '')}" />
-          </div>
-
-          <button type="button" class="btn btn-primary btn-full" id="cloud-sync-now-btn" ${cloudSyncRuntime.isSyncing ? 'disabled' : ''}>
-            ${
-              cloudSyncRuntime.isSyncing
-                ? '⏳ Sincronizando...'
-                : vipSummary.isVip
-                  ? '☁️ Probar conexión y Sincronizar ahora'
-                  : '🔒 Probar conexión y Sincronizar ahora (PRO)'
-            }
-          </button>
-
-          ${
-            cloudSyncRuntime.statusMessage
-              ? `<div id="cloud-sync-feedback" class="sync-feedback ${cloudSyncRuntime.statusType === 'success' ? 'sync-feedback-ok' : cloudSyncRuntime.statusType === 'error' ? 'sync-feedback-err' : ''}">
-                   ${escapeHtml(cloudSyncRuntime.statusMessage)}${cloudSyncRuntime.statusType === 'success' && cloudConfig.lastSyncMillis ? ` (${formatDateTime(cloudConfig.lastSyncMillis)})` : ''}
-                 </div>`
-              : cloudConfig.lastSyncMillis
-                ? `<div class="muted">Última sincronización: ${formatDateTime(cloudConfig.lastSyncMillis)}</div>`
-                : ''
-          }
-        </div>
-
-        <div class="card stack">
-          <h2 class="section-title">Respaldo de Datos (.json)</h2>
+          <h2 class="section-title">Exportar / Importar Respaldo (.json)</h2>
           <p class="muted" style="margin:0;">
             Compatible con las copias de seguridad de TallerFix Android (órdenes, clientes, inventario, etiquetas y caja).
           </p>
@@ -4877,36 +4900,91 @@
         </div>
 
         <div class="card stack">
-          <h2 class="section-title">Personalización del Taller</h2>
-          <form id="settings-form" class="stack">
-            <div class="grid-2">
-              <div class="form-group">
-                <label class="form-label" for="set-name">Nombre del taller</label>
-                <input id="set-name" class="input" value="${escapeHtml(state.settings.workshopName)}" />
-              </div>
-              <div class="form-group">
-                <label class="form-label" for="set-currency">Símbolo de moneda</label>
-                <input id="set-currency" class="input" maxlength="4" value="${escapeHtml(state.settings.currency)}" />
-              </div>
-            </div>
-            <button type="submit" class="btn btn-primary">Guardar preferencias</button>
-          </form>
-        </div>
-
-        <div class="card stack">
-          <h2 class="section-title">Ayuda y Guía Rápida</h2>
+          <h2 class="section-title">Ver tutorial de ayuda</h2>
           <p class="muted" style="margin:0;">
             Repasa en cualquier momento las funciones principales de TallerFix con el recorrido guiado de 6 pasos.
           </p>
           <button type="button" class="btn btn-outline-primary" id="open-tutorial-btn">🎓 Ver tutorial de ayuda</button>
         </div>
 
-        <div class="card stack">
-          <h2 class="section-title">Datos y Mantenimiento</h2>
-          <div class="grid-2">
-            <button type="button" class="btn btn-outline" id="load-demo-btn">🧪 Cargar ejemplo rápido</button>
-            <button type="button" class="btn btn-outline-danger" id="clear-all-btn">🗑️ Borrar todos los datos</button>
+        ${
+          adminOpen
+            ? `
+          <div class="card stack" id="admin-config-panel" style="border:1.5px solid var(--primary);">
+            <div class="card-header-row">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <h2 class="section-title">Configuración Técnica (Administrador)</h2>
+                <span class="badge badge-listo">Desbloqueado</span>
+              </div>
+              <button type="button" class="btn btn-outline btn-compact" id="admin-lock-btn">🔒 Ocultar</button>
+            </div>
+
+            <div class="muted" style="margin:0;">
+              Configura la conexión a Supabase REST, el enlace VIP y las opciones de prueba.
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="cloud-supabase-url">Supabase URL</label>
+              <input id="cloud-supabase-url" class="input" type="url" placeholder="https://cbhvchqjtqrlmvbcfbmh.supabase.co" value="${escapeHtml(cloudConfig.supabaseUrl)}" />
+            </div>
+
+            <div class="grid-2">
+              <div class="form-group">
+                <label class="form-label" for="cloud-supabase-key">Supabase Anon Key</label>
+                <input id="cloud-supabase-key" class="input mono" placeholder="sb_publishable_..." value="${escapeHtml(cloudConfig.supabaseAnonKey)}" />
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="cloud-taller-id">ID de Taller</label>
+                <input id="cloud-taller-id" class="input" placeholder="mi_taller" value="${escapeHtml(cloudConfig.tallerId)}" />
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="cloud-vip-purchase-url">Enlace de pago o WhatsApp VIP (opcional)</label>
+              <input id="cloud-vip-purchase-url" class="input" placeholder="Por defecto: +5491154703299 o link de pago" value="${escapeHtml(cloudConfig.vipPurchaseUrl || '')}" />
+            </div>
+
+            <label class="admin-toggle-row" for="admin-tester-beta-toggle">
+              <div>
+                <div style="font-weight:800;font-size:0.9rem;">Modo Tester Beta</div>
+                <div class="muted" style="font-size:0.78rem;">Activa funciones PRO / VIP localmente para pruebas</div>
+              </div>
+              <input type="checkbox" id="admin-tester-beta-toggle" ${testerBetaMode ? 'checked' : ''} />
+            </label>
+
+            <div class="muted mono" style="font-size:0.74rem;">Device ID: ${escapeHtml(deviceId)}</div>
+
+            <button type="button" class="btn btn-primary btn-full" id="cloud-sync-now-btn" ${cloudSyncRuntime.isSyncing ? 'disabled' : ''}>
+              ${
+                cloudSyncRuntime.isSyncing
+                  ? '⏳ Sincronizando...'
+                  : '☁️ Probar conexión y Sincronizar ahora'
+              }
+            </button>
+
+            ${
+              cloudSyncRuntime.statusMessage
+                ? `<div id="cloud-sync-feedback" class="sync-feedback ${cloudSyncRuntime.statusType === 'success' ? 'sync-feedback-ok' : cloudSyncRuntime.statusType === 'error' ? 'sync-feedback-err' : ''}">
+                     ${escapeHtml(cloudSyncRuntime.statusMessage)}${cloudSyncRuntime.statusType === 'success' && cloudConfig.lastSyncMillis ? ` (${formatDateTime(cloudConfig.lastSyncMillis)})` : ''}
+                   </div>`
+                : cloudConfig.lastSyncMillis
+                  ? `<div class="muted">Última sincronización: ${formatDateTime(cloudConfig.lastSyncMillis)}</div>`
+                  : ''
+            }
+
+            <div class="grid-2" style="padding-top:4px;">
+              <button type="button" class="btn btn-outline" id="load-demo-btn">🧪 Cargar ejemplo rápido</button>
+              <button type="button" class="btn btn-outline-danger" id="clear-all-btn">🗑️ Borrar datos locales</button>
+            </div>
           </div>
+        `
+            : ''
+        }
+
+        <div class="admin-footer-wrap">
+          <button type="button" class="btn-admin-discrete" id="settings-admin-access-btn">
+            ${adminOpen ? '🔓 Panel Administrador activo' : '🔒 Acceso Administrador'}
+          </button>
         </div>
       </div>
     `;
@@ -4916,37 +4994,174 @@
     const openVipBtn = document.getElementById('settings-open-vip-btn');
     if (openVipBtn) openVipBtn.addEventListener('click', () => openAccountVipModal('vip'));
 
-    const cloudUrlInput = document.getElementById('cloud-supabase-url');
-    const cloudKeyInput = document.getElementById('cloud-supabase-key');
-    const cloudTallerInput = document.getElementById('cloud-taller-id');
-    const cloudVipUrlInput = document.getElementById('cloud-vip-purchase-url');
-    const persistCloudInputs = () => {
-      saveCloudConfig({
-        ...cloudConfig,
-        supabaseUrl: cloudUrlInput ? cloudUrlInput.value : cloudConfig.supabaseUrl,
-        supabaseAnonKey: cloudKeyInput ? cloudKeyInput.value : cloudConfig.supabaseAnonKey,
-        tallerId: cloudTallerInput ? cloudTallerInput.value : cloudConfig.tallerId,
-        vipPurchaseUrl: cloudVipUrlInput ? cloudVipUrlInput.value : cloudConfig.vipPurchaseUrl
+    const adminAccessBtn = document.getElementById('settings-admin-access-btn');
+    if (adminAccessBtn) {
+      adminAccessBtn.addEventListener('click', () => {
+        if (ui.adminUnlocked) {
+          ui.adminUnlocked = false;
+          render();
+          return;
+        }
+        openModal(
+          'Acceso Administrador',
+          `<form id="admin-pin-form" class="stack">
+             <p class="muted" style="margin:0;">Ingresa el PIN maestro para ver la configuración técnica y el Modo Tester Beta.</p>
+             <div class="form-group">
+               <label class="form-label" for="admin-pin-input">PIN maestro</label>
+               <input id="admin-pin-input" class="input mono" type="password" inputmode="numeric" autocomplete="off" placeholder="••••••" required />
+             </div>
+             <div id="admin-pin-error" class="sync-feedback sync-feedback-err hidden"></div>
+             <div class="grid-2">
+               <button type="button" class="btn btn-outline" id="admin-pin-cancel">Cancelar</button>
+               <button type="submit" class="btn btn-primary" id="admin-pin-submit">Desbloquear</button>
+             </div>
+           </form>`,
+          () => {
+            const pinInput = document.getElementById('admin-pin-input');
+            const errBox = document.getElementById('admin-pin-error');
+            const cancelBtn = document.getElementById('admin-pin-cancel');
+            if (pinInput) setTimeout(() => pinInput.focus(), 40);
+            if (cancelBtn) cancelBtn.addEventListener('click', closeModal);
+            const pinForm = document.getElementById('admin-pin-form');
+            if (pinForm) {
+              pinForm.addEventListener('submit', (e) => {
+                e.preventDefault();
+                if (verifyAdminPin(pinInput ? pinInput.value : '')) {
+                  ui.adminUnlocked = true;
+                  closeModal();
+                  showToast('Panel Administrador desbloqueado.', 'success');
+                  render();
+                } else if (errBox) {
+                  errBox.textContent = 'PIN incorrecto.';
+                  errBox.classList.remove('hidden');
+                }
+              });
+            }
+          }
+        );
       });
-    };
-    if (cloudUrlInput) cloudUrlInput.addEventListener('input', persistCloudInputs);
-    if (cloudKeyInput) cloudKeyInput.addEventListener('input', persistCloudInputs);
-    if (cloudTallerInput) cloudTallerInput.addEventListener('input', persistCloudInputs);
-    if (cloudVipUrlInput) cloudVipUrlInput.addEventListener('input', persistCloudInputs);
+    }
 
-    document.getElementById('cloud-sync-now-btn').addEventListener('click', () => {
-      persistCloudInputs();
-      syncWithSupabase({ manual: true, requireVip: true });
-    });
+    if (adminOpen) {
+      const lockBtn = document.getElementById('admin-lock-btn');
+      if (lockBtn) {
+        lockBtn.addEventListener('click', () => {
+          ui.adminUnlocked = false;
+          render();
+        });
+      }
 
-    document.getElementById('settings-form').addEventListener('submit', (e) => {
-      e.preventDefault();
-      state.settings.workshopName = document.getElementById('set-name').value.trim() || 'TallerFix';
-      state.settings.currency = document.getElementById('set-currency').value.trim() || '$';
-      saveState();
-      showToast('Preferencias guardadas.', 'success');
-      updateTopBar();
-    });
+      const cloudUrlInput = document.getElementById('cloud-supabase-url');
+      const cloudKeyInput = document.getElementById('cloud-supabase-key');
+      const cloudTallerInput = document.getElementById('cloud-taller-id');
+      const cloudVipUrlInput = document.getElementById('cloud-vip-purchase-url');
+      const persistCloudInputs = () => {
+        saveCloudConfig({
+          ...cloudConfig,
+          supabaseUrl: cloudUrlInput ? cloudUrlInput.value : cloudConfig.supabaseUrl,
+          supabaseAnonKey: cloudKeyInput ? cloudKeyInput.value : cloudConfig.supabaseAnonKey,
+          tallerId: cloudTallerInput ? cloudTallerInput.value : cloudConfig.tallerId,
+          vipPurchaseUrl: cloudVipUrlInput ? cloudVipUrlInput.value : cloudConfig.vipPurchaseUrl
+        });
+      };
+      if (cloudUrlInput) cloudUrlInput.addEventListener('input', persistCloudInputs);
+      if (cloudKeyInput) cloudKeyInput.addEventListener('input', persistCloudInputs);
+      if (cloudTallerInput) cloudTallerInput.addEventListener('input', persistCloudInputs);
+      if (cloudVipUrlInput) cloudVipUrlInput.addEventListener('input', persistCloudInputs);
+
+      const testerToggle = document.getElementById('admin-tester-beta-toggle');
+      if (testerToggle) {
+        testerToggle.addEventListener('change', (e) => {
+          saveTesterBetaMode(Boolean(e.target.checked));
+          showToast(
+            testerBetaMode ? 'Modo Tester Beta activado.' : 'Modo Tester Beta desactivado.',
+            'success'
+          );
+          render();
+        });
+      }
+
+      const syncNowBtn = document.getElementById('cloud-sync-now-btn');
+      if (syncNowBtn) {
+        syncNowBtn.addEventListener('click', () => {
+          persistCloudInputs();
+          syncWithSupabase({ manual: true, requireVip: true });
+        });
+      }
+
+      const loadDemoBtn = document.getElementById('load-demo-btn');
+      if (loadDemoBtn) {
+        loadDemoBtn.addEventListener('click', () => {
+          const now = Date.now();
+          const samplePart = {
+            id: now + 1,
+            name: 'Módulo OLED',
+            compatibleModel: 'Samsung A54',
+            stockQuantity: 3,
+            unitCost: 32000,
+            updatedAtMillis: now
+          };
+          const sampleOrder = {
+            id: now + 2,
+            orderCode: generateOrderCode(state.orders.map((o) => o.orderCode)),
+            createdAtMillis: now - 3600000,
+            clientName: 'Lucía Fernández',
+            clientPhone: '11 2753-7869',
+            deviceModel: 'Samsung A54',
+            reportedIssue: 'Pantalla astillada sin imagen',
+            estimatedDeliveryMillis: now,
+            estimatedBudget: 78000,
+            internalPartCost: 32000,
+            receptionCheck: { ...defaultReceptionCheck(), enciende: 'FUNCIONA', carga: 'FUNCIONA', pantalla: 'NO_FUNCIONA' },
+            status: 'LISTO_PARA_ENTREGAR',
+            repairNotes: 'Cambio de módulo completo y prueba de carga.',
+            updatedAtMillis: now,
+            unlockPinOrPassword: '2580',
+            unlockPattern: [0, 1, 2, 4, 6],
+            photoPaths: [],
+            usedSparePartId: samplePart.id,
+            usedSparePartName: samplePart.name,
+            deliveredAtMillis: null,
+            labels: [{ name: 'Urgente', colorOption: 'RED' }],
+            paymentStatus: 'SENADO',
+            advancePaymentAmount: 20000
+          };
+          state.spareParts.push(samplePart);
+          state.orders.push(sampleOrder);
+          saveState();
+          scheduleSparePartSync(samplePart, false);
+          scheduleOrderSync(sampleOrder, false);
+          showToast('Ejemplo cargado.', 'success');
+          ui.adminUnlocked = false;
+          ui.activeTab = 'orders';
+          render();
+        });
+      }
+
+      const clearAllBtn = document.getElementById('clear-all-btn');
+      if (clearAllBtn) {
+        clearAllBtn.addEventListener('click', () => {
+          openModal(
+            'Borrar todos los datos',
+            `<p>Se eliminarán todas las órdenes, repuestos y movimientos de caja guardados en este navegador.</p>
+             <div class="grid-2" style="margin-top:16px;">
+               <button type="button" class="btn btn-outline" id="clr-cancel">Cancelar</button>
+               <button type="button" class="btn btn-danger" id="clr-confirm">Borrar todo</button>
+             </div>`,
+            () => {
+              document.getElementById('clr-cancel').addEventListener('click', closeModal);
+              document.getElementById('clr-confirm').addEventListener('click', () => {
+                state = defaultState();
+                saveState();
+                closeModal();
+                showToast('Datos borrados.');
+                render();
+              });
+            }
+          );
+        });
+      }
+    }
 
     document.getElementById('export-json-btn').addEventListener('click', () => {
       const payload = buildBackupPayload(state);
@@ -4992,7 +5207,7 @@
                 closeModal();
                 showToast('Respaldo restaurado.', 'success');
                 render();
-                if (isVipActive(vipLicense) && !validateCloudConfig(cloudConfig)) syncWithSupabase({ manual: false });
+                if (hasProAccess(vipLicense) && !validateCloudConfig(cloudConfig)) syncWithSupabase({ manual: false });
               });
               document.getElementById('imp-merge-btn').addEventListener('click', () => {
                 const existingCodes = new Set(state.orders.map((o) => o.orderCode));
@@ -5012,7 +5227,7 @@
                 closeModal();
                 showToast('Respaldo combinado correctamente.', 'success');
                 render();
-                if (isVipActive(vipLicense) && !validateCloudConfig(cloudConfig)) syncWithSupabase({ manual: false });
+                if (hasProAccess(vipLicense) && !validateCloudConfig(cloudConfig)) syncWithSupabase({ manual: false });
               });
             }
           );
@@ -5026,72 +5241,6 @@
 
     document.getElementById('open-tutorial-btn').addEventListener('click', () => {
       openOnboardingTutorial(0);
-    });
-
-    document.getElementById('load-demo-btn').addEventListener('click', () => {
-      const now = Date.now();
-      const samplePart = {
-        id: now + 1,
-        name: 'Módulo OLED',
-        compatibleModel: 'Samsung A54',
-        stockQuantity: 3,
-        unitCost: 32000,
-        updatedAtMillis: now
-      };
-      const sampleOrder = {
-        id: now + 2,
-        orderCode: generateOrderCode(state.orders.map((o) => o.orderCode)),
-        createdAtMillis: now - 3600000,
-        clientName: 'Lucía Fernández',
-        clientPhone: '11 2753-7869',
-        deviceModel: 'Samsung A54',
-        reportedIssue: 'Pantalla astillada sin imagen',
-        estimatedDeliveryMillis: now,
-        estimatedBudget: 78000,
-        internalPartCost: 32000,
-        receptionCheck: { ...defaultReceptionCheck(), enciende: 'FUNCIONA', carga: 'FUNCIONA', pantalla: 'NO_FUNCIONA' },
-        status: 'LISTO_PARA_ENTREGAR',
-        repairNotes: 'Cambio de módulo completo y prueba de carga.',
-        updatedAtMillis: now,
-        unlockPinOrPassword: '2580',
-        unlockPattern: [0, 1, 2, 4, 6],
-        photoPaths: [],
-        usedSparePartId: samplePart.id,
-        usedSparePartName: samplePart.name,
-        deliveredAtMillis: null,
-        labels: [{ name: 'Urgente', colorOption: 'RED' }],
-        paymentStatus: 'SENADO',
-        advancePaymentAmount: 20000
-      };
-      state.spareParts.push(samplePart);
-      state.orders.push(sampleOrder);
-      saveState();
-      scheduleSparePartSync(samplePart, false);
-      scheduleOrderSync(sampleOrder, false);
-      showToast('Ejemplo cargado.', 'success');
-      ui.activeTab = 'orders';
-      render();
-    });
-
-    document.getElementById('clear-all-btn').addEventListener('click', () => {
-      openModal(
-        'Borrar todos los datos',
-        `<p>Se eliminarán todas las órdenes, repuestos y movimientos de caja guardados en este navegador.</p>
-         <div class="grid-2" style="margin-top:16px;">
-           <button type="button" class="btn btn-outline" id="clr-cancel">Cancelar</button>
-           <button type="button" class="btn btn-danger" id="clr-confirm">Borrar todo</button>
-         </div>`,
-        () => {
-          document.getElementById('clr-cancel').addEventListener('click', closeModal);
-          document.getElementById('clr-confirm').addEventListener('click', () => {
-            state = defaultState();
-            saveState();
-            closeModal();
-            showToast('Datos borrados.');
-            render();
-          });
-        }
-      );
     });
   }
 
@@ -5308,7 +5457,7 @@
     setupOnboardingInteractions();
     window.addEventListener('online', () => {
       updateNetworkIndicator();
-      if (isVipActive(vipLicense) && !validateCloudConfig(cloudConfig)) {
+      if (hasProAccess(vipLicense) && !validateCloudConfig(cloudConfig)) {
         syncWithSupabase({ manual: false });
       }
     });
@@ -5317,7 +5466,7 @@
     registerServiceWorker();
     render();
 
-    if (isVipActive(vipLicense) && !validateCloudConfig(cloudConfig) && navigator.onLine !== false) {
+    if (hasProAccess(vipLicense) && !validateCloudConfig(cloudConfig) && navigator.onLine !== false) {
       syncWithSupabase({ manual: false });
     }
 
