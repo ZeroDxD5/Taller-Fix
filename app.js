@@ -843,7 +843,8 @@
   const DEFAULT_SUPABASE_URL = 'https://cbhvchqjtqrlmvbcfbmh.supabase.co';
   const DEFAULT_TALLER_ID = 'mi_taller';
   const FREE_ACTIVE_ORDERS_LIMIT = 15;
-  const DEFAULT_VIP_REQUEST_MESSAGE = 'Hola! Quiero obtener un Código de Activación para TallerFix PRO / VIP.';
+  const DEFAULT_VIP_WHATSAPP_NUMBER = '5491154703299';
+  const DEFAULT_VIP_REQUEST_MESSAGE = 'Hola! Quiero solicitar un código de activación para TallerFix PRO / VIP.';
   const DEFAULT_WEB_SUPPLIERS = [
     { id: 'worldcell', name: 'World Cell', urlTemplate: 'https://www.worldcell.com.ar/search/?q={QUERY}', tag: 'Gremio AR' },
     { id: 'saracell', name: 'Sara Cell', urlTemplate: 'https://www.saracell.com.ar/search/?q={QUERY}', tag: 'Gremio AR' },
@@ -1045,11 +1046,99 @@
     const trimmed = String(configuredTarget || '').trim();
     if (/^https?:\/\//i.test(trimmed)) return trimmed;
     const digits = trimmed.replace(/\D+/g, '');
+    const targetPhone = digits.length >= 8 ? digits : DEFAULT_VIP_WHATSAPP_NUMBER;
     const msg = encodeURIComponent(DEFAULT_VIP_REQUEST_MESSAGE);
-    if (digits.length >= 8) {
-      return `https://api.whatsapp.com/send?phone=${digits}&text=${msg}`;
+    return `https://api.whatsapp.com/send?phone=${targetPhone}&text=${msg}`;
+  }
+
+  function parseFlexibleJsonValue(raw) {
+    if (raw == null) return null;
+    if (typeof raw !== 'string') return raw;
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.toLowerCase() === 'null') return null;
+    try {
+      return JSON.parse(trimmed);
+    } catch (_e) {
+      return trimmed;
     }
-    return `https://api.whatsapp.com/send?text=${msg}`;
+  }
+
+  function parseFlexiblePattern(rawPattern) {
+    const resolved = parseFlexibleJsonValue(rawPattern);
+    if (resolved == null) return [];
+    if (Array.isArray(resolved)) {
+      return resolved
+        .map((n) => (typeof n === 'number' ? Math.trunc(n) : parseInt(String(n).trim(), 10)))
+        .filter((n) => Number.isInteger(n) && n >= 0 && n <= 8);
+    }
+    if (typeof resolved === 'string') {
+      return resolved
+        .split(/[\s,\-→;]+/)
+        .map((tok) => parseInt(tok.trim(), 10))
+        .filter((n) => Number.isInteger(n) && n >= 0 && n <= 8);
+    }
+    return [];
+  }
+
+  function parseFlexibleLabels(rawLabels, rawAltLabels) {
+    const validColorKeys = new Set(TAG_COLOR_OPTIONS.map((c) => c.key));
+    function convert(raw) {
+      const resolved = parseFlexibleJsonValue(raw);
+      if (resolved == null) return [];
+      const arr = Array.isArray(resolved) ? resolved : typeof resolved === 'object' ? [resolved] : [];
+      return arr
+        .map((item) => {
+          if (typeof item === 'string') {
+            const clean = item.trim();
+            return clean ? { name: clean, colorOption: 'BLUE' } : null;
+          }
+          if (item && typeof item === 'object') {
+            const name = String(item.name != null ? item.name : item.nombre != null ? item.nombre : item.label || '').trim();
+            if (!name) return null;
+            const rawColor = String(item.colorOption || item.color_option || item.color || 'BLUE').trim();
+            return { name, colorOption: validColorKeys.has(rawColor) ? rawColor : 'BLUE' };
+          }
+          return null;
+        })
+        .filter(Boolean);
+    }
+    const primary = convert(rawLabels);
+    return primary.length > 0 ? primary : convert(rawAltLabels);
+  }
+
+  function parseFlexibleReceptionCheck(rawCheck, rawAltCheck) {
+    function convert(raw) {
+      const resolved = parseFlexibleJsonValue(raw);
+      if (resolved == null) return null;
+      const out = {};
+      if (Array.isArray(resolved)) {
+        resolved.forEach((item) => {
+          if (item && typeof item === 'object') {
+            const k = String(item.key || item.item || item.id || item.name || '').trim();
+            const v = String(item.status || item.state || item.value || item.estado || '').trim();
+            if (k && CHECK_STATES.includes(v)) out[k] = v;
+          }
+        });
+        return Object.keys(out).length > 0 ? out : null;
+      }
+      if (typeof resolved === 'object') {
+        Object.keys(resolved).forEach((k) => {
+          const v = String(resolved[k] || '').trim();
+          if (CHECK_STATES.includes(v)) out[k] = v;
+        });
+        return Object.keys(out).length > 0 ? out : null;
+      }
+      return null;
+    }
+    const primary = convert(rawCheck);
+    const fallback = primary || convert(rawAltCheck);
+    const check = defaultReceptionCheck();
+    if (fallback) {
+      Object.keys(fallback).forEach((k) => {
+        if (k in check) check[k] = fallback[k];
+      });
+    }
+    return check;
   }
 
   function buildSupplierSearchUrl(template, query) {
@@ -1142,25 +1231,14 @@
     const rawDeliv = dto.delivered_at_millis !== undefined ? dto.delivered_at_millis : dto.deliveredAtMillis;
     const deliveredAt = rawDeliv != null ? Number(rawDeliv) : status === 'ENTREGADO' ? updatedAt : null;
 
-    const check = defaultReceptionCheck();
-    const rawCheck = dto.reception_check || dto.receptionCheck;
-    if (rawCheck && typeof rawCheck === 'object') {
-      Object.keys(rawCheck).forEach((k) => {
-        if (k in check && CHECK_STATES.includes(rawCheck[k])) check[k] = rawCheck[k];
-      });
-    }
-    const rawLabels = Array.isArray(dto.labels) ? dto.labels : [];
-    const labels = rawLabels
-      .filter((l) => l && String(l.name || '').trim())
-      .map((l) => ({
-        name: String(l.name).trim(),
-        colorOption: validColorKeys.has(l.colorOption) ? l.colorOption : 'BLUE'
-      }));
-    const rawPattern = Array.isArray(dto.unlock_pattern)
-      ? dto.unlock_pattern
-      : Array.isArray(dto.unlockPattern)
-        ? dto.unlockPattern
-        : [];
+    const check = parseFlexibleReceptionCheck(
+      dto.reception_check !== undefined ? dto.reception_check : dto.receptionCheck,
+      dto.checklist_json
+    );
+    const labels = parseFlexibleLabels(dto.labels, dto.etiquetas_json);
+    const unlockPattern = parseFlexiblePattern(
+      dto.unlock_pattern !== undefined ? dto.unlock_pattern : dto.unlockPattern
+    );
     const payRaw = String(dto.payment_status || dto.paymentStatus || 'PENDIENTE').trim();
 
     return {
@@ -1181,7 +1259,7 @@
       repairNotes: String(dto.repair_notes != null ? dto.repair_notes : dto.repairNotes || ''),
       updatedAtMillis: updatedAt,
       unlockPinOrPassword: String(dto.unlock_pin != null ? dto.unlock_pin : dto.unlockPin || ''),
-      unlockPattern: rawPattern.filter((n) => Number.isInteger(n) && n >= 0 && n <= 8),
+      unlockPattern,
       photoPaths: [],
       usedSparePartId: null,
       usedSparePartName: String(dto.used_spare_part_name != null ? dto.used_spare_part_name : dto.usedSparePartName || ''),
@@ -1560,6 +1638,11 @@
     isAuthLoggedIn,
     validateLicenseRow,
     pickBestActiveLicense,
+    DEFAULT_VIP_WHATSAPP_NUMBER,
+    DEFAULT_VIP_REQUEST_MESSAGE,
+    parseFlexiblePattern,
+    parseFlexibleLabels,
+    parseFlexibleReceptionCheck,
     buildVipPurchaseTargetUrl,
     buildSupplierSearchUrl,
     buildSupabaseAuthRequest,
@@ -4752,7 +4835,7 @@
 
           <div class="form-group">
             <label class="form-label" for="cloud-vip-purchase-url">Enlace de pago o WhatsApp VIP (opcional)</label>
-            <input id="cloud-vip-purchase-url" class="input" placeholder="https://wa.me/549... o link de pago" value="${escapeHtml(cloudConfig.vipPurchaseUrl || '')}" />
+            <input id="cloud-vip-purchase-url" class="input" placeholder="Por defecto: +5491154703299 o link de pago" value="${escapeHtml(cloudConfig.vipPurchaseUrl || '')}" />
           </div>
 
           <button type="button" class="btn btn-primary btn-full" id="cloud-sync-now-btn" ${cloudSyncRuntime.isSyncing ? 'disabled' : ''}>

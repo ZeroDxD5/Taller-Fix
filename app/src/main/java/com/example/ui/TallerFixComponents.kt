@@ -877,7 +877,7 @@ fun SettingsDialog(
                             value = vipPurchaseUrlInput,
                             onValueChange = { vipPurchaseUrlInput = it },
                             label = { Text("Enlace de pago o WhatsApp VIP (opcional)") },
-                            placeholder = { Text("https://wa.me/...") },
+                            placeholder = { Text("Por defecto: +5491154703299 o link https://...") },
                             singleLine = true,
                             colors = fieldColors,
                             shape = RoundedCornerShape(10.dp),

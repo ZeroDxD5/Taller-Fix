@@ -269,8 +269,9 @@ object LicenseValidator {
 }
 
 object VipPurchaseLinkHelper {
-    private const val DEFAULT_REQUEST_MESSAGE =
-        "Hola! Quiero obtener un Código de Activación para TallerFix PRO / VIP."
+    const val DEFAULT_VIP_WHATSAPP_NUMBER = "5491154703299"
+    const val DEFAULT_REQUEST_MESSAGE =
+        "Hola! Quiero solicitar un código de activación para TallerFix PRO / VIP."
 
     fun buildTargetUrl(configuredTarget: String): String {
         val trimmed = configuredTarget.trim()
@@ -280,11 +281,8 @@ object VipPurchaseLinkHelper {
             return trimmed
         }
         val digitsOnly = trimmed.filter { it.isDigit() }
+        val targetPhone = if (digitsOnly.length >= 8) digitsOnly else DEFAULT_VIP_WHATSAPP_NUMBER
         val encodedText = URLEncoder.encode(DEFAULT_REQUEST_MESSAGE, StandardCharsets.UTF_8.name())
-        return if (digitsOnly.length >= 8) {
-            "https://api.whatsapp.com/send?phone=$digitsOnly&text=$encodedText"
-        } else {
-            "https://api.whatsapp.com/send?text=$encodedText"
-        }
+        return "https://api.whatsapp.com/send?phone=$targetPhone&text=$encodedText"
     }
 }

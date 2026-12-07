@@ -1,6 +1,8 @@
 package com.example.sync
 
 import com.squareup.moshi.JsonAdapter
+import com.squareup.moshi.JsonReader
+import com.squareup.moshi.JsonWriter
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
 import kotlinx.coroutines.Dispatchers
@@ -9,6 +11,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.lang.reflect.Type
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.util.Locale
@@ -26,8 +29,12 @@ sealed interface AuthAttemptResult {
 
 class SupabaseSyncClient(
     private val client: OkHttpClient = defaultClient(),
-    private val moshi: Moshi = Moshi.Builder().build()
+    baseMoshi: Moshi = Moshi.Builder().build()
 ) {
+    private val moshi: Moshi = baseMoshi.newBuilder()
+        .add(FlexibleRemoteOrderAdapterFactory())
+        .build()
+
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
     private val orderListAdapter: JsonAdapter<List<RemoteOrderDto>> = moshi.adapter<List<RemoteOrderDto>>(
@@ -551,5 +558,161 @@ class SupabaseSyncClient(
             .readTimeout(20, TimeUnit.SECONDS)
             .writeTimeout(20, TimeUnit.SECONDS)
             .build()
+    }
+}
+
+private class FlexibleRemoteOrderAdapterFactory : JsonAdapter.Factory {
+    override fun create(
+        type: Type,
+        annotations: MutableSet<out Annotation>,
+        moshi: Moshi
+    ): JsonAdapter<*>? {
+        if (annotations.isNotEmpty() || Types.getRawType(type) != RemoteOrderDto::class.java) {
+            return null
+        }
+        val delegate: JsonAdapter<RemoteOrderDto> = moshi.nextAdapter(this, type, annotations)
+        val mapAdapter: JsonAdapter<Map<String, Any?>> = moshi.adapter(
+            Types.newParameterizedType(Map::class.java, String::class.java, Any::class.java)
+        )
+        val anyAdapter: JsonAdapter<Any> = moshi.adapter(Any::class.java)
+
+        return object : JsonAdapter<RemoteOrderDto>() {
+            override fun fromJson(reader: JsonReader): RemoteOrderDto? {
+                val raw = mapAdapter.fromJson(reader) ?: return null
+                val normalized = normalizeOrderJsonMap(raw, anyAdapter)
+                return delegate.fromJsonValue(normalized)
+            }
+
+            override fun toJson(writer: JsonWriter, value: RemoteOrderDto?) {
+                delegate.toJson(writer, value)
+            }
+        }
+    }
+
+    private fun normalizeOrderJsonMap(
+        raw: Map<String, Any?>,
+        anyAdapter: JsonAdapter<Any>
+    ): Map<String, Any?> {
+        val out = LinkedHashMap<String, Any?>()
+        for ((k, v) in raw) {
+            // Preserve nullable delivered_at_millis; drop nulls on non-null Kotlin default fields
+            if (v != null || k == "delivered_at_millis") {
+                out[k] = v
+            }
+        }
+
+        // 1. unlock_pattern (List<Int>)
+        out["unlock_pattern"] = parsePatternField(raw["unlock_pattern"], anyAdapter)
+
+        // 2. labels / etiquetas_json (List<RemoteOrderLabelDto>)
+        val primaryLabels = parseLabelsField(raw["labels"], anyAdapter)
+        val fallbackLabels = if (primaryLabels.isEmpty()) {
+            parseLabelsField(raw["etiquetas_json"], anyAdapter)
+        } else {
+            emptyList()
+        }
+        out["labels"] = if (primaryLabels.isNotEmpty()) primaryLabels else fallbackLabels
+
+        // 3. reception_check / checklist_json (Map<String, String>)
+        val primaryCheck = parseChecklistField(raw["reception_check"], anyAdapter)
+        val fallbackCheck = if (primaryCheck.isEmpty()) {
+            parseChecklistField(raw["checklist_json"], anyAdapter)
+        } else {
+            emptyMap()
+        }
+        out["reception_check"] = if (primaryCheck.isNotEmpty()) primaryCheck else fallbackCheck
+
+        return out
+    }
+
+    private fun parseJsonValueIfString(rawValue: Any?, anyAdapter: JsonAdapter<Any>): Any? {
+        if (rawValue !is String) return rawValue
+        val trimmed = rawValue.trim()
+        if (trimmed.isEmpty() || trimmed.equals("null", ignoreCase = true)) return null
+        return runCatching { anyAdapter.fromJson(trimmed) }.getOrNull() ?: trimmed
+    }
+
+    private fun parsePatternField(rawValue: Any?, anyAdapter: JsonAdapter<Any>): List<Int> {
+        val resolved = parseJsonValueIfString(rawValue, anyAdapter) ?: return emptyList()
+        return when (resolved) {
+            is List<*> -> resolved.mapNotNull { elem ->
+                when (elem) {
+                    is Number -> elem.toInt()
+                    is String -> elem.trim().toIntOrNull()
+                    else -> null
+                }
+            }.filter { it in 0..8 }
+            is String -> resolved.split(',', '-', ' ', '→', ';')
+                .mapNotNull { it.trim().toIntOrNull() }
+                .filter { it in 0..8 }
+            else -> emptyList()
+        }
+    }
+
+    private fun parseLabelsField(
+        rawValue: Any?,
+        anyAdapter: JsonAdapter<Any>
+    ): List<Map<String, String>> {
+        val resolved = parseJsonValueIfString(rawValue, anyAdapter) ?: return emptyList()
+        val rawItems: List<*> = when (resolved) {
+            is List<*> -> resolved
+            is Map<*, *> -> listOf(resolved)
+            else -> return emptyList()
+        }
+        return rawItems.mapNotNull { item ->
+            when (item) {
+                is Map<*, *> -> {
+                    val name = (item["name"] ?: item["nombre"] ?: item["label"])?.toString()?.trim().orEmpty()
+                    if (name.isBlank()) return@mapNotNull null
+                    val color = (item["colorOption"] ?: item["color_option"] ?: item["color"])
+                        ?.toString()
+                        ?.trim()
+                        ?.ifBlank { null }
+                        ?: "BLUE"
+                    mapOf("name" to name, "colorOption" to color)
+                }
+                is String -> {
+                    val clean = item.trim()
+                    if (clean.isBlank()) null else mapOf("name" to clean, "colorOption" to "BLUE")
+                }
+                else -> null
+            }
+        }
+    }
+
+    private fun parseChecklistField(
+        rawValue: Any?,
+        anyAdapter: JsonAdapter<Any>
+    ): Map<String, String> {
+        val resolved = parseJsonValueIfString(rawValue, anyAdapter) ?: return emptyMap()
+        return when (resolved) {
+            is Map<*, *> -> {
+                val map = LinkedHashMap<String, String>()
+                for ((k, v) in resolved) {
+                    val keyStr = k?.toString()?.trim().orEmpty()
+                    val valStr = v?.toString()?.trim().orEmpty()
+                    if (keyStr.isNotBlank() && valStr.isNotBlank()) {
+                        map[keyStr] = valStr
+                    }
+                }
+                map
+            }
+            is List<*> -> {
+                val map = LinkedHashMap<String, String>()
+                for (item in resolved) {
+                    if (item is Map<*, *>) {
+                        val keyStr = (item["key"] ?: item["item"] ?: item["id"] ?: item["name"])
+                            ?.toString()?.trim().orEmpty()
+                        val valStr = (item["status"] ?: item["state"] ?: item["value"] ?: item["estado"])
+                            ?.toString()?.trim().orEmpty()
+                        if (keyStr.isNotBlank() && valStr.isNotBlank()) {
+                            map[keyStr] = valStr
+                        }
+                    }
+                }
+                map
+            }
+            else -> emptyMap()
+        }
     }
 }

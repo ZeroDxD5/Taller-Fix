@@ -60,6 +60,7 @@ import com.example.sync.SupabaseSyncClient
 import com.example.sync.SupabaseSyncManager
 import com.example.sync.VipLicenseState
 import com.example.sync.VipPurchaseLinkHelper
+import com.example.sync.toDomain
 import com.example.sync.toRemoteDto
 import com.example.ui.OnboardingContent
 import com.example.updater.GitHubUpdater
@@ -1738,6 +1739,100 @@ class TallerFixUnitTest {
         assertTrue(waPhoneUrl.startsWith("https://api.whatsapp.com/send?phone=5491127537869&text="))
 
         val waFallbackUrl = VipPurchaseLinkHelper.buildTargetUrl("")
-        assertTrue(waFallbackUrl.startsWith("https://api.whatsapp.com/send?text="))
+        assertTrue(waFallbackUrl.startsWith("https://api.whatsapp.com/send?phone=5491154703299&text="))
+        assertTrue(waFallbackUrl.contains("solicitar"))
+    }
+
+    @Test
+    fun supabaseSyncClient_fetchOrders_parsesStringifiedAndNullJsonFields() = runBlocking {
+        val mockJson = """
+            [
+              {
+                "id": "mi_taller__ORD-STR1",
+                "taller_id": "mi_taller",
+                "order_code": "ORD-STR1",
+                "created_at_millis": 1764800100000,
+                "updated_at_millis": 1764800200000,
+                "delivered_at_millis": null,
+                "client_name": "Marta",
+                "client_phone": "1122334455",
+                "device_model": "Samsung A54",
+                "reported_issue": "No enciende",
+                "estimated_delivery_millis": 1764886400000,
+                "estimated_budget": 50000.0,
+                "internal_part_cost": 15000.0,
+                "status": "RECIBIDO",
+                "repair_notes": null,
+                "unlock_pin": null,
+                "unlock_pattern": "[0, 1, 2, 4]",
+                "labels": "",
+                "etiquetas_json": "[{\"name\":\"Urgente\",\"colorOption\":\"RED\"}]",
+                "reception_check": null,
+                "checklist_json": "{\"enciende\":\"NO_FUNCIONA\",\"pantalla\":\"FUNCIONA\"}",
+                "used_spare_part_name": null,
+                "payment_status": "PENDIENTE",
+                "advance_payment_amount": 0.0,
+                "eliminado": false
+              },
+              {
+                "id": "mi_taller__ORD-NULL",
+                "taller_id": "mi_taller",
+                "order_code": "ORD-NULL",
+                "created_at_millis": 1764800100000,
+                "updated_at_millis": 1764800200000,
+                "client_name": "Juan",
+                "client_phone": "1199887766",
+                "device_model": "Moto G54",
+                "reported_issue": "Pin de carga",
+                "estimated_delivery_millis": 1764886400000,
+                "estimated_budget": 30000.0,
+                "internal_part_cost": 5000.0,
+                "status": "RECIBIDO",
+                "unlock_pattern": null,
+                "labels": null,
+                "etiquetas_json": "",
+                "reception_check": "",
+                "checklist_json": "[]",
+                "eliminado": false
+              }
+            ]
+        """.trimIndent()
+
+        val mockHttp = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(mockJson.toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        val client = SupabaseSyncClient(client = mockHttp)
+        val config = CloudSyncConfig(
+            supabaseUrl = CloudSyncDefaults.DEFAULT_SUPABASE_URL,
+            supabaseAnonKey = "sb_publishable_demo_key",
+            tallerId = "mi_taller"
+        )
+
+        val result = client.fetchOrders(config)
+        assertTrue(result is SupabaseResult.Success)
+        val orders = (result as SupabaseResult.Success).data
+        assertEquals(2, orders.size)
+
+        val firstDomain = orders[0].toDomain(existingLocalId = 1L)
+        assertEquals(listOf(0, 1, 2, 4), firstDomain.unlockPattern)
+        assertEquals(1, firstDomain.labels.size)
+        assertEquals("Urgente", firstDomain.labels[0].name)
+        assertEquals(TagColorOption.RED, firstDomain.labels[0].colorOption)
+        assertEquals(CheckStatus.NO_FUNCIONA, firstDomain.receptionCheck[CheckItemKey.ENCIENDE])
+        assertEquals(CheckStatus.FUNCIONA, firstDomain.receptionCheck[CheckItemKey.PANTALLA])
+
+        val secondDomain = orders[1].toDomain(existingLocalId = 2L)
+        assertTrue(secondDomain.unlockPattern.isEmpty())
+        assertTrue(secondDomain.labels.isEmpty())
+        assertEquals(CheckStatus.SIN_PROBAR, secondDomain.receptionCheck[CheckItemKey.ENCIENDE])
     }
 }
