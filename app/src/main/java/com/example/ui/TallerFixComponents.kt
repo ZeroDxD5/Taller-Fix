@@ -1376,7 +1376,7 @@ fun SettingsDialog(
                                             .testTag("admin_gen_lifetime_license_btn")
                                     ) {
                                         Text(
-                                            text = if (isGenerating) "Creando en Supabase..." else "Crear Código De Por Vida (Vitalicio)",
+                                            text = if (isGenerating) "Creando en Supabase..." else "Crear Código Vitalicio",
                                             color = Color.White,
                                             fontWeight = FontWeight.Bold,
                                             maxLines = 1,

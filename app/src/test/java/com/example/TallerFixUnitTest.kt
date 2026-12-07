@@ -224,12 +224,69 @@ class TallerFixUnitTest {
             }
             .build()
 
+        val expectedUrl = GitHubUpdater.resolveReleaseUrl(includePreReleases = false)
         val state = GitHubUpdater(mockClient).checkForUpdate(token = "", installedVersion = "1.0.0")
-        assertEquals(GitHubUpdater.OFFICIAL_RELEASE_URL, capturedUrl)
+        assertEquals(expectedUrl, capturedUrl)
         assertTrue(state is UpdateState.Error)
         val msg = (state as UpdateState.Error).message
         assertTrue(msg.contains("404"))
-        assertTrue(msg.contains(GitHubUpdater.OFFICIAL_RELEASE_URL))
+        assertTrue(msg.contains(expectedUrl))
+    }
+
+    @Test
+    fun gitHubUpdater_testerBetaModeQueriesPreReleasesArrayAndParsesFirstElement() = runBlocking {
+        var capturedUrl = ""
+        val preReleaseArrayJson = """
+            [
+              {
+                "tag_name": "v1.0.99-beta",
+                "name": "TallerFix Beta 1.0.99",
+                "body": "Pre-release de prueba",
+                "prerelease": true,
+                "assets": [
+                  {
+                    "name": "TallerFix-1.0.99-beta.apk",
+                    "url": "https://api.github.com/repos/ZeroDxD5/Taller-Fix/releases/assets/999",
+                    "browser_download_url": "https://github.com/ZeroDxD5/Taller-Fix/releases/download/v1.0.99-beta/TallerFix-1.0.99-beta.apk",
+                    "size": 5242880,
+                    "content_type": "application/vnd.android.package-archive"
+                  }
+                ]
+              }
+            ]
+        """.trimIndent()
+
+        val mockClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val req = chain.request()
+                capturedUrl = req.url.toString()
+                Response.Builder()
+                    .request(req)
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(preReleaseArrayJson.toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        val baseLatestUrl = "https://api.github.com/repos/ZeroDxD5/Taller-Fix/releases/latest"
+        val betaState = GitHubUpdater(mockClient).checkForUpdate(
+            token = "",
+            installedVersion = "1.0.0",
+            includePreReleases = true,
+            baseReleaseUrl = baseLatestUrl
+        )
+        assertEquals(
+            "https://api.github.com/repos/ZeroDxD5/Taller-Fix/releases?per_page=1",
+            capturedUrl
+        )
+        assertTrue(betaState is UpdateState.UpdateAvailable)
+        val release = (betaState as UpdateState.UpdateAvailable).release
+        assertEquals("v1.0.99-beta", release.tagName)
+        assertEquals("Pre-release de prueba", release.body)
+        assertNotNull(release.apkAsset)
+        assertEquals("TallerFix-1.0.99-beta.apk", release.apkAsset?.name)
     }
 
     @Test

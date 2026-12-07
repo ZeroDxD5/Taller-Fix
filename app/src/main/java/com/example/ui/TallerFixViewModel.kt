@@ -1176,9 +1176,12 @@ class TallerFixViewModel(
         }
         viewModelScope.launch {
             _updateState.value = UpdateState.Checking
+            val includePreReleases = syncManager?.isTesterBetaMode() ?: isTesterBetaMode.value
             _updateState.value = updater.checkForUpdate(
                 token = BuildConfig.APP_UPDATE_TOKEN,
-                installedVersion = BuildConfig.VERSION_NAME
+                installedVersion = BuildConfig.VERSION_NAME,
+                includePreReleases = includePreReleases,
+                baseReleaseUrl = BuildConfig.APP_RELEASE_URL
             )
         }
     }
