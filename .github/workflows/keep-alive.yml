@@ -2,7 +2,6 @@ name: Mantener Supabase Activo
 
 on:
   schedule:
-    # Se ejecuta automáticamente cada 3 días a las 12:00 UTC
     - cron: '0 12 */3 * *'
   workflow_dispatch:
 
@@ -18,4 +17,4 @@ jobs:
             "https://supabase.co" \
             -H "apikey: $SUPABASE_KEY" \
             -H "Authorization: Bearer $SUPABASE_KEY"
-          echo "Ping exitoso: Supabase sigue activo."
+          echo "Ping exitoso a TallerFix DB."
