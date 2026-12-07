@@ -10,7 +10,6 @@ import com.example.BuildConfig
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 import com.squareup.moshi.Moshi
-import com.squareup.moshi.Types
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -99,9 +98,6 @@ class GitHubUpdater(
 ) {
     private val moshi: Moshi = Moshi.Builder().build()
     private val releaseAdapter = moshi.adapter(GitHubReleaseDto::class.java)
-    private val releaseListAdapter = moshi.adapter<List<GitHubReleaseDto>>(
-        Types.newParameterizedType(List::class.java, GitHubReleaseDto::class.java)
-    )
 
     companion object {
         private const val USER_AGENT = "TallerFix-Android"
@@ -109,18 +105,6 @@ class GitHubUpdater(
         const val OFFICIAL_RELEASE_URL =
             "https://api.github.com/repos/ZeroDxD5/Taller-Fix/releases/latest"
         private const val PLACEHOLDER_TOKEN = "YOUR_GITHUB_TOKEN"
-
-        fun resolveReleaseUrl(
-            includePreReleases: Boolean,
-            baseUrl: String = BuildConfig.APP_RELEASE_URL
-        ): String {
-            val cleanBase = baseUrl.trim().ifBlank { OFFICIAL_RELEASE_URL }
-            return if (includePreReleases) {
-                cleanBase.replace("/releases/latest", "/releases?per_page=1")
-            } else {
-                cleanBase
-            }
-        }
 
         fun defaultOkHttpClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
@@ -161,14 +145,10 @@ class GitHubUpdater(
     suspend fun checkForUpdate(
         token: String = BuildConfig.APP_UPDATE_TOKEN,
         installedVersion: String = BuildConfig.VERSION_NAME,
-        includePreReleases: Boolean = false,
-        baseReleaseUrl: String = BuildConfig.APP_RELEASE_URL
+        releaseUrl: String = BuildConfig.APP_RELEASE_URL
     ): UpdateState = withContext(Dispatchers.IO) {
-        val releaseUrl = resolveReleaseUrl(
-            includePreReleases = includePreReleases,
-            baseUrl = baseReleaseUrl
-        )
-        val metadataRequest = buildMetadataRequest(releaseUrl = releaseUrl, token = token)
+        val targetUrl = releaseUrl.trim().ifBlank { OFFICIAL_RELEASE_URL }
+        val metadataRequest = buildMetadataRequest(releaseUrl = targetUrl, token = token)
 
         try {
             client.newCall(metadataRequest).execute().use { response ->
@@ -180,21 +160,18 @@ class GitHubUpdater(
                         else -> "Error en la respuesta del servidor."
                     }
                     return@withContext UpdateState.Error(
-                        "HTTP ${response.code} al consultar $releaseUrl. $detail"
+                        "HTTP ${response.code} al consultar $targetUrl. $detail"
                     )
                 }
 
                 val jsonString = response.body?.string().orEmpty()
                 if (jsonString.isBlank()) {
                     return@withContext UpdateState.Error(
-                        "Respuesta vacía del servidor al consultar $releaseUrl."
+                        "Respuesta vacía del servidor al consultar $targetUrl."
                     )
                 }
 
-                val release = parseReleaseJson(
-                    rawJson = jsonString,
-                    isArrayResponse = includePreReleases
-                )
+                val release = parseReleaseJson(jsonString)
                 if (!VersionComparator.isNewerVersion(release.versionName, installedVersion)) {
                     return@withContext UpdateState.UpToDate(installedVersion)
                 }
@@ -209,7 +186,7 @@ class GitHubUpdater(
             }
         } catch (e: Exception) {
             UpdateState.Error(
-                "No se pudo conectar a $releaseUrl: ${e.localizedMessage ?: "Error de red"}"
+                "No se pudo conectar a $targetUrl: ${e.localizedMessage ?: "Error de red"}"
             )
         }
     }
@@ -290,18 +267,9 @@ class GitHubUpdater(
         }
     }
 
-    fun parseReleaseJson(
-        rawJson: String,
-        isArrayResponse: Boolean = false
-    ): ReleaseInfo {
-        val trimmed = rawJson.trimStart()
-        val dto = if (isArrayResponse || trimmed.startsWith("[")) {
-            releaseListAdapter.fromJson(trimmed)?.firstOrNull()
-                ?: throw IllegalStateException("No se encontró un release publicado.")
-        } else {
-            releaseAdapter.fromJson(trimmed)
-                ?: throw IllegalStateException("Formato JSON de release inválido.")
-        }
+    fun parseReleaseJson(rawJson: String): ReleaseInfo {
+        val dto = releaseAdapter.fromJson(rawJson)
+            ?: throw IllegalStateException("Formato JSON de release inválido.")
         val tagName = dto.tagName
         val versionName = tagName.trim().removePrefix("v").removePrefix("V")
         val title = dto.name.ifBlank { tagName }

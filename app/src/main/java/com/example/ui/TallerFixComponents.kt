@@ -488,7 +488,7 @@ fun SettingsDialog(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Ingresa el PIN maestro para ver la configuración técnica y el Modo Tester Beta.",
+                        text = "Ingresa el PIN maestro para ver la configuración técnica y el generador de licencias.",
                         style = MaterialTheme.typography.bodySmall,
                         color = InkSecondary
                     )
@@ -1059,7 +1059,7 @@ fun SettingsDialog(
                                             color = InkPrimary
                                         )
                                         Text(
-                                            text = "Configuración técnica Supabase y Tester Beta",
+                                            text = "Configuración técnica Supabase y licencias VIP",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = InkSecondary
                                         )
@@ -1067,45 +1067,6 @@ fun SettingsDialog(
                                 }
                                 TextButton(onClick = { adminUnlocked = false }) {
                                     Text("Ocultar", color = InkSecondary)
-                                }
-                            }
-
-                            Surface(
-                                color = WorkshopSurface,
-                                shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, InkOutline.copy(alpha = 0.6f)),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "Modo Tester Beta",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = InkPrimary
-                                        )
-                                        Text(
-                                            text = "Desbloquea funciones PRO / VIP localmente para pruebas",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = InkSecondary
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Switch(
-                                        checked = isTesterBetaMode,
-                                        onCheckedChange = onToggleTesterBetaMode,
-                                        colors = SwitchDefaults.colors(
-                                            checkedThumbColor = Color.White,
-                                            checkedTrackColor = EmeraldGreen
-                                        ),
-                                        modifier = Modifier.testTag("admin_tester_beta_switch")
-                                    )
                                 }
                             }
 
