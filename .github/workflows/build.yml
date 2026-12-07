@@ -40,6 +40,7 @@ jobs:
           echo "$KEYSTORE_BASE64" | tr -d '\n\r ' | base64 -d > temp.keystore
           keytool -importkeystore -srckeystore temp.keystore -srcstorepass tallerfix2026 -srcalias tallerfix -destkeystore debug.keystore -deststorepass android -destalias androiddebugkey -destkeypass android -noprompt
           rm -f temp.keystore
+          gradle testDebugUnitTest
           gradle assembleDebug
 
       - name: Publish GitHub Release
@@ -48,3 +49,4 @@ jobs:
           tag_name: v1.0.${{ github.run_number }}
           name: App v1.0.${{ github.run_number }}
           files: "**/build/outputs/apk/debug/*.apk"
+          prerelease: true
