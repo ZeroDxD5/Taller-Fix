@@ -282,6 +282,7 @@ class TallerFixCriticalTests {
         private val lic = MutableStateFlow(VipLicenseState())
         private val dev = MutableStateFlow("test-device")
         private val beta = MutableStateFlow(false)
+        private val lastSeen = MutableStateFlow("")
         private var queue = PendingSyncQueue()
 
         override val configFlow: Flow<CloudSyncConfig> = cfg
@@ -289,6 +290,7 @@ class TallerFixCriticalTests {
         override val vipLicenseFlow: Flow<VipLicenseState> = lic
         override val deviceIdFlow: Flow<String> = dev
         override val testerBetaModeFlow: Flow<Boolean> = beta
+        override val lastSeenVersionFlow: Flow<String> = lastSeen
 
         override suspend fun getConfig(): CloudSyncConfig = cfg.value
         override suspend fun saveConfig(supabaseUrl: String, supabaseAnonKey: String, tallerId: String) {
@@ -305,6 +307,8 @@ class TallerFixCriticalTests {
         override suspend fun getOrCreateDeviceId(): String = dev.value
         override suspend fun isTesterBetaMode(): Boolean = beta.value
         override suspend fun setTesterBetaMode(enabled: Boolean) { beta.value = enabled }
+        override suspend fun getLastSeenVersion(): String = lastSeen.value
+        override suspend fun saveLastSeenVersion(version: String) { lastSeen.value = version.trim() }
         override suspend fun getPendingQueue(): PendingSyncQueue = queue
         override suspend fun savePendingQueue(queue: PendingSyncQueue) { this.queue = queue }
         override suspend fun enqueueOrder(dto: RemoteOrderDto) {}

@@ -90,6 +90,12 @@ import com.example.sync.PlanLimits
 import com.example.sync.ProLockedFeature
 import com.example.ui.AccountAndVipDialog
 import com.example.ui.AccountVipTab
+import com.example.model.WhatsNewNavigationTarget
+import com.example.model.WhatsNewTourStep
+import com.example.sync.AdminReportsUiState
+import com.example.ui.AdminUserReportsDialog
+import com.example.ui.WhatsNewDialog
+import com.example.ui.WhatsNewGuidedTourDialog
 import com.example.updater.GitHubUpdater
 import com.example.updater.UpdateState
 import com.example.util.BackupManager
@@ -178,6 +184,9 @@ class MainActivity : ComponentActivity() {
                 val authUiState by viewModel.authUiState.collectAsStateWithLifecycle()
                 val licenseUiState by viewModel.licenseUiState.collectAsStateWithLifecycle()
                 val adminLicenseGenState by viewModel.adminLicenseGenState.collectAsStateWithLifecycle()
+                val whatsNewNotes by viewModel.whatsNewNotes.collectAsStateWithLifecycle()
+                val reportSubmitState by viewModel.reportSubmitState.collectAsStateWithLifecycle()
+                val adminReportsState by viewModel.adminReportsState.collectAsStateWithLifecycle()
 
                 var hasNotificationPermission by remember {
                     mutableStateOf(DeliveryAlertNotifier.hasNotificationPermission(context))
@@ -186,6 +195,7 @@ class MainActivity : ComponentActivity() {
 
                 val alertPrefs = remember(context) { AlertPreferences(context) }
                 var showOnboardingTutorial by remember { mutableStateOf(!alertPrefs.isTutorialCompleted()) }
+                var whatsNewTourSteps by remember { mutableStateOf<List<WhatsNewTourStep>?>(null) }
                 var showUpdateDialog by remember { mutableStateOf(false) }
                 var showSettingsDialog by remember { mutableStateOf(false) }
                 var showAccountVipDialog by remember { mutableStateOf(false) }
@@ -200,6 +210,58 @@ class MainActivity : ComponentActivity() {
                     accountVipInitialTab = tab
                     lockedFeaturePrompt = feature
                     showAccountVipDialog = true
+                }
+
+                val navigateFromWhatsNew: (WhatsNewNavigationTarget) -> Unit = { target ->
+                    viewModel.dismissWhatsNew(markAsSeen = true)
+                    whatsNewTourSteps = null
+                    when (target) {
+                        WhatsNewNavigationTarget.ORDERS -> {
+                            navController.navigate(ROUTE_DASHBOARD) {
+                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        }
+                        WhatsNewNavigationTarget.INVENTORY -> {
+                            navController.navigate(ROUTE_INVENTORY) {
+                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        }
+                        WhatsNewNavigationTarget.COMPARATOR -> {
+                            navController.navigate(ROUTE_COMPARATOR) {
+                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        }
+                        WhatsNewNavigationTarget.DIAGNOSTIC -> {
+                            navController.navigate(ROUTE_DIAGNOSTIC) {
+                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        }
+                        WhatsNewNavigationTarget.REPORTS -> {
+                            navController.navigate(ROUTE_REPORTS) {
+                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        }
+                        WhatsNewNavigationTarget.SETTINGS_ADMIN,
+                        WhatsNewNavigationTarget.SETTINGS_FEEDBACK -> {
+                            showSettingsDialog = true
+                        }
+                        WhatsNewNavigationTarget.ACCOUNT_VIP -> {
+                            openAccountVipModal(
+                                if (authSession.isLoggedIn) AccountVipTab.VIP else AccountVipTab.ACCOUNT,
+                                null
+                            )
+                        }
+                    }
                 }
 
                 val navigateToNewOrderOrVip: () -> Unit = {
@@ -269,6 +331,7 @@ class MainActivity : ComponentActivity() {
 
                 LaunchedEffect(Unit) {
                     viewModel.loadAlertSettings(context)
+                    viewModel.evaluateWhatsNewOnStartup(alertPrefs.isTutorialCompleted())
                     hasNotificationPermission = DeliveryAlertNotifier.hasNotificationPermission(context)
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission) {
                         val prefs = AlertPreferences(context)
@@ -371,12 +434,43 @@ class MainActivity : ComponentActivity() {
                             viewModel.clearAlertTestFeedback()
                             showOnboardingTutorial = true
                         },
+                        onOpenWhatsNew = {
+                            showSettingsDialog = false
+                            viewModel.clearAlertTestFeedback()
+                            viewModel.openWhatsNewManually()
+                        },
+                        reportSubmitState = reportSubmitState,
+                        onSubmitProblemReport = { category, msg, url, key, tallerId ->
+                            viewModel.submitProblemReport(
+                                category = category,
+                                message = msg,
+                                supabaseUrl = url,
+                                supabaseAnonKey = key,
+                                tallerId = tallerId
+                            )
+                        },
+                        onResetReportSubmitState = viewModel::resetReportSubmitState,
+                        onOpenAdminUserReports = { url, key, tallerId ->
+                            viewModel.fetchAdminProblemReports(
+                                supabaseUrl = url,
+                                supabaseAnonKey = key,
+                                tallerId = tallerId
+                            )
+                        },
                         onCheckUpdates = {
                             showSettingsDialog = false
                             viewModel.clearAlertTestFeedback()
                             showUpdateDialog = true
                             viewModel.checkForUpdates()
                         }
+                    )
+                }
+
+                if (adminReportsState !is AdminReportsUiState.Idle) {
+                    AdminUserReportsDialog(
+                        state = adminReportsState,
+                        onRefresh = { viewModel.fetchAdminProblemReports() },
+                        onDismiss = viewModel::resetAdminReportsState
                     )
                 }
 
@@ -415,7 +509,37 @@ class MainActivity : ComponentActivity() {
                     OnboardingTutorialDialog(
                         onCompleteOrSkip = {
                             alertPrefs.setTutorialCompleted(true)
+                            viewModel.markWhatsNewSeen()
                             showOnboardingTutorial = false
+                        }
+                    )
+                }
+
+                val currentWhatsNew = whatsNewNotes
+                if (currentWhatsNew != null && !showOnboardingTutorial) {
+                    WhatsNewDialog(
+                        notes = currentWhatsNew,
+                        onNavigateToTarget = navigateFromWhatsNew,
+                        onStartQuickTour = {
+                            val steps = currentWhatsNew.tourSteps
+                            viewModel.dismissWhatsNew(markAsSeen = true)
+                            whatsNewTourSteps = steps
+                        },
+                        onDismiss = {
+                            viewModel.dismissWhatsNew(markAsSeen = true)
+                        }
+                    )
+                }
+
+                val activeTourSteps = whatsNewTourSteps
+                if (!activeTourSteps.isNullOrEmpty()) {
+                    WhatsNewGuidedTourDialog(
+                        version = BuildConfig.VERSION_NAME,
+                        steps = activeTourSteps,
+                        onNavigateToTarget = navigateFromWhatsNew,
+                        onCompleteOrSkip = {
+                            viewModel.markWhatsNewSeen()
+                            whatsNewTourSteps = null
                         }
                     )
                 }

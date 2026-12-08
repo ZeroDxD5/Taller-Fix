@@ -191,6 +191,22 @@ class GitHubUpdater(
         }
     }
 
+    suspend fun fetchLatestReleaseNotesBody(
+        token: String = BuildConfig.APP_UPDATE_TOKEN,
+        releaseUrl: String = BuildConfig.APP_RELEASE_URL
+    ): String? = withContext(Dispatchers.IO) {
+        val targetUrl = releaseUrl.trim().ifBlank { OFFICIAL_RELEASE_URL }
+        val request = buildMetadataRequest(releaseUrl = targetUrl, token = token)
+        runCatching {
+            client.newCall(request).execute().use { response ->
+                if (response.code != 200) return@use null
+                val jsonString = response.body?.string().orEmpty()
+                if (jsonString.isBlank()) return@use null
+                parseReleaseJson(jsonString).body.trim().takeIf { it.isNotBlank() }
+            }
+        }.getOrNull()
+    }
+
     suspend fun downloadApk(
         context: Context,
         release: ReleaseInfo,

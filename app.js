@@ -837,6 +837,8 @@
   }
 
   // ==================== Supabase Offline-First Cloud Sync & Account/VIP ====================
+  const APP_VERSION = '1.5.0';
+  const LAST_SEEN_VERSION_STORAGE_KEY = 'last_seen_version';
   const CLOUD_SYNC_STORAGE_KEY = 'tallerfix_cloud_sync_v1';
   const AUTH_SESSION_STORAGE_KEY = 'tallerfix_auth_session_v1';
   const VIP_LICENSE_STORAGE_KEY = 'tallerfix_vip_license_v1';
@@ -854,6 +856,249 @@
     { id: 'premiumcell', name: 'Premium Cell', urlTemplate: 'https://www.premiumcell.com.ar/search/?q={QUERY}', tag: 'Gremio AR' },
     { id: 'mercadolibre', name: 'MercadoLibre AR', urlTemplate: 'https://listado.mercadolibre.com.ar/{QUERY}', tag: 'Marketplace' }
   ];
+  const REPORT_CATEGORIES = [
+    'Error / Falla técnica',
+    'Sugerencia de mejora',
+    'Problema con mi cuenta o VIP'
+  ];
+
+  const WEB_CHANGELOG = [
+    {
+      version: '1.5.0',
+      headline: 'Mayor estabilidad en la nube, soporte directo y novedades guiadas',
+      fixes: [
+        'Corrección al leer campos JSON en órdenes desde Supabase (patrón de desbloqueo, etiquetas y checklist).',
+        'Uso permanente de la Anon Key fija en consultas REST para evitar sesiones expiradas (HTTP 401).',
+        'Lectura más estable de datos sincronizados entre Web/PWA y Android.'
+      ],
+      features: [
+        'Informe automático de novedades y tour guiado interactivo tras cada actualización.',
+        'Nueva zona "Reportar un problema o sugerencia" en Ajustes con aviso urgente por WhatsApp.',
+        'Bloqueo anti-compartir de licencias VIP por dispositivo y generador rápido en Panel Administrador.'
+      ],
+      locationChanges: [
+        {
+          title: 'Configuración técnica de Supabase y Modo Tester',
+          fromLocation: 'Ajustes generales (visible para todos)',
+          toLocation: 'Ajustes → Acceso Administrador (PIN)',
+          targetAction: 'settings_admin'
+        },
+        {
+          title: 'Mi Cuenta TallerFix y Licencia VIP',
+          fromLocation: 'Configuración técnica',
+          toLocation: 'Botón superior Mi Cuenta y cabecera de Ajustes',
+          targetAction: 'account_vip'
+        },
+        {
+          title: 'Reportar fallas o sugerencias al desarrollador',
+          fromLocation: 'Contacto externo',
+          toLocation: 'Ajustes → Reportar un problema o sugerencia',
+          targetAction: 'settings_feedback'
+        }
+      ],
+      tourSteps: [
+        {
+          badge: 'Novedad 1 · Informe',
+          title: 'Resumen de cada actualización',
+          description:
+            'Cada vez que TallerFix se actualice verás qué errores se corrigieron, qué funciones nuevas se agregaron y si alguna herramienta cambió de lugar.',
+          targetAction: 'settings_whatsnew',
+          targetLabel: 'Ver botón en Ajustes'
+        },
+        {
+          badge: 'Novedad 2 · Ubicación',
+          title: 'Ajustes técnicos protegidos por PIN',
+          description:
+            'Para mantener la pantalla limpia, la configuración de Supabase, el Modo Tester y el generador de códigos ahora están dentro de Acceso Administrador.',
+          targetAction: 'settings_admin',
+          targetLabel: 'Ir a Ajustes → Admin'
+        },
+        {
+          badge: 'Novedad 3 · Soporte',
+          title: 'Reporta problemas en un toque',
+          description:
+            'Desde Ajustes puedes enviar reportes de errores o sugerencias directo al desarrollador y avisar urgente por WhatsApp si lo necesitas.',
+          targetAction: 'settings_feedback',
+          targetLabel: 'Ir a Reportar problema'
+        },
+        {
+          badge: 'Novedad 4 · Seguridad VIP',
+          title: 'Cuenta y licencia vinculada al equipo',
+          description:
+            'Tu licencia VIP queda protegida y vinculada a tu cuenta y dispositivo para evitar accesos no autorizados.',
+          targetAction: 'account_vip',
+          targetLabel: 'Abrir Mi Cuenta / VIP'
+        }
+      ]
+    }
+  ];
+
+  function normalizeVersionParts(version) {
+    const cleaned = String(version || '')
+      .trim()
+      .replace(/^[vV]/, '')
+      .split('-')[0]
+      .split('+')[0];
+    if (!cleaned) return [0];
+    return cleaned.split('.').map((p) => {
+      const digits = p.replace(/\D+/g, '');
+      return digits ? parseInt(digits, 10) : 0;
+    });
+  }
+
+  function isNewerVersion(candidateVersion, baselineVersion) {
+    const a = normalizeVersionParts(candidateVersion);
+    const b = normalizeVersionParts(baselineVersion);
+    const len = Math.max(a.length, b.length);
+    for (let i = 0; i < len; i++) {
+      const av = a[i] || 0;
+      const bv = b[i] || 0;
+      if (av > bv) return true;
+      if (av < bv) return false;
+    }
+    return false;
+  }
+
+  function shouldShowWhatsNewOnStartup(currentVersion, lastSeenVersion, tutorialCompleted) {
+    if (!tutorialCompleted) return false;
+    const cleanLastSeen = String(lastSeenVersion || '').trim();
+    if (!cleanLastSeen) return true;
+    return isNewerVersion(currentVersion, cleanLastSeen);
+  }
+
+  function parseReleaseNotesBody(bodyText) {
+    const raw = String(bodyText || '').trim();
+    if (!raw) return null;
+    const fixes = [];
+    const features = [];
+    const locationChanges = [];
+    let activeSection = 'features';
+    raw.split(/\r?\n/).forEach((line) => {
+      const trimmed = line.trim();
+      if (!trimmed) return;
+      const lower = trimmed.toLowerCase();
+      if (lower.includes('arregl') || lower.includes('fix') || lower.includes('correg')) {
+        activeSection = 'fixes';
+        return;
+      }
+      if (lower.includes('ubicaci') || lower.includes('movi') || lower.includes('location')) {
+        activeSection = 'locations';
+        return;
+      }
+      if (lower.includes('novedad') || lower.includes('nueva') || lower.includes('feature') || lower.includes('agreg')) {
+        activeSection = 'features';
+        return;
+      }
+      const bullet = trimmed.replace(/^[-*•🔧✨📍]+\s*/, '').trim();
+      if (!bullet || bullet.startsWith('#')) return;
+      if (activeSection === 'fixes') {
+        fixes.push(bullet);
+      } else if (activeSection === 'locations') {
+        const parts = bullet.split(/\s*->\s*/);
+        if (parts.length === 2) {
+          locationChanges.push({
+            title: 'Cambio de ubicación',
+            fromLocation: parts[0].replace(/^Antes estaba en\s*/i, '').trim(),
+            toLocation: parts[1].replace(/^Ahora está en\s*/i, '').trim(),
+            targetAction: 'settings_admin'
+          });
+        }
+      } else {
+        features.push(bullet);
+      }
+    });
+    if (!fixes.length && !features.length && !locationChanges.length) return null;
+    return { fixes, features, locationChanges };
+  }
+
+  function buildWhatsNewReport(currentVersion, remoteReleaseBody) {
+    const cleanVer = String(currentVersion || APP_VERSION).trim().replace(/^[vV]/, '') || APP_VERSION;
+    const base = WEB_CHANGELOG.find((entry) => entry.version === cleanVer) || WEB_CHANGELOG[0];
+    const parsedRemote = parseReleaseNotesBody(remoteReleaseBody);
+    return {
+      version: cleanVer,
+      headline: base.headline,
+      fixes: parsedRemote && parsedRemote.fixes.length ? parsedRemote.fixes : base.fixes,
+      features: parsedRemote && parsedRemote.features.length ? parsedRemote.features : base.features,
+      locationChanges:
+        parsedRemote && parsedRemote.locationChanges.length ? parsedRemote.locationChanges : base.locationChanges,
+      tourSteps: base.tourSteps
+    };
+  }
+
+  function buildProblemReportPayload(input) {
+    const src = input && typeof input === 'object' ? input : {};
+    const cleanUid = String(src.userId || '').trim();
+    const cleanEmail = String(src.email || '').trim() || 'Invitado';
+    const cleanCategory = String(src.categoria || REPORT_CATEGORIES[0]).trim() || REPORT_CATEGORIES[0];
+    const cleanMsg = String(src.mensaje || '').trim();
+    const cleanVer = String(src.versionApp || APP_VERSION).trim() || APP_VERSION;
+    const cleanDevice = String(src.dispositivo || 'Web / PWA').trim() || 'Web / PWA';
+    const payload = {
+      email_usuario: cleanEmail,
+      version_app: cleanVer,
+      dispositivo: cleanDevice,
+      categoria: cleanCategory,
+      mensaje: cleanMsg
+    };
+    if (cleanUid) {
+      payload.user_id = cleanUid;
+    }
+    return payload;
+  }
+
+  function buildSupabaseReportInsertRequest(config, payload) {
+    const cfg = normalizeCloudConfig(config);
+    return {
+      url: `${cfg.supabaseUrl}/rest/v1/reportes_problemas`,
+      options: {
+        method: 'POST',
+        headers: {
+          Prefer: 'return=representation',
+          apikey: cfg.supabaseAnonKey,
+          Authorization: `Bearer ${cfg.supabaseAnonKey}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json'
+        },
+        body: JSON.stringify(payload)
+      }
+    };
+  }
+
+  function buildSupabaseReportsFetchRequest(config) {
+    const cfg = normalizeCloudConfig(config);
+    return {
+      url: `${cfg.supabaseUrl}/rest/v1/reportes_problemas?order=created_at.desc&select=*`,
+      options: {
+        method: 'GET',
+        headers: {
+          apikey: cfg.supabaseAnonKey,
+          Authorization: `Bearer ${cfg.supabaseAnonKey}`,
+          Accept: 'application/json'
+        }
+      }
+    };
+  }
+
+  function resolveVipWhatsAppDigits(configuredTarget) {
+    const raw = String(configuredTarget || '').trim();
+    if (!raw || /^https?:\/\//i.test(raw)) return DEFAULT_VIP_WHATSAPP_NUMBER;
+    const digits = raw.replace(/\D+/g, '');
+    return digits.length >= 8 ? digits : DEFAULT_VIP_WHATSAPP_NUMBER;
+  }
+
+  function buildUrgentReportWhatsAppUrl(reportInfo, configuredVipTarget) {
+    const info = reportInfo && typeof reportInfo === 'object' ? reportInfo : {};
+    const phone = resolveVipWhatsAppDigits(configuredVipTarget);
+    const lines = [
+      '🚨 *Aviso urgente de soporte — TallerFix*',
+      `• Versión: v${String(info.versionApp || APP_VERSION).trim()}`,
+      `• Usuario: ${String(info.email || 'Invitado').trim()}`,
+      `• Categoría: ${String(info.categoria || REPORT_CATEGORIES[0]).trim()}`,
+      `• Detalle: ${String(info.mensaje || 'Necesito asistencia urgente con TallerFix.').trim()}`
+    ];
+    return `https://api.whatsapp.com/send?phone=${phone}&text=${encodeURIComponent(lines.join('\n'))}`;
+  }
 
   function verifyAdminPin(pinInput) {
     return String(pinInput != null ? pinInput : '').trim() === ADMIN_MASTER_PIN;
@@ -1791,6 +2036,18 @@
     buildSupabaseLicenseCreateRequest,
     buildShareVipCodeMessage,
     buildShareVipCodeWhatsAppUrl,
+    APP_VERSION,
+    LAST_SEEN_VERSION_STORAGE_KEY,
+    REPORT_CATEGORIES,
+    WEB_CHANGELOG,
+    isNewerVersion,
+    shouldShowWhatsNewOnStartup,
+    parseReleaseNotesBody,
+    buildWhatsNewReport,
+    buildProblemReportPayload,
+    buildSupabaseReportInsertRequest,
+    buildSupabaseReportsFetchRequest,
+    buildUrgentReportWhatsAppUrl,
     TUTORIAL_STEPS,
     WORKSHOP_TIPS
   };
@@ -1838,7 +2095,16 @@
     genMessage: '',
     generatedCode: '',
     generatedPlanType: '',
-    generatedExpiresIso: null
+    generatedExpiresIso: null,
+    reportCategory: REPORT_CATEGORIES[0],
+    reportMessageText: '',
+    reportBusy: false,
+    reportStatusType: 'idle', // 'idle' | 'success' | 'error'
+    reportStatusMessage: '',
+    lastSubmittedReportInfo: null,
+    adminReportsBusy: false,
+    adminReportsError: '',
+    adminReportsList: []
   };
   const ui = {
     activeTab: 'orders', // 'orders' | 'inventory' | 'reports' | 'guides' | 'settings'
@@ -4982,11 +5248,86 @@
         </div>
 
         <div class="card stack">
-          <h2 class="section-title">Ver tutorial de ayuda</h2>
-          <p class="muted" style="margin:0;">
-            Repasa en cualquier momento las funciones principales de TallerFix con el recorrido guiado de 6 pasos.
-          </p>
-          <button type="button" class="btn btn-outline-primary" id="open-tutorial-btn">🎓 Ver tutorial de ayuda</button>
+          <div class="card-header-row">
+            <div>
+              <h2 class="section-title">Novedades y ayuda</h2>
+              <p class="muted" style="margin:2px 0 0;">
+                Consulta las mejoras de la versión actual (v${escapeHtml(APP_VERSION)}) o repasa el tutorial inicial.
+              </p>
+            </div>
+            <span class="badge badge-diagnostico">v${escapeHtml(APP_VERSION)}</span>
+          </div>
+          <div class="grid-2">
+            <button type="button" class="btn btn-primary" id="open-whatsnew-btn">✨ Ver novedades de esta versión</button>
+            <button type="button" class="btn btn-outline-primary" id="open-tutorial-btn">🎓 Ver tutorial de ayuda</button>
+          </div>
+        </div>
+
+        <div class="card stack" id="settings-feedback-card">
+          <div class="card-header-row">
+            <div>
+              <h2 class="section-title">Reportar un problema o sugerencia</h2>
+              <p class="muted" style="margin:2px 0 0;">
+                Envía un aviso o idea de mejora directo al desarrollador para seguir mejorando TallerFix.
+              </p>
+            </div>
+            <span class="badge badge-recibido">Soporte</span>
+          </div>
+
+          <form id="settings-report-form" class="stack">
+            <div class="form-group">
+              <label class="form-label" for="report-category-select">Categoría</label>
+              <select id="report-category-select" class="input">
+                ${REPORT_CATEGORIES.map(
+                  (cat) => `<option value="${escapeHtml(cat)}" ${accountRuntime.reportCategory === cat ? 'selected' : ''}>${escapeHtml(cat)}</option>`
+                ).join('')}
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="report-message-input">Tu comentario o detalle del problema</label>
+              <textarea
+                id="report-message-input"
+                class="input"
+                rows="3"
+                placeholder="Cuéntanos qué pasó, en qué pantalla estabas o qué te gustaría mejorar..."
+              >${escapeHtml(accountRuntime.reportMessageText || '')}</textarea>
+            </div>
+            <button type="submit" class="btn btn-primary btn-full" id="settings-submit-report-btn" ${accountRuntime.reportBusy ? 'disabled' : ''}>
+              ${accountRuntime.reportBusy ? '⏳ Enviando reporte...' : '📩 Enviar reporte'}
+            </button>
+          </form>
+
+          ${
+            accountRuntime.reportStatusMessage
+              ? `<div id="settings-report-feedback" class="sync-feedback ${accountRuntime.reportStatusType === 'success' ? 'sync-feedback-ok' : accountRuntime.reportStatusType === 'error' ? 'sync-feedback-err' : ''}">
+                   ${escapeHtml(accountRuntime.reportStatusMessage)}
+                 </div>`
+              : ''
+          }
+
+          ${
+            accountRuntime.reportStatusType === 'success' || accountRuntime.reportStatusType === 'error'
+              ? `<a
+                   href="${escapeHtml(
+                     buildUrgentReportWhatsAppUrl(
+                       accountRuntime.lastSubmittedReportInfo || {
+                         categoria: accountRuntime.reportCategory,
+                         mensaje: accountRuntime.reportMessageText,
+                         versionApp: APP_VERSION,
+                         email: isAuthLoggedIn(authSession) ? authSession.email : 'Invitado'
+                       },
+                       cloudConfig.vipPurchaseUrl
+                     )
+                   )}"
+                   target="_blank"
+                   rel="noopener noreferrer"
+                   class="btn btn-whatsapp btn-full"
+                   id="settings-urgent-whatsapp-btn"
+                 >
+                   📲 Avisar urgente por WhatsApp
+                 </a>`
+              : ''
+          }
         </div>
 
         ${
@@ -5111,6 +5452,18 @@
                   ? `<div class="sync-feedback ${accountRuntime.genType === 'success' ? 'sync-feedback-ok' : accountRuntime.genType === 'error' ? 'sync-feedback-err' : ''}">${escapeHtml(accountRuntime.genMessage)}</div>`
                   : ''
               }
+            </div>
+
+            <div class="admin-reports-box stack" id="admin-reports-box">
+              <div class="card-header-row">
+                <div>
+                  <div style="font-weight:800;font-size:0.95rem;">📬 Reportes de usuarios</div>
+                  <div class="muted" style="font-size:0.78rem;">Consulta fallas y sugerencias enviadas desde la app.</div>
+                </div>
+              </div>
+              <button type="button" class="btn btn-outline-primary btn-full" id="admin-view-reports-btn" ${accountRuntime.adminReportsBusy ? 'disabled' : ''}>
+                ${accountRuntime.adminReportsBusy ? '⏳ Cargando reportes...' : '📋 Ver reportes de usuarios'}
+              </button>
             </div>
 
             <div class="grid-2" style="padding-top:4px;">
@@ -5331,78 +5684,97 @@
         });
       }
 
-      const loadDemoBtn = document.getElementById('load-demo-btn');
-      if (loadDemoBtn) {
-        loadDemoBtn.addEventListener('click', () => {
-          const now = Date.now();
-          const samplePart = {
-            id: now + 1,
-            name: 'Módulo OLED',
-            compatibleModel: 'Samsung A54',
-            stockQuantity: 3,
-            unitCost: 32000,
-            updatedAtMillis: now
-          };
-          const sampleOrder = {
-            id: now + 2,
-            orderCode: generateOrderCode(state.orders.map((o) => o.orderCode)),
-            createdAtMillis: now - 3600000,
-            clientName: 'Lucía Fernández',
-            clientPhone: '11 2753-7869',
-            deviceModel: 'Samsung A54',
-            reportedIssue: 'Pantalla astillada sin imagen',
-            estimatedDeliveryMillis: now,
-            estimatedBudget: 78000,
-            internalPartCost: 32000,
-            receptionCheck: { ...defaultReceptionCheck(), enciende: 'FUNCIONA', carga: 'FUNCIONA', pantalla: 'NO_FUNCIONA' },
-            status: 'LISTO_PARA_ENTREGAR',
-            repairNotes: 'Cambio de módulo completo y prueba de carga.',
-            updatedAtMillis: now,
-            unlockPinOrPassword: '2580',
-            unlockPattern: [0, 1, 2, 4, 6],
-            photoPaths: [],
-            usedSparePartId: samplePart.id,
-            usedSparePartName: samplePart.name,
-            deliveredAtMillis: null,
-            labels: [{ name: 'Urgente', colorOption: 'RED' }],
-            paymentStatus: 'SENADO',
-            advancePaymentAmount: 20000
-          };
-          state.spareParts.push(samplePart);
-          state.orders.push(sampleOrder);
-          saveState();
-          scheduleSparePartSync(samplePart, false);
-          scheduleOrderSync(sampleOrder, false);
-          showToast('Ejemplo cargado.', 'success');
-          ui.adminUnlocked = false;
-          ui.activeTab = 'orders';
-          render();
+      const viewReportsBtn = document.getElementById('admin-view-reports-btn');
+      if (viewReportsBtn) {
+        viewReportsBtn.addEventListener('click', () => {
+          persistCloudInputs();
+          openAdminReportsModal();
         });
       }
+    }
 
-      const clearAllBtn = document.getElementById('clear-all-btn');
-      if (clearAllBtn) {
-        clearAllBtn.addEventListener('click', () => {
-          openModal(
-            'Borrar todos los datos',
-            `<p>Se eliminarán todas las órdenes, repuestos y movimientos de caja guardados en este navegador.</p>
-             <div class="grid-2" style="margin-top:16px;">
-               <button type="button" class="btn btn-outline" id="clr-cancel">Cancelar</button>
-               <button type="button" class="btn btn-danger" id="clr-confirm">Borrar todo</button>
-             </div>`,
-            () => {
-              document.getElementById('clr-cancel').addEventListener('click', closeModal);
-              document.getElementById('clr-confirm').addEventListener('click', () => {
-                state = defaultState();
-                saveState();
-                closeModal();
-                showToast('Datos borrados.');
-                render();
-              });
+    const reportCatSelect = document.getElementById('report-category-select');
+    if (reportCatSelect) {
+      reportCatSelect.addEventListener('change', (e) => {
+        accountRuntime.reportCategory = e.target.value;
+      });
+    }
+    const reportMsgInput = document.getElementById('report-message-input');
+    if (reportMsgInput) {
+      reportMsgInput.addEventListener('input', (e) => {
+        accountRuntime.reportMessageText = e.target.value;
+      });
+    }
+    const reportForm = document.getElementById('settings-report-form');
+    if (reportForm) {
+      reportForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const rawText = reportMsgInput ? reportMsgInput.value : accountRuntime.reportMessageText;
+        const cleanText = String(rawText || '').trim();
+        if (!cleanText) {
+          accountRuntime.reportStatusType = 'error';
+          accountRuntime.reportStatusMessage = 'Escribe un comentario o detalle antes de enviar el reporte.';
+          renderSettings(container);
+          return;
+        }
+        const category = reportCatSelect ? reportCatSelect.value : accountRuntime.reportCategory;
+        accountRuntime.reportCategory = category;
+        accountRuntime.reportMessageText = rawText;
+
+        const deviceLabel = `Web/PWA (${typeof navigator !== 'undefined' && navigator.platform ? navigator.platform : 'Navegador'})`;
+        const reportInfo = {
+          userId: isAuthLoggedIn(authSession) ? authSession.userId : '',
+          email: isAuthLoggedIn(authSession) ? authSession.email : 'Invitado',
+          versionApp: APP_VERSION,
+          dispositivo: deviceLabel,
+          categoria: category,
+          mensaje: cleanText
+        };
+        accountRuntime.lastSubmittedReportInfo = reportInfo;
+
+        const validationErr = validateCloudConfig(cloudConfig);
+        if (validationErr) {
+          accountRuntime.reportBusy = false;
+          accountRuntime.reportStatusType = 'error';
+          accountRuntime.reportStatusMessage = `${validationErr} También puedes avisar por WhatsApp abajo.`;
+          renderSettings(container);
+          return;
+        }
+
+        accountRuntime.reportBusy = true;
+        accountRuntime.reportStatusType = 'idle';
+        accountRuntime.reportStatusMessage = '';
+        renderSettings(container);
+
+        try {
+          const payload = buildProblemReportPayload(reportInfo);
+          const req = buildSupabaseReportInsertRequest(cloudConfig, payload);
+          const res = await fetch(req.url, req.options);
+          const text = await res.text();
+          accountRuntime.reportBusy = false;
+          if (res.ok) {
+            accountRuntime.reportMessageText = '';
+            accountRuntime.reportStatusType = 'success';
+            accountRuntime.reportStatusMessage = '¡Gracias! Tu reporte fue enviado al desarrollador ✓';
+            showToast('¡Gracias! Tu reporte fue enviado al desarrollador ✓', 'success');
+          } else {
+            let errMsg = `HTTP ${res.status}`;
+            try {
+              const parsed = JSON.parse(text);
+              errMsg = parsed.message || parsed.msg || parsed.hint || errMsg;
+            } catch (_parseErr) {
+              if (text) errMsg = `${errMsg}: ${text.slice(0, 100)}`;
             }
-          );
-        });
-      }
+            accountRuntime.reportStatusType = 'error';
+            accountRuntime.reportStatusMessage = `No se pudo enviar (${errMsg}). Puedes avisar por WhatsApp.`;
+          }
+        } catch (err) {
+          accountRuntime.reportBusy = false;
+          accountRuntime.reportStatusType = 'error';
+          accountRuntime.reportStatusMessage = `Sin conexión (${(err && err.message) || 'error de red'}). Usa el botón de WhatsApp si es urgente.`;
+        }
+        renderSettings(container);
+      });
     }
 
     document.getElementById('export-json-btn').addEventListener('click', () => {
@@ -5481,6 +5853,13 @@
       e.target.value = '';
     });
 
+    const openWhatsNewBtn = document.getElementById('open-whatsnew-btn');
+    if (openWhatsNewBtn) {
+      openWhatsNewBtn.addEventListener('click', () => {
+        openWhatsNewModal();
+      });
+    }
+
     document.getElementById('open-tutorial-btn').addEventListener('click', () => {
       openOnboardingTutorial(0);
     });
@@ -5548,7 +5927,303 @@
       });
   }
 
-  // ==================== Onboarding Tutorial (5 Steps) ====================
+  // ==================== What's New & Guided Post-Update Tour ====================
+  function getLastSeenVersion() {
+    try {
+      return String(localStorage.getItem(LAST_SEEN_VERSION_STORAGE_KEY) || '').trim();
+    } catch (_e) {
+      return '';
+    }
+  }
+
+  function saveLastSeenVersion(ver) {
+    try {
+      localStorage.setItem(LAST_SEEN_VERSION_STORAGE_KEY, String(ver || APP_VERSION).trim());
+    } catch (_e) {
+      // Ignore storage quota/private mode errors
+    }
+  }
+
+  function navigateToWhatsNewTarget(targetAction) {
+    saveLastSeenVersion(APP_VERSION);
+    closeModal();
+    ui.selectedOrderId = null;
+    ui.editingOrderId = null;
+
+    if (targetAction === 'account_vip') {
+      openAccountVipModal(isAuthLoggedIn(authSession) ? 'vip' : 'account');
+      return;
+    }
+    if (targetAction === 'settings_admin' || targetAction === 'settings_feedback' || targetAction === 'settings_whatsnew') {
+      ui.activeTab = 'settings';
+      render();
+      const targetId =
+        targetAction === 'settings_admin'
+          ? 'settings-admin-access-btn'
+          : targetAction === 'settings_feedback'
+            ? 'settings-feedback-card'
+            : 'open-whatsnew-btn';
+      setTimeout(() => {
+        const el = document.getElementById(targetId);
+        if (el && typeof el.scrollIntoView === 'function') {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      }, 60);
+      return;
+    }
+    if (targetAction === 'inventory' || targetAction === 'reports' || targetAction === 'guides' || targetAction === 'orders') {
+      ui.activeTab = targetAction;
+      render();
+      return;
+    }
+    ui.activeTab = 'orders';
+    render();
+  }
+
+  function openWhatsNewModal(remoteBody) {
+    const report = buildWhatsNewReport(APP_VERSION, remoteBody);
+    const html = `
+      <div class="stack whatsnew-shell">
+        <div class="whatsnew-hero">
+          <div class="badge badge-listo" style="align-self:flex-start;">Versión v${escapeHtml(report.version)}</div>
+          <div class="whatsnew-headline">${escapeHtml(report.headline)}</div>
+        </div>
+
+        <div class="whatsnew-section whatsnew-sec-fixes">
+          <div class="whatsnew-sec-title">🔧 Qué se arregló</div>
+          <ul class="whatsnew-list">
+            ${report.fixes.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}
+          </ul>
+        </div>
+
+        <div class="whatsnew-section whatsnew-sec-features">
+          <div class="whatsnew-sec-title">✨ Nuevas funciones</div>
+          <ul class="whatsnew-list">
+            ${report.features.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}
+          </ul>
+        </div>
+
+        ${
+          report.locationChanges && report.locationChanges.length
+            ? `<div class="whatsnew-section whatsnew-sec-locations">
+                 <div class="whatsnew-sec-title">📍 Cambios de ubicación</div>
+                 <div class="stack" style="gap:8px;">
+                   ${report.locationChanges
+                     .map(
+                       (loc, idx) => `
+                     <div class="whatsnew-location-item">
+                       <div style="font-weight:800;font-size:0.88rem;color:var(--ink);">${escapeHtml(loc.title)}</div>
+                       <div class="whatsnew-location-path">
+                         Antes estaba en <strong>${escapeHtml(loc.fromLocation)}</strong> → Ahora está en <strong>${escapeHtml(loc.toLocation)}</strong>
+                       </div>
+                       <button type="button" class="btn btn-outline-primary btn-compact whatsnew-go-btn" data-wn-loc-idx="${idx}" style="align-self:flex-start;margin-top:4px;">
+                         Ir ahora →
+                       </button>
+                     </div>`
+                     )
+                     .join('')}
+                 </div>
+               </div>`
+            : ''
+        }
+
+        <div class="stack" style="gap:8px;padding-top:4px;">
+          <button type="button" class="btn btn-primary btn-full" id="whatsnew-start-tour-btn">
+            ✨ Ver recorrido rápido de novedades
+          </button>
+          <button type="button" class="btn btn-outline btn-full" id="whatsnew-dismiss-btn">
+            Omitir / Entendido
+          </button>
+        </div>
+      </div>
+    `;
+
+    openModal(`¡TallerFix se actualizó a v${report.version}!`, html, () => {
+      document.querySelectorAll('[data-wn-loc-idx]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const idx = Number(btn.getAttribute('data-wn-loc-idx'));
+          const loc = report.locationChanges[idx];
+          if (loc) navigateToWhatsNewTarget(loc.targetAction);
+        });
+      });
+
+      const tourBtn = document.getElementById('whatsnew-start-tour-btn');
+      if (tourBtn) {
+        tourBtn.addEventListener('click', () => {
+          saveLastSeenVersion(APP_VERSION);
+          openWhatsNewTour(report, 0);
+        });
+      }
+
+      const dismissBtn = document.getElementById('whatsnew-dismiss-btn');
+      if (dismissBtn) {
+        dismissBtn.addEventListener('click', () => {
+          saveLastSeenVersion(APP_VERSION);
+          closeModal();
+        });
+      }
+    });
+  }
+
+  function openWhatsNewTour(report, startIdx) {
+    const steps = Array.isArray(report && report.tourSteps) && report.tourSteps.length
+      ? report.tourSteps
+      : buildWhatsNewReport(APP_VERSION).tourSteps;
+    let stepIdx = Math.max(0, Math.min(steps.length - 1, startIdx || 0));
+
+    function renderTourModal() {
+      const step = steps[stepIdx];
+      const isFirst = stepIdx === 0;
+      const isLast = stepIdx === steps.length - 1;
+      const bodyHtml = `
+        <div class="stack" style="gap:14px;">
+          <div class="whatsnew-tour-topbar">
+            <span class="badge badge-diagnostico">Paso ${stepIdx + 1} de ${steps.length}</span>
+            <button type="button" class="btn btn-outline btn-compact" id="whatsnew-tour-skip-btn">Saltar tutorial</button>
+          </div>
+          <div class="whatsnew-tour-card">
+            <span class="badge badge-pro" style="align-self:flex-start;">${escapeHtml(step.badge)}</span>
+            <h3 style="margin:6px 0 4px;font-size:1.1rem;font-weight:800;color:var(--ink);">${escapeHtml(step.title)}</h3>
+            <p class="muted" style="margin:0;line-height:1.5;">${escapeHtml(step.description)}</p>
+            ${
+              step.targetAction
+                ? `<button type="button" class="btn btn-outline-primary btn-compact" id="whatsnew-tour-jump-btn" style="align-self:flex-start;margin-top:8px;">
+                     ${escapeHtml(step.targetLabel || 'Ir ahora')} →
+                   </button>`
+                : ''
+            }
+          </div>
+          <div class="onboarding-dots" style="padding:0;">
+            ${steps
+              .map(
+                (_s, i) =>
+                  `<button type="button" class="onboarding-dot ${i === stepIdx ? 'active' : ''}" data-tour-dot="${i}" aria-label="Paso ${i + 1}"></button>`
+              )
+              .join('')}
+          </div>
+          <div style="display:flex;gap:10px;">
+            ${!isFirst ? `<button type="button" class="btn btn-outline" id="whatsnew-tour-prev-btn" style="flex:1;">← Anterior</button>` : ''}
+            ${
+              !isLast
+                ? `<button type="button" class="btn btn-primary" id="whatsnew-tour-next-btn" style="flex:1.4;">Siguiente →</button>`
+                : `<button type="button" class="btn btn-emerald" id="whatsnew-tour-finish-btn" style="flex:1.5;">¡Entendido!</button>`
+            }
+          </div>
+        </div>
+      `;
+
+      openModal(`Recorrido rápido · v${report.version}`, bodyHtml, () => {
+        const skipBtn = document.getElementById('whatsnew-tour-skip-btn');
+        if (skipBtn) {
+          skipBtn.addEventListener('click', () => {
+            saveLastSeenVersion(APP_VERSION);
+            closeModal();
+          });
+        }
+        const jumpBtn = document.getElementById('whatsnew-tour-jump-btn');
+        if (jumpBtn) {
+          jumpBtn.addEventListener('click', () => navigateToWhatsNewTarget(step.targetAction));
+        }
+        document.querySelectorAll('[data-tour-dot]').forEach((dot) => {
+          dot.addEventListener('click', () => {
+            stepIdx = Number(dot.getAttribute('data-tour-dot'));
+            renderTourModal();
+          });
+        });
+        const prevBtn = document.getElementById('whatsnew-tour-prev-btn');
+        if (prevBtn) {
+          prevBtn.addEventListener('click', () => {
+            if (stepIdx > 0) {
+              stepIdx -= 1;
+              renderTourModal();
+            }
+          });
+        }
+        const nextBtn = document.getElementById('whatsnew-tour-next-btn');
+        if (nextBtn) {
+          nextBtn.addEventListener('click', () => {
+            if (stepIdx < steps.length - 1) {
+              stepIdx += 1;
+              renderTourModal();
+            }
+          });
+        }
+        const finishBtn = document.getElementById('whatsnew-tour-finish-btn');
+        if (finishBtn) {
+          finishBtn.addEventListener('click', () => {
+            saveLastSeenVersion(APP_VERSION);
+            closeModal();
+          });
+        }
+      });
+    }
+
+    renderTourModal();
+  }
+
+  async function openAdminReportsModal() {
+    const validationErr = validateCloudConfig(cloudConfig);
+    if (validationErr) {
+      openModal(
+        'Reportes de usuarios',
+        `<div class="sync-feedback sync-feedback-err">${escapeHtml(validationErr)}</div>`
+      );
+      return;
+    }
+
+    accountRuntime.adminReportsBusy = true;
+    accountRuntime.adminReportsError = '';
+    openModal(
+      'Reportes de usuarios',
+      `<div class="muted" style="padding:12px 0;text-align:center;">⏳ Consultando reportes en Supabase...</div>`
+    );
+
+    try {
+      const req = buildSupabaseReportsFetchRequest(cloudConfig);
+      const res = await fetch(req.url, req.options);
+      const text = await res.text();
+      accountRuntime.adminReportsBusy = false;
+      if (!res.ok) {
+        openModal(
+          'Reportes de usuarios',
+          `<div class="sync-feedback sync-feedback-err">Error HTTP ${res.status} al cargar reportes: ${escapeHtml(text.slice(0, 140))}</div>`
+        );
+        return;
+      }
+      const rows = text ? JSON.parse(text) : [];
+      accountRuntime.adminReportsList = Array.isArray(rows) ? rows : [];
+      const listHtml =
+        accountRuntime.adminReportsList.length === 0
+          ? `<div class="muted" style="padding:14px 0;text-align:center;">Todavía no hay reportes de usuarios registrados.</div>`
+          : `<div class="stack" style="gap:10px;">
+               ${accountRuntime.adminReportsList
+                 .map((r) => {
+                   const dateStr = r.created_at ? formatDateTime(new Date(r.created_at).getTime()) : '';
+                   return `
+                     <div class="admin-report-item">
+                       <div class="card-header-row" style="gap:6px;">
+                         <span class="badge badge-diagnostico">${escapeHtml(r.categoria || 'General')}</span>
+                         <span class="muted" style="font-size:0.75rem;">${escapeHtml(dateStr)}</span>
+                       </div>
+                       <div style="font-size:0.9rem;font-weight:700;color:var(--ink);margin-top:6px;white-space:pre-wrap;">${escapeHtml(r.mensaje || '')}</div>
+                       <div class="muted" style="font-size:0.75rem;margin-top:6px;">
+                         👤 ${escapeHtml(r.email_usuario || 'Invitado')} · v${escapeHtml(r.version_app || '?')} · ${escapeHtml(r.dispositivo || '')}
+                       </div>
+                     </div>`;
+                 })
+                 .join('')}
+             </div>`;
+      openModal(`Reportes de usuarios (${accountRuntime.adminReportsList.length})`, listHtml);
+    } catch (err) {
+      accountRuntime.adminReportsBusy = false;
+      openModal(
+        'Reportes de usuarios',
+        `<div class="sync-feedback sync-feedback-err">Sin conexión: ${escapeHtml((err && err.message) || 'error de red')}</div>`
+      );
+    }
+  }
+
+  // ==================== Onboarding Tutorial (6 Steps) ====================
   let onboardingStepIndex = 0;
 
   function isTutorialCompleted() {
@@ -5562,6 +6237,9 @@
   function markTutorialCompleted() {
     try {
       localStorage.setItem(TUTORIAL_STORAGE_KEY, 'true');
+      if (!getLastSeenVersion()) {
+        saveLastSeenVersion(APP_VERSION);
+      }
     } catch (_e) {
       // Ignore storage quota/private mode errors
     }
@@ -5714,6 +6392,8 @@
 
     if (!isTutorialCompleted()) {
       openOnboardingTutorial(0);
+    } else if (shouldShowWhatsNewOnStartup(APP_VERSION, getLastSeenVersion(), true)) {
+      openWhatsNewModal();
     }
   });
 })(typeof window !== 'undefined' ? window : globalThis);

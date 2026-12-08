@@ -23,6 +23,7 @@ object CloudSyncDefaults {
     const val TABLE_REPUESTOS = "repuestos"
     const val TABLE_CAJA_MOVIMIENTOS = "caja_movimientos"
     const val TABLE_LICENCIAS = "licencias"
+    const val TABLE_REPORTES_PROBLEMAS = "reportes_problemas"
 }
 
 data class CloudSyncConfig(
@@ -87,6 +88,50 @@ data class RemoteOrderDto(
     val eliminado: Boolean = false,
     @Json(name = "user_id") val userId: String? = null
 )
+
+@JsonClass(generateAdapter = true)
+data class RemoteProblemReportInsertDto(
+    @Json(name = "user_id") val userId: String? = null,
+    @Json(name = "email_usuario") val emailUsuario: String = "",
+    @Json(name = "version_app") val versionApp: String = "",
+    val dispositivo: String = "",
+    val categoria: String = "",
+    val mensaje: String = ""
+)
+
+@JsonClass(generateAdapter = true)
+data class RemoteProblemReportDto(
+    val id: String? = null,
+    @Json(name = "user_id") val userId: String? = null,
+    @Json(name = "email_usuario") val emailUsuario: String? = null,
+    @Json(name = "version_app") val versionApp: String? = null,
+    val dispositivo: String? = null,
+    val categoria: String? = null,
+    val mensaje: String? = null,
+    @Json(name = "created_at") val createdAt: String? = null
+)
+
+sealed interface ReportSubmitUiState {
+    data object Idle : ReportSubmitUiState
+    data object Loading : ReportSubmitUiState
+    data class Success(
+        val message: String,
+        val category: String,
+        val submittedText: String
+    ) : ReportSubmitUiState
+    data class Error(
+        val message: String,
+        val category: String,
+        val attemptedText: String
+    ) : ReportSubmitUiState
+}
+
+sealed interface AdminReportsUiState {
+    data object Idle : AdminReportsUiState
+    data object Loading : AdminReportsUiState
+    data class Success(val reports: List<RemoteProblemReportDto>) : AdminReportsUiState
+    data class Error(val message: String) : AdminReportsUiState
+}
 
 @JsonClass(generateAdapter = true)
 data class RemoteSparePartDto(

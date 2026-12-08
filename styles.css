@@ -1441,3 +1441,101 @@ textarea {
   color: #065F46;
   margin-top: 2px;
 }
+
+/* What's New Dialog, Guided Tour & User Reports */
+.whatsnew-hero {
+  background: linear-gradient(135deg, #0F172A 0%, #1D4ED8 100%);
+  color: #FFFFFF;
+  border-radius: 14px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.whatsnew-headline {
+  font-size: 0.96rem;
+  font-weight: 800;
+  line-height: 1.35;
+}
+
+.whatsnew-section {
+  border-radius: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+}
+
+.whatsnew-sec-fixes {
+  background: #EFF6FF;
+  border-color: #BFDBFE;
+}
+
+.whatsnew-sec-features {
+  background: #ECFDF5;
+  border-color: #A7F3D0;
+}
+
+.whatsnew-sec-locations {
+  background: #FFFBEB;
+  border-color: #FDE68A;
+}
+
+.whatsnew-sec-title {
+  font-size: 0.9rem;
+  font-weight: 800;
+  color: var(--ink);
+  margin-bottom: 6px;
+}
+
+.whatsnew-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 0.85rem;
+  color: var(--ink);
+  line-height: 1.4;
+}
+
+.whatsnew-location-item {
+  background: var(--surface);
+  border: 1px solid #FCD34D;
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.whatsnew-location-path {
+  font-size: 0.82rem;
+  color: var(--ink-muted);
+  line-height: 1.4;
+}
+
+.whatsnew-tour-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.whatsnew-tour-card {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.admin-reports-box,
+.admin-report-item {
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+}

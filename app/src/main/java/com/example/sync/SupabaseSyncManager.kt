@@ -83,6 +83,7 @@ class SupabaseSyncManager(
     val vipLicenseFlow: Flow<VipLicenseState> = store.vipLicenseFlow
     val deviceIdFlow: Flow<String> = store.deviceIdFlow
     val testerBetaModeFlow: Flow<Boolean> = store.testerBetaModeFlow
+    val lastSeenVersionFlow: Flow<String> = store.lastSeenVersionFlow
 
     suspend fun getConfig(): CloudSyncConfig = store.getConfig()
 
@@ -96,6 +97,12 @@ class SupabaseSyncManager(
 
     suspend fun setTesterBetaMode(enabled: Boolean) {
         store.setTesterBetaMode(enabled)
+    }
+
+    suspend fun getLastSeenVersion(): String = store.getLastSeenVersion()
+
+    suspend fun saveLastSeenVersion(version: String) {
+        store.saveLastSeenVersion(version)
     }
 
     suspend fun isVipActiveNow(nowMillis: Long = System.currentTimeMillis()): Boolean =
@@ -293,6 +300,61 @@ class SupabaseSyncManager(
             }
         }
         return lastError ?: AdminLicenseGenUiState.Error("No se pudo crear la licencia en Supabase.")
+    }
+
+    suspend fun submitProblemReport(
+        categoria: String,
+        mensaje: String,
+        versionApp: String,
+        dispositivo: String
+    ): ReportSubmitUiState {
+        val cleanCategory = categoria.trim().ifBlank { "Error / Falla técnica" }
+        val cleanMsg = mensaje.trim()
+        if (cleanMsg.isBlank()) {
+            return ReportSubmitUiState.Error(
+                message = "Escribe un comentario antes de enviar el reporte.",
+                category = cleanCategory,
+                attemptedText = mensaje
+            )
+        }
+        val config = store.getConfig()
+        client.validateConfig(config)?.let { validationErr ->
+            return ReportSubmitUiState.Error(
+                message = "$validationErr También puedes avisar por WhatsApp.",
+                category = cleanCategory,
+                attemptedText = cleanMsg
+            )
+        }
+        val session = store.getAuthSession()
+        val payload = RemoteProblemReportInsertDto(
+            userId = session.userId.takeIf { it.isNotBlank() },
+            emailUsuario = session.email.ifBlank { "Invitado" },
+            versionApp = versionApp.trim(),
+            dispositivo = dispositivo.trim(),
+            categoria = cleanCategory,
+            mensaje = cleanMsg
+        )
+        return when (val res = client.submitProblemReport(config, payload)) {
+            is SupabaseResult.Success -> ReportSubmitUiState.Success(
+                message = "¡Gracias! Tu reporte fue enviado al desarrollador ✓",
+                category = cleanCategory,
+                submittedText = cleanMsg
+            )
+            is SupabaseResult.Failure -> ReportSubmitUiState.Error(
+                message = "${res.message}. Si es urgente, avisa por WhatsApp.",
+                category = cleanCategory,
+                attemptedText = cleanMsg
+            )
+        }
+    }
+
+    suspend fun fetchAdminProblemReports(): AdminReportsUiState {
+        val config = store.getConfig()
+        client.validateConfig(config)?.let { return AdminReportsUiState.Error(it) }
+        return when (val res = client.fetchProblemReports(config)) {
+            is SupabaseResult.Success -> AdminReportsUiState.Success(res.data)
+            is SupabaseResult.Failure -> AdminReportsUiState.Error(res.message)
+        }
     }
 
     private suspend fun restoreVipAndRecoverCloudData(

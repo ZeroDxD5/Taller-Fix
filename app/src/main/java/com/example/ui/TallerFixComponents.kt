@@ -22,7 +22,9 @@ import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BatteryChargingFull
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudSync
@@ -134,8 +136,14 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import com.example.model.FeedbackCategory
+import com.example.model.UrgentReportWhatsAppHelper
+import com.example.sync.ReportSubmitUiState
+import com.example.ui.theme.WhatsAppGreen
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.VpnKey
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.ui.platform.LocalContext
 import java.io.File
 
@@ -437,6 +445,11 @@ fun SettingsDialog(
     onExportBackup: () -> Unit,
     onRestoreBackup: () -> Unit,
     onOpenTutorial: () -> Unit = {},
+    onOpenWhatsNew: () -> Unit = {},
+    reportSubmitState: ReportSubmitUiState = ReportSubmitUiState.Idle,
+    onSubmitProblemReport: (String, String, String, String, String) -> Unit = { _, _, _, _, _ -> },
+    onResetReportSubmitState: () -> Unit = {},
+    onOpenAdminUserReports: (String, String, String) -> Unit = { _, _, _ -> },
     onCheckUpdates: () -> Unit
 ) {
     val context = LocalContext.current
@@ -445,6 +458,9 @@ fun SettingsDialog(
     var showAdminPinDialog by remember { mutableStateOf(false) }
     var adminPinInput by remember { mutableStateOf("") }
     var adminPinError by remember { mutableStateOf<String?>(null) }
+    var selectedFeedbackCategory by remember { mutableStateOf(FeedbackCategory.ERROR_TECNICO) }
+    var feedbackMessageInput by remember { mutableStateOf("") }
+    var localFeedbackError by remember { mutableStateOf<String?>(null) }
 
     var supabaseUrlInput by remember(cloudSyncConfig.supabaseUrl) {
         mutableStateOf(cloudSyncConfig.supabaseUrl)
@@ -460,6 +476,13 @@ fun SettingsDialog(
     }
     val hasValidLicense = vipLicense.isCurrentlyActive()
     val isVipActive = hasValidLicense || isTesterBetaMode
+
+    androidx.compose.runtime.LaunchedEffect(reportSubmitState) {
+        if (reportSubmitState is ReportSubmitUiState.Success) {
+            feedbackMessageInput = ""
+            localFeedbackError = null
+        }
+    }
 
     if (showAdminPinDialog) {
         AlertDialog(
@@ -976,6 +999,31 @@ fun SettingsDialog(
                 HorizontalDivider(color = InkOutline.copy(alpha = 0.6f))
 
                 OutlinedButton(
+                    onClick = onOpenWhatsNew,
+                    border = BorderStroke(1.dp, EmeraldGreen),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("settings_open_whats_new_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.AutoAwesome,
+                        contentDescription = null,
+                        tint = EmeraldGreen,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Ver novedades de esta versión",
+                        fontWeight = FontWeight.Bold,
+                        color = EmeraldGreen,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                OutlinedButton(
                     onClick = onOpenTutorial,
                     border = BorderStroke(1.dp, TechCyanSecondary),
                     shape = RoundedCornerShape(12.dp),
@@ -1019,6 +1067,237 @@ fun SettingsDialog(
                         fontWeight = FontWeight.SemiBold,
                         color = CobaltPrimary
                     )
+                }
+
+                HorizontalDivider(color = InkOutline.copy(alpha = 0.6f))
+
+                Surface(
+                    color = SlateNeutralContainer,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, InkOutline.copy(alpha = 0.6f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_feedback_card")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.BugReport,
+                                contentDescription = null,
+                                tint = CobaltPrimary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Column {
+                                Text(
+                                    text = "Reportar un problema o sugerencia",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = InkPrimary
+                                )
+                                Text(
+                                    text = "Envía tu comentario directo al desarrollador.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = InkSecondary
+                                )
+                            }
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FeedbackCategory.entries.forEach { category ->
+                                val isSelected = selectedFeedbackCategory == category
+                                FilterChip(
+                                    selected = isSelected,
+                                    onClick = {
+                                        selectedFeedbackCategory = category
+                                        localFeedbackError = null
+                                    },
+                                    label = {
+                                        Text(
+                                            text = category.label,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                        )
+                                    },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = CobaltContainer,
+                                        selectedLabelColor = OnCobaltContainer
+                                    ),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = feedbackMessageInput,
+                            onValueChange = {
+                                feedbackMessageInput = it
+                                localFeedbackError = null
+                            },
+                            label = { Text("Escribe tu comentario o detalle") },
+                            placeholder = { Text("Qué ocurrió, en qué pantalla estabas o qué sugerís...") },
+                            minLines = 3,
+                            maxLines = 5,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_report_message_input")
+                        )
+
+                        if (localFeedbackError != null) {
+                            Text(
+                                text = localFeedbackError.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = CrimsonRed
+                            )
+                        }
+
+                        val isSendingReport = reportSubmitState is ReportSubmitUiState.Loading
+                        Button(
+                            onClick = {
+                                if (feedbackMessageInput.trim().isBlank()) {
+                                    localFeedbackError = "Escribe un comentario antes de enviar."
+                                } else {
+                                    onSubmitProblemReport(
+                                        selectedFeedbackCategory.label,
+                                        feedbackMessageInput,
+                                        supabaseUrlInput,
+                                        supabaseKeyInput,
+                                        tallerIdInput
+                                    )
+                                }
+                            },
+                            enabled = !isSendingReport,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = CobaltPrimary,
+                                contentColor = Color.White
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("settings_submit_report_button")
+                        ) {
+                            if (isSendingReport) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    color = Color.White,
+                                    strokeWidth = 2.dp
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Enviando reporte...", color = Color.White, fontWeight = FontWeight.Bold)
+                            } else {
+                                Text("Enviar reporte", color = Color.White, fontWeight = FontWeight.Bold)
+                            }
+                        }
+
+                        if (reportSubmitState is ReportSubmitUiState.Success) {
+                            Surface(
+                                color = EmeraldGreenContainer,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, EmeraldGreen),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("settings_report_success_banner")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = reportSubmitState.message,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = OnEmeraldContainer
+                                    )
+                                    Button(
+                                        onClick = {
+                                            val waUrl = UrgentReportWhatsAppHelper.buildUrl(
+                                                categoria = reportSubmitState.category,
+                                                mensaje = reportSubmitState.submittedText,
+                                                versionApp = BuildConfig.VERSION_NAME,
+                                                emailUsuario = authSession.email.ifBlank { "Invitado" },
+                                                configuredVipTarget = vipPurchaseUrlInput
+                                            )
+                                            runCatching {
+                                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(waUrl)))
+                                            }.onFailure {
+                                                Toast.makeText(
+                                                    context,
+                                                    "No se pudo abrir WhatsApp en este dispositivo",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                        },
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = WhatsAppGreen,
+                                            contentColor = Color.White
+                                        ),
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 48.dp)
+                                            .testTag("settings_report_urgent_whatsapp_btn")
+                                    ) {
+                                        Text(
+                                            text = "Avisar urgente por WhatsApp",
+                                            color = Color.White,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                        } else if (reportSubmitState is ReportSubmitUiState.Error) {
+                            Surface(
+                                color = CrimsonRedContainer,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, CrimsonRed.copy(alpha = 0.45f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = reportSubmitState.message,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = OnCrimsonContainer
+                                    )
+                                    OutlinedButton(
+                                        onClick = {
+                                            val waUrl = UrgentReportWhatsAppHelper.buildUrl(
+                                                categoria = reportSubmitState.category,
+                                                mensaje = reportSubmitState.attemptedText,
+                                                versionApp = BuildConfig.VERSION_NAME,
+                                                emailUsuario = authSession.email.ifBlank { "Invitado" },
+                                                configuredVipTarget = vipPurchaseUrlInput
+                                            )
+                                            runCatching {
+                                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(waUrl)))
+                                            }
+                                        },
+                                        border = BorderStroke(1.dp, WhatsAppGreen),
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 48.dp)
+                                    ) {
+                                        Text(
+                                            text = "Avisar urgente por WhatsApp",
+                                            color = WhatsAppGreen,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
                 HorizontalDivider(color = InkOutline.copy(alpha = 0.4f))
 
@@ -1470,6 +1749,34 @@ fun SettingsDialog(
                                     }
                                 }
                             }
+
+                            HorizontalDivider(color = InkOutline.copy(alpha = 0.45f))
+
+                            OutlinedButton(
+                                onClick = {
+                                    onSaveCloudConfig(supabaseUrlInput, supabaseKeyInput, tallerIdInput)
+                                    onOpenAdminUserReports(supabaseUrlInput, supabaseKeyInput, tallerIdInput)
+                                },
+                                border = BorderStroke(1.dp, CobaltPrimary),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("admin_view_user_reports_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.BugReport,
+                                    contentDescription = null,
+                                    tint = CobaltPrimary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Ver reportes de usuarios",
+                                    color = CobaltPrimary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
                 } else {
@@ -1506,6 +1813,7 @@ fun SettingsDialog(
                         onSaveVipPurchaseUrl(vipPurchaseUrlInput)
                     }
                     onResetAdminLicenseGenState()
+                    onResetReportSubmitState()
                     onDismiss()
                 }
             ) {

@@ -28,6 +28,7 @@ interface CloudSyncStore {
     val vipLicenseFlow: Flow<VipLicenseState>
     val deviceIdFlow: Flow<String>
     val testerBetaModeFlow: Flow<Boolean>
+    val lastSeenVersionFlow: Flow<String>
     suspend fun getConfig(): CloudSyncConfig
     suspend fun saveConfig(supabaseUrl: String, supabaseAnonKey: String, tallerId: String)
     suspend fun saveVipPurchaseUrl(vipPurchaseUrl: String)
@@ -41,6 +42,8 @@ interface CloudSyncStore {
     suspend fun getOrCreateDeviceId(): String
     suspend fun isTesterBetaMode(): Boolean
     suspend fun setTesterBetaMode(enabled: Boolean)
+    suspend fun getLastSeenVersion(): String
+    suspend fun saveLastSeenVersion(version: String)
     suspend fun getPendingQueue(): PendingSyncQueue
     suspend fun savePendingQueue(queue: PendingSyncQueue)
     suspend fun enqueueOrder(dto: RemoteOrderDto)
@@ -78,6 +81,7 @@ class DataStoreCloudSyncStore(
         val VIP_VALIDATED_AT = longPreferencesKey("vip_validated_at")
         val DEVICE_ID = stringPreferencesKey("device_id")
         val TESTER_BETA_MODE = booleanPreferencesKey("tester_beta_mode")
+        val LAST_SEEN_VERSION = stringPreferencesKey("last_seen_version")
     }
 
     private val orderListAdapter = moshi.adapter<List<RemoteOrderDto>>(
@@ -119,6 +123,10 @@ class DataStoreCloudSyncStore(
 
     override val testerBetaModeFlow: Flow<Boolean> = safePreferences.map { prefs ->
         prefs[Keys.TESTER_BETA_MODE] ?: false
+    }
+
+    override val lastSeenVersionFlow: Flow<String> = safePreferences.map { prefs ->
+        prefs[Keys.LAST_SEEN_VERSION].orEmpty()
     }
 
     override suspend fun getConfig(): CloudSyncConfig =
@@ -219,6 +227,15 @@ class DataStoreCloudSyncStore(
     override suspend fun setTesterBetaMode(enabled: Boolean) {
         context.cloudSyncDataStore.edit { prefs ->
             prefs[Keys.TESTER_BETA_MODE] = enabled
+        }
+    }
+
+    override suspend fun getLastSeenVersion(): String =
+        safePreferences.first()[Keys.LAST_SEEN_VERSION]?.trim().orEmpty()
+
+    override suspend fun saveLastSeenVersion(version: String) {
+        context.cloudSyncDataStore.edit { prefs ->
+            prefs[Keys.LAST_SEEN_VERSION] = version.trim()
         }
     }
 

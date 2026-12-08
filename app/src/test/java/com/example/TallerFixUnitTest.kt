@@ -35,6 +35,10 @@ import com.example.model.TagColorOption
 import com.example.model.WARRANTY_CONDITIONS_TEXT
 import com.example.model.WarrantyCalculator
 import com.example.model.WarrantyStatus
+import com.example.model.FeedbackCategory
+import com.example.model.UrgentReportWhatsAppHelper
+import com.example.model.WhatsNewNavigationTarget
+import com.example.model.WorkshopChangelog
 import com.example.model.WorkshopStatsCalculator
 import com.example.model.WorkshopTag
 import com.example.model.WorkshopTips
@@ -54,6 +58,7 @@ import com.example.sync.PlanLimits
 import com.example.sync.RemoteCashMovementDto
 import com.example.sync.RemoteLicenseDto
 import com.example.sync.RemoteOrderDto
+import com.example.sync.RemoteProblemReportInsertDto
 import com.example.sync.RemoteSparePartDto
 import com.example.sync.SupabaseAuthSession
 import com.example.sync.SupabaseResult
@@ -1101,13 +1106,15 @@ class TallerFixUnitTest {
         initialAuthSession: SupabaseAuthSession = SupabaseAuthSession(),
         initialVipLicense: VipLicenseState = VipLicenseState(),
         initialDeviceId: String = "device-uuid-test-001",
-        initialTesterBeta: Boolean = false
+        initialTesterBeta: Boolean = false,
+        initialLastSeenVersion: String = ""
     ) : CloudSyncStore {
         private val configState = MutableStateFlow(initialConfig)
         private val authSessionState = MutableStateFlow(initialAuthSession)
         private val vipLicenseState = MutableStateFlow(initialVipLicense)
         private val deviceIdState = MutableStateFlow(initialDeviceId)
         private val testerBetaState = MutableStateFlow(initialTesterBeta)
+        private val lastSeenVersionState = MutableStateFlow(initialLastSeenVersion)
         private var queue = PendingSyncQueue()
 
         override val configFlow: Flow<CloudSyncConfig> = configState
@@ -1115,6 +1122,7 @@ class TallerFixUnitTest {
         override val vipLicenseFlow: Flow<VipLicenseState> = vipLicenseState
         override val deviceIdFlow: Flow<String> = deviceIdState
         override val testerBetaModeFlow: Flow<Boolean> = testerBetaState
+        override val lastSeenVersionFlow: Flow<String> = lastSeenVersionState
 
         override suspend fun getConfig(): CloudSyncConfig = configState.value
 
@@ -1169,6 +1177,12 @@ class TallerFixUnitTest {
 
         override suspend fun setTesterBetaMode(enabled: Boolean) {
             testerBetaState.value = enabled
+        }
+
+        override suspend fun getLastSeenVersion(): String = lastSeenVersionState.value
+
+        override suspend fun saveLastSeenVersion(version: String) {
+            lastSeenVersionState.value = version.trim()
         }
 
         override suspend fun getPendingQueue(): PendingSyncQueue = queue
@@ -1964,5 +1978,180 @@ class TallerFixUnitTest {
         assertTrue(manager.isVipActiveNow())
         manager.setTesterBetaMode(false)
         assertFalse(manager.isVipActiveNow())
+    }
+
+    @Test
+    fun workshopChangelog_detectsUpdateAndParsesRemoteReleaseNotes() {
+        assertFalse(
+            WorkshopChangelog.shouldShowOnStartup(
+                currentVersion = "1.5.0",
+                lastSeenVersion = "1.4.0",
+                tutorialCompleted = false
+            )
+        )
+        assertTrue(
+            WorkshopChangelog.shouldShowOnStartup(
+                currentVersion = "1.5.0",
+                lastSeenVersion = "",
+                tutorialCompleted = true
+            )
+        )
+        assertTrue(
+            WorkshopChangelog.shouldShowOnStartup(
+                currentVersion = "1.5.0",
+                lastSeenVersion = "1.4.9",
+                tutorialCompleted = true
+            )
+        )
+        assertFalse(
+            WorkshopChangelog.shouldShowOnStartup(
+                currentVersion = "1.5.0",
+                lastSeenVersion = "1.5.0",
+                tutorialCompleted = true
+            )
+        )
+
+        val remoteBody = """
+            ### Qué se arregló
+            - Corrección de lectura JSON en órdenes.
+            ### Nuevas funciones
+            - Reporte de problemas directo en Ajustes.
+            ### Cambios de ubicación
+            - Antes estaba en Ajustes generales -> Ahora está en Acceso Administrador (PIN)
+        """.trimIndent()
+
+        val resolved = WorkshopChangelog.resolveNotesForVersion(
+            currentVersion = "v1.5.0",
+            remoteReleaseBody = remoteBody
+        )
+        assertEquals("1.5.0", resolved.version)
+        assertEquals(listOf("Corrección de lectura JSON en órdenes."), resolved.fixes)
+        assertEquals(listOf("Reporte de problemas directo en Ajustes."), resolved.features)
+        assertEquals(1, resolved.locationChanges.size)
+        assertEquals("Ajustes generales", resolved.locationChanges[0].fromLocation)
+        assertEquals("Acceso Administrador (PIN)", resolved.locationChanges[0].toLocation)
+        assertEquals(WhatsNewNavigationTarget.SETTINGS_ADMIN, resolved.locationChanges[0].target)
+        assertTrue(resolved.tourSteps.isNotEmpty())
+    }
+
+    @Test
+    fun urgentReportWhatsAppHelper_buildsEncodedUrlWithFallbackAndCustomNumber() {
+        val fallbackUrl = UrgentReportWhatsAppHelper.buildUrl(
+            categoria = FeedbackCategory.ERROR_TECNICO.label,
+            mensaje = "No sincroniza la orden #44",
+            versionApp = "1.5.0",
+            emailUsuario = "taller@demo.com",
+            configuredVipTarget = ""
+        )
+        assertTrue(fallbackUrl.startsWith("https://api.whatsapp.com/send?phone=5491154703299&text="))
+        assertTrue(fallbackUrl.contains("1.5.0"))
+        assertTrue(fallbackUrl.contains("taller%40demo.com"))
+
+        val customUrl = UrgentReportWhatsAppHelper.buildUrl(
+            categoria = FeedbackCategory.CUENTA_O_VIP.label,
+            mensaje = "Problema VIP",
+            versionApp = "1.5.0",
+            emailUsuario = "",
+            configuredVipTarget = "+54 9 11 2233-4455"
+        )
+        assertTrue(customUrl.startsWith("https://api.whatsapp.com/send?phone=5491122334455&text="))
+        assertTrue(customUrl.contains("Invitado"))
+    }
+
+    @Test
+    fun supabaseSyncClient_submitsAndFetchesProblemReportsWithAnonKeyHeaders() = runBlocking {
+        data class CapturedReq(
+            val method: String,
+            val pathWithQuery: String,
+            val apiKey: String?,
+            val auth: String?,
+            val body: String
+        )
+
+        val captured = mutableListOf<CapturedReq>()
+        val mockHttp = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val req = chain.request()
+                val buffer = okio.Buffer()
+                req.body?.writeTo(buffer)
+                val query = req.url.encodedQuery?.let { "?$it" }.orEmpty()
+                captured.add(
+                    CapturedReq(
+                        method = req.method,
+                        pathWithQuery = req.url.encodedPath + query,
+                        apiKey = req.header("apikey"),
+                        auth = req.header("Authorization"),
+                        body = buffer.readUtf8()
+                    )
+                )
+                val (code, responseJson) = if (req.method == "POST") {
+                    201 to "[]"
+                } else {
+                    200 to """
+                        [
+                          {
+                            "id": "rep-1",
+                            "user_id": "uid-1",
+                            "email_usuario": "demo@tallerfix.app",
+                            "version_app": "1.5.0",
+                            "dispositivo": "Android Pixel 8",
+                            "categoria": "Error / Falla técnica",
+                            "mensaje": "Falla al abrir PDF",
+                            "created_at": "2026-12-07T18:00:00Z"
+                          }
+                        ]
+                    """.trimIndent()
+                }
+                Response.Builder()
+                    .request(req)
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(code)
+                    .message("OK")
+                    .body(responseJson.toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        val client = SupabaseSyncClient(client = mockHttp)
+        val config = CloudSyncConfig(
+            supabaseUrl = CloudSyncDefaults.DEFAULT_SUPABASE_URL,
+            supabaseAnonKey = "sb_publishable_test_anon",
+            tallerId = "taller_demo"
+        )
+
+        val insertRes = client.submitProblemReport(
+            config = config,
+            report = RemoteProblemReportInsertDto(
+                userId = "uid-1",
+                emailUsuario = "demo@tallerfix.app",
+                versionApp = "1.5.0",
+                dispositivo = "Android Pixel 8",
+                categoria = FeedbackCategory.ERROR_TECNICO.label,
+                mensaje = "Falla al abrir PDF"
+            )
+        )
+        assertTrue(insertRes is SupabaseResult.Success)
+
+        val fetchRes = client.fetchProblemReports(config)
+        assertTrue(fetchRes is SupabaseResult.Success)
+        val rows = (fetchRes as SupabaseResult.Success).data
+        assertEquals(1, rows.size)
+        assertEquals("rep-1", rows[0].id)
+        assertEquals("Falla al abrir PDF", rows[0].mensaje)
+
+        assertEquals(2, captured.size)
+        val postReq = captured[0]
+        assertEquals("POST", postReq.method)
+        assertEquals("/rest/v1/reportes_problemas", postReq.pathWithQuery)
+        assertEquals("sb_publishable_test_anon", postReq.apiKey)
+        assertEquals("Bearer sb_publishable_test_anon", postReq.auth)
+        assertTrue(postReq.body.contains("Falla al abrir PDF"))
+        assertTrue(postReq.body.contains("demo@tallerfix.app"))
+
+        val getReq = captured[1]
+        assertEquals("GET", getReq.method)
+        assertEquals("/rest/v1/reportes_problemas?order=created_at.desc&select=*", getReq.pathWithQuery)
+        assertEquals("sb_publishable_test_anon", getReq.apiKey)
+        assertEquals("Bearer sb_publishable_test_anon", getReq.auth)
     }
 }

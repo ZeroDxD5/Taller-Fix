@@ -42,6 +42,9 @@ import com.example.model.SupplierProvider
 import com.example.model.SupplierSearchStatus
 import com.example.model.TagColorOption
 import com.example.model.TechnicianTip
+import com.example.model.UrgentReportWhatsAppHelper
+import com.example.model.WhatsNewVersionNotes
+import com.example.model.WorkshopChangelog
 import com.example.model.WorkshopStatsCalculator
 import com.example.model.WorkshopTag
 import com.example.notifications.AlertPreferences
@@ -50,12 +53,14 @@ import com.example.notifications.DeliveryAlertNotifier
 import com.example.notifications.DeliveryAlertScheduler
 import com.example.sync.AdminLicenseGenUiState
 import com.example.sync.AdminLicensePlanType
+import com.example.sync.AdminReportsUiState
 import com.example.sync.AuthUiState
 import com.example.sync.CloudSyncConfig
 import com.example.sync.CloudSyncStore
 import com.example.sync.CloudSyncUiState
 import com.example.sync.LicenseUiState
 import com.example.sync.PlanLimits
+import com.example.sync.ReportSubmitUiState
 import com.example.sync.RepositoryLocalSyncDataSource
 import com.example.sync.SupabaseAuthSession
 import com.example.sync.SupabaseSyncClient
@@ -417,6 +422,17 @@ class TallerFixViewModel(
     private val _adminLicenseGenState = MutableStateFlow<AdminLicenseGenUiState>(AdminLicenseGenUiState.Idle)
     val adminLicenseGenState: StateFlow<AdminLicenseGenUiState> = _adminLicenseGenState.asStateFlow()
 
+    private val _whatsNewNotes = MutableStateFlow<WhatsNewVersionNotes?>(null)
+    val whatsNewNotes: StateFlow<WhatsNewVersionNotes?> = _whatsNewNotes.asStateFlow()
+
+    private val _reportSubmitState = MutableStateFlow<ReportSubmitUiState>(ReportSubmitUiState.Idle)
+    val reportSubmitState: StateFlow<ReportSubmitUiState> = _reportSubmitState.asStateFlow()
+
+    private val _adminReportsState = MutableStateFlow<AdminReportsUiState>(AdminReportsUiState.Idle)
+    val adminReportsState: StateFlow<AdminReportsUiState> = _adminReportsState.asStateFlow()
+
+    private var hasEvaluatedWhatsNewStartup = false
+
     private suspend fun runQuietStartupSync() {
         val mgr = syncManager ?: return
         _cloudSyncState.value = CloudSyncUiState.Syncing
@@ -543,6 +559,102 @@ class TallerFixViewModel(
 
     fun resetAdminLicenseGenState() {
         _adminLicenseGenState.value = AdminLicenseGenUiState.Idle
+    }
+
+    fun evaluateWhatsNewOnStartup(tutorialCompleted: Boolean) {
+        if (hasEvaluatedWhatsNewStartup) return
+        hasEvaluatedWhatsNewStartup = true
+        viewModelScope.launch {
+            val lastSeen = syncManager?.getLastSeenVersion().orEmpty()
+            if (WorkshopChangelog.shouldShowOnStartup(
+                    currentVersion = BuildConfig.VERSION_NAME,
+                    lastSeenVersion = lastSeen,
+                    tutorialCompleted = tutorialCompleted
+                )
+            ) {
+                _whatsNewNotes.value = WorkshopChangelog.resolveNotesForVersion(BuildConfig.VERSION_NAME)
+                val remoteBody = updater.fetchLatestReleaseNotesBody()
+                if (!remoteBody.isNullOrBlank() && _whatsNewNotes.value != null) {
+                    _whatsNewNotes.value = WorkshopChangelog.resolveNotesForVersion(
+                        currentVersion = BuildConfig.VERSION_NAME,
+                        remoteReleaseBody = remoteBody
+                    )
+                }
+            }
+        }
+    }
+
+    fun openWhatsNewManually() {
+        _whatsNewNotes.value = WorkshopChangelog.resolveNotesForVersion(BuildConfig.VERSION_NAME)
+        viewModelScope.launch {
+            val remoteBody = updater.fetchLatestReleaseNotesBody()
+            if (!remoteBody.isNullOrBlank() && _whatsNewNotes.value != null) {
+                _whatsNewNotes.value = WorkshopChangelog.resolveNotesForVersion(
+                    currentVersion = BuildConfig.VERSION_NAME,
+                    remoteReleaseBody = remoteBody
+                )
+            }
+        }
+    }
+
+    fun markWhatsNewSeen(version: String = BuildConfig.VERSION_NAME) {
+        viewModelScope.launch {
+            syncManager?.saveLastSeenVersion(version)
+        }
+    }
+
+    fun dismissWhatsNew(markAsSeen: Boolean = true) {
+        _whatsNewNotes.value = null
+        if (markAsSeen) {
+            markWhatsNewSeen(BuildConfig.VERSION_NAME)
+        }
+    }
+
+    fun submitProblemReport(
+        category: String,
+        message: String,
+        supabaseUrl: String? = null,
+        supabaseAnonKey: String? = null,
+        tallerId: String? = null
+    ) {
+        val mgr = syncManager ?: return
+        if (_reportSubmitState.value is ReportSubmitUiState.Loading) return
+        viewModelScope.launch {
+            if (supabaseUrl != null && supabaseAnonKey != null && tallerId != null) {
+                mgr.saveConfig(supabaseUrl, supabaseAnonKey, tallerId)
+            }
+            _reportSubmitState.value = ReportSubmitUiState.Loading
+            _reportSubmitState.value = mgr.submitProblemReport(
+                categoria = category,
+                mensaje = message,
+                versionApp = BuildConfig.VERSION_NAME,
+                dispositivo = UrgentReportWhatsAppHelper.buildDeviceDescription()
+            )
+        }
+    }
+
+    fun resetReportSubmitState() {
+        _reportSubmitState.value = ReportSubmitUiState.Idle
+    }
+
+    fun fetchAdminProblemReports(
+        supabaseUrl: String? = null,
+        supabaseAnonKey: String? = null,
+        tallerId: String? = null
+    ) {
+        val mgr = syncManager ?: return
+        if (_adminReportsState.value is AdminReportsUiState.Loading) return
+        viewModelScope.launch {
+            if (supabaseUrl != null && supabaseAnonKey != null && tallerId != null) {
+                mgr.saveConfig(supabaseUrl, supabaseAnonKey, tallerId)
+            }
+            _adminReportsState.value = AdminReportsUiState.Loading
+            _adminReportsState.value = mgr.fetchAdminProblemReports()
+        }
+    }
+
+    fun resetAdminReportsState() {
+        _adminReportsState.value = AdminReportsUiState.Idle
     }
 
     private val _diagnosticMeta = MutableStateFlow(DiagnosticContextMeta())

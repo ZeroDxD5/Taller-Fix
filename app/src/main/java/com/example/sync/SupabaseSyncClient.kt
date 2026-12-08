@@ -53,6 +53,14 @@ class SupabaseSyncClient(
         Types.newParameterizedType(List::class.java, RemoteLicenseDto::class.java)
     )
 
+    private val problemReportInsertAdapter: JsonAdapter<RemoteProblemReportInsertDto> =
+        moshi.adapter(RemoteProblemReportInsertDto::class.java)
+
+    private val problemReportListAdapter: JsonAdapter<List<RemoteProblemReportDto>> =
+        moshi.adapter<List<RemoteProblemReportDto>>(
+            Types.newParameterizedType(List::class.java, RemoteProblemReportDto::class.java)
+        )
+
     private val authResponseAdapter: JsonAdapter<SupabaseAuthResponseDto> =
         moshi.adapter(SupabaseAuthResponseDto::class.java)
 
@@ -410,6 +418,90 @@ class SupabaseSyncClient(
                 SupabaseResult.Failure(
                     httpCode = null,
                     message = "Sin conexión al crear licencia: ${err.localizedMessage ?: "error de red"}"
+                )
+            }
+        }
+    }
+
+    suspend fun submitProblemReport(
+        config: CloudSyncConfig,
+        report: RemoteProblemReportInsertDto
+    ): SupabaseResult<Unit> {
+        validateConfig(config)?.let { return SupabaseResult.Failure(null, it) }
+        if (report.mensaje.isBlank()) {
+            return SupabaseResult.Failure(null, "Escribe un comentario o descripción antes de enviar.")
+        }
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val url = "${config.normalizedUrl}/rest/v1/${CloudSyncDefaults.TABLE_REPORTES_PROBLEMAS}"
+                val key = config.normalizedKey
+                val jsonBody = problemReportInsertAdapter.toJson(report)
+                val request = Request.Builder()
+                    .url(url)
+                    .post(jsonBody.toRequestBody(jsonMediaType))
+                    .header("Prefer", "return=representation")
+                    .header("apikey", key)
+                    .header("Authorization", "Bearer $key")
+                    .header("Content-Type", "application/json")
+                    .header("Accept", "application/json")
+                    .build()
+
+                client.newCall(request).execute().use { response ->
+                    val bodyStr = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        SupabaseResult.Failure(
+                            httpCode = response.code,
+                            message = formatHttpError(response.code, CloudSyncDefaults.TABLE_REPORTES_PROBLEMAS, bodyStr)
+                        )
+                    } else {
+                        SupabaseResult.Success(Unit)
+                    }
+                }
+            }.getOrElse { err ->
+                SupabaseResult.Failure(
+                    httpCode = null,
+                    message = "Sin conexión al enviar reporte: ${err.localizedMessage ?: "error de red"}"
+                )
+            }
+        }
+    }
+
+    suspend fun fetchProblemReports(
+        config: CloudSyncConfig
+    ): SupabaseResult<List<RemoteProblemReportDto>> {
+        validateConfig(config)?.let { return SupabaseResult.Failure(null, it) }
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val url = "${config.normalizedUrl}/rest/v1/${CloudSyncDefaults.TABLE_REPORTES_PROBLEMAS}?order=created_at.desc&select=*"
+                val key = config.normalizedKey
+                val request = Request.Builder()
+                    .url(url)
+                    .get()
+                    .header("apikey", key)
+                    .header("Authorization", "Bearer $key")
+                    .header("Accept", "application/json")
+                    .build()
+
+                client.newCall(request).execute().use { response ->
+                    val bodyStr = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        SupabaseResult.Failure(
+                            httpCode = response.code,
+                            message = formatHttpError(response.code, CloudSyncDefaults.TABLE_REPORTES_PROBLEMAS, bodyStr)
+                        )
+                    } else {
+                        val parsed = if (bodyStr.isBlank()) {
+                            emptyList()
+                        } else {
+                            problemReportListAdapter.fromJson(bodyStr).orEmpty()
+                        }
+                        SupabaseResult.Success(parsed)
+                    }
+                }
+            }.getOrElse { err ->
+                SupabaseResult.Failure(
+                    httpCode = null,
+                    message = "Sin conexión al consultar reportes: ${err.localizedMessage ?: "error de red"}"
                 )
             }
         }
