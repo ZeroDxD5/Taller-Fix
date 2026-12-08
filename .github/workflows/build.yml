@@ -35,11 +35,12 @@ jobs:
           APP_VERSION_NAME: 1.0.${{ github.run_number }}
           APP_VERSION_CODE: ${{ github.run_number }}
         run: |
-          PROJECT_DIR=$(find . -maxdepth 3 \( -name "settings.gradle" -o -name "settings.gradle.kts" \) -printf '%h\n' -printf '%h\n' | head -n 1)
+          PROJECT_DIR=$(find . -maxdepth 3 \( -name "settings.gradle" -o -name "settings.gradle.kts" \) -printf '%h\n' | head -n 1)
           cd "$PROJECT_DIR"
           echo "$KEYSTORE_BASE64" | tr -d '\n\r ' | base64 -d > temp.keystore
           keytool -importkeystore -srckeystore temp.keystore -srcstorepass tallerfix2026 -srcalias tallerfix -destkeystore debug.keystore -deststorepass android -destalias androiddebugkey -destkeypass android -noprompt
           rm -f temp.keystore
+          gradle testDebugUnitTest
           gradle assembleDebug
 
       - name: Publish GitHub Release
@@ -48,3 +49,4 @@ jobs:
           tag_name: v1.0.${{ github.run_number }}
           name: App v1.0.${{ github.run_number }}
           files: "**/build/outputs/apk/debug/*.apk"
+          generate_release_notes: true
