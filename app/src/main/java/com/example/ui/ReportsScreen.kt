@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -61,6 +62,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -133,10 +135,18 @@ fun ReportsScreen(
     isLoggedIn: Boolean = false,
     isVipActive: Boolean = false,
     onOpenAccountVipClick: (ProLockedFeature?) -> Unit = {},
+    tourForceCashflowTrigger: Int = 0,
     bottomBar: @Composable () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val listState = rememberLazyListState()
     var activeTab by remember { mutableStateOf(ReportsSectionTab.MONTHLY_STATS) }
+    LaunchedEffect(tourForceCashflowTrigger) {
+        if (tourForceCashflowTrigger > 0) {
+            activeTab = ReportsSectionTab.CASHFLOW
+            listState.animateScrollToItem(0)
+        }
+    }
     var useAllTimeRankings by remember { mutableStateOf(true) }
     var showAddMovementDialog by remember { mutableStateOf(false) }
     var movementToDelete by remember { mutableStateOf<CashMovement?>(null) }
@@ -233,6 +243,7 @@ fun ReportsScreen(
             contentAlignment = Alignment.TopCenter
         ) {
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxSize()
                     .widthIn(max = 720.dp),
@@ -313,6 +324,13 @@ fun ReportsScreen(
                                     .heightIn(min = 48.dp)
                                     .clip(RoundedCornerShape(12.dp))
                                     .clickable { activeTab = tab }
+                                    .spotlightTarget(
+                                        if (tab == ReportsSectionTab.CASHFLOW) {
+                                            com.example.model.SpotlightTargetId.REPORTS_CASHFLOW_TAB
+                                        } else {
+                                            null
+                                        }
+                                    )
                                     .testTag("reports_tab_${tab.name}")
                             ) {
                                 Row(

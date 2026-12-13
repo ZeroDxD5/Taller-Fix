@@ -1049,7 +1049,7 @@ fun SettingsDialog(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Ver tutorial de ayuda",
+                        text = "Iniciar Tour Guiado Completo",
                         fontWeight = FontWeight.SemiBold,
                         color = TechCyanSecondary
                     )

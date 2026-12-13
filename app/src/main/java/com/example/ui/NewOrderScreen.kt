@@ -162,10 +162,18 @@ fun NewOrderScreen(
         ownershipDeclared: Boolean,
         clientSignatureBase64: String
     ) -> Unit,
-    onBackClick: () -> Unit
+    onBackClick: () -> Unit,
+    tourFocusSignatureTrigger: Int = 0
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
+    val scrollState = rememberScrollState()
+    LaunchedEffect(tourFocusSignatureTrigger) {
+        if (tourFocusSignatureTrigger > 0) {
+            kotlinx.coroutines.delay(140)
+            scrollState.animateScrollTo(scrollState.maxValue)
+        }
+    }
 
     val createdAtMillis = remember { System.currentTimeMillis() }
     var orderCode by remember { mutableStateOf(OrderCodeGenerator.generate()) }
@@ -508,7 +516,7 @@ fun NewOrderScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .widthIn(max = 720.dp)
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(scrollState)
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
@@ -1152,7 +1160,8 @@ fun NewOrderScreen(
                     signatureBase64 = clientSignatureBase64,
                     signerName = clientName,
                     onOpenSignaturePad = { showSignaturePad = true },
-                    onClearSignature = { clientSignatureBase64 = "" }
+                    onClearSignature = { clientSignatureBase64 = "" },
+                    modifier = Modifier.spotlightTarget(com.example.model.SpotlightTargetId.NEW_ORDER_SIGNATURE_CARD)
                 )
 
                 WarrantyConditionsCard()

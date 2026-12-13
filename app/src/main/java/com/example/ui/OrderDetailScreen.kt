@@ -75,6 +75,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -160,12 +162,29 @@ fun OrderDetailScreen(
     onNewOrderForClient: (RepairOrder) -> Unit = {},
     canCreateNewOrder: Boolean = true,
     onRequireVipForNewOrder: () -> Unit = {},
-    onBackClick: () -> Unit
+    onBackClick: () -> Unit,
+    tourFocusTrackingTrigger: Int = 0
 ) {
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
+    val scrollState = rememberScrollState()
+    var containerTopInRoot by remember { mutableStateOf(0f) }
+    var trackingCardTopInRoot by remember { mutableStateOf<Float?>(null) }
+
+    LaunchedEffect(tourFocusTrackingTrigger, order?.id) {
+        if (tourFocusTrackingTrigger > 0 && order != null) {
+            kotlinx.coroutines.delay(160)
+            val cardTop = trackingCardTopInRoot
+            if (cardTop != null) {
+                val targetScroll = (scrollState.value + (cardTop - containerTopInRoot - 160f))
+                    .toInt()
+                    .coerceIn(0, scrollState.maxValue)
+                scrollState.animateScrollTo(targetScroll)
+            }
+        }
+    }
 
     var techModeEnabled by remember { mutableStateOf(false) }
     var selectedStatus by remember { mutableStateOf(OrderStatus.RECIBIDO) }
@@ -501,14 +520,17 @@ fun OrderDetailScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
+                .padding(innerPadding)
+                .onGloballyPositioned { coords ->
+                    containerTopInRoot = coords.boundsInRoot().top
+                },
             contentAlignment = Alignment.TopCenter
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .widthIn(max = 720.dp)
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(scrollState)
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
@@ -785,6 +807,12 @@ fun OrderDetailScreen(
                             border = BorderStroke(1.dp, CobaltPrimary.copy(alpha = 0.35f)),
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .onGloballyPositioned { coords ->
+                                    if (coords.isAttached) {
+                                        trackingCardTopInRoot = coords.boundsInRoot().top
+                                    }
+                                }
+                                .spotlightTarget(com.example.model.SpotlightTargetId.ORDER_DETAIL_PUBLIC_TRACKING)
                                 .testTag("public_tracking_link_card")
                         ) {
                             Column(

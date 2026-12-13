@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -52,6 +53,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -111,9 +113,16 @@ fun DashboardScreen(
     onOpenUpdatesClick: () -> Unit,
     onOpenSettingsClick: () -> Unit,
     onOpenBudgetCalculatorClick: () -> Unit = {},
+    tourScrollTopTrigger: Int = 0,
     bottomBar: @Composable () -> Unit = {}
 ) {
     val freeLimitReached = !PlanLimits.canCreateOrder(activeOrdersCount, isVipActive)
+    val listState = rememberLazyListState()
+    LaunchedEffect(tourScrollTopTrigger) {
+        if (tourScrollTopTrigger > 0) {
+            listState.animateScrollToItem(0)
+        }
+    }
 
     Scaffold(
         containerColor = WorkshopBackground,
@@ -161,7 +170,9 @@ fun DashboardScreen(
                         }
                     }
                 },
-                modifier = Modifier.testTag("new_order_fab")
+                modifier = Modifier
+                    .spotlightTarget(com.example.model.SpotlightTargetId.DASHBOARD_NEW_ORDER_FAB)
+                    .testTag("new_order_fab")
             )
         }
     ) { innerPadding ->
@@ -172,6 +183,7 @@ fun DashboardScreen(
             contentAlignment = Alignment.TopCenter
         ) {
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxSize()
                     .widthIn(max = 720.dp),
@@ -240,7 +252,9 @@ fun DashboardScreen(
                         query = uiState.searchQuery,
                         onQueryChange = onSearchQueryChange,
                         placeholder = "Buscar por cliente, modelo o código (ej. ORD-...)",
-                        modifier = Modifier.testTag("search_input")
+                        modifier = Modifier
+                            .spotlightTarget(com.example.model.SpotlightTargetId.DASHBOARD_SEARCH_AND_FILTERS)
+                            .testTag("search_input")
                     )
                 }
 
@@ -345,6 +359,7 @@ fun DashboardScreen(
                             .heightIn(min = 52.dp)
                             .clip(RoundedCornerShape(14.dp))
                             .clickable(onClick = onOpenBudgetCalculatorClick)
+                            .spotlightTarget(com.example.model.SpotlightTargetId.DASHBOARD_BUDGET_CALCULATOR)
                             .testTag("open_budget_calculator_button")
                     ) {
                         Row(

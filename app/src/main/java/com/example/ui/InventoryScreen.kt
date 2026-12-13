@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -47,6 +48,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -107,12 +109,21 @@ fun InventoryScreen(
     isLoggedIn: Boolean = false,
     isVipActive: Boolean = false,
     onOpenAccountVipClick: (() -> Unit)? = null,
+    tourSubTab: InventorySubTab? = null,
+    tourSubTabTrigger: Int = 0,
     bottomBar: @Composable () -> Unit
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
 
     var selectedSubTab by remember { mutableStateOf(InventorySubTab.STOCK) }
+    LaunchedEffect(tourSubTab, tourSubTabTrigger) {
+        if (tourSubTab != null && tourSubTabTrigger > 0) {
+            selectedSubTab = tourSubTab
+            listState.animateScrollToItem(0)
+        }
+    }
     var editingPart by remember { mutableStateOf<SparePart?>(null) }
     var showAddDialog by remember { mutableStateOf(false) }
 
@@ -225,13 +236,21 @@ fun InventoryScreen(
                         color = Color.White
                     )
                 },
-                modifier = Modifier.testTag(
-                    if (selectedSubTab == InventorySubTab.STOCK) {
-                        "add_spare_part_button"
-                    } else {
-                        "add_tarifario_service_button"
-                    }
-                )
+                modifier = Modifier
+                    .spotlightTarget(
+                        if (selectedSubTab == InventorySubTab.STOCK) {
+                            com.example.model.SpotlightTargetId.INVENTORY_ADD_PART_FAB
+                        } else {
+                            null
+                        }
+                    )
+                    .testTag(
+                        if (selectedSubTab == InventorySubTab.STOCK) {
+                            "add_spare_part_button"
+                        } else {
+                            "add_tarifario_service_button"
+                        }
+                    )
             )
         }
     ) { innerPadding ->
@@ -242,6 +261,7 @@ fun InventoryScreen(
             contentAlignment = Alignment.TopCenter
         ) {
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxSize()
                     .widthIn(max = 720.dp),
@@ -267,6 +287,7 @@ fun InventoryScreen(
                             onClick = { selectedSubTab = InventorySubTab.TARIFARIO },
                             modifier = Modifier
                                 .weight(1f)
+                                .spotlightTarget(com.example.model.SpotlightTargetId.INVENTORY_TARIFARIO_SUBTAB)
                                 .testTag("inventory_subtab_tarifario")
                         )
                     }

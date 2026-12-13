@@ -259,7 +259,8 @@ fun TallerFixSectionTopBar(
             if (onOpenSettingsClick != null) {
                 IconButton(
                     onClick = onOpenSettingsClick,
-                    modifier = if (settingsTestTag != null) Modifier.testTag(settingsTestTag) else Modifier
+                    modifier = (if (settingsTestTag != null) Modifier.testTag(settingsTestTag) else Modifier)
+                        .spotlightTarget(com.example.model.SpotlightTargetId.TOPBAR_SETTINGS_BUTTON)
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Settings,

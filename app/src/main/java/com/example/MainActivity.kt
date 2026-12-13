@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -34,8 +35,10 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -72,11 +75,14 @@ import com.example.ui.ComparatorScreen
 import com.example.ui.DashboardScreen
 import com.example.ui.DiagnosticScreen
 import com.example.ui.InventoryScreen
+import com.example.ui.InventorySubTab
+import com.example.ui.LocalSpotlightRegistry
 import com.example.ui.NewOrderScreen
-import com.example.ui.OnboardingTutorialDialog
 import com.example.ui.OrderDetailScreen
 import com.example.ui.ReportsScreen
 import com.example.ui.SettingsDialog
+import com.example.ui.SpotlightRegistry
+import com.example.ui.SpotlightTourOverlay
 import com.example.ui.TallerFixViewModel
 import com.example.ui.UpdateDialog
 import com.example.ui.theme.CobaltContainer
@@ -93,12 +99,13 @@ import com.example.sync.PlanLimits
 import com.example.sync.ProLockedFeature
 import com.example.ui.AccountAndVipDialog
 import com.example.ui.AccountVipTab
+import com.example.model.GuidedTourCatalog
+import com.example.model.GuidedTourMode
+import com.example.model.SpotlightTargetId
 import com.example.model.WhatsNewNavigationTarget
-import com.example.model.WhatsNewTourStep
 import com.example.sync.AdminReportsUiState
 import com.example.ui.AdminUserReportsDialog
 import com.example.ui.WhatsNewDialog
-import com.example.ui.WhatsNewGuidedTourDialog
 import com.example.updater.GitHubUpdater
 import com.example.updater.UpdateState
 import com.example.util.BackupManager
@@ -201,8 +208,26 @@ class MainActivity : ComponentActivity() {
                 var pendingManualAlertTestAfterGrant by remember { mutableStateOf(false) }
 
                 val alertPrefs = remember(context) { AlertPreferences(context) }
-                var showOnboardingTutorial by remember { mutableStateOf(!alertPrefs.isTutorialCompleted()) }
-                var whatsNewTourSteps by remember { mutableStateOf<List<WhatsNewTourStep>?>(null) }
+                val spotlightRegistry = remember { SpotlightRegistry() }
+                var activeTourMode by remember {
+                    mutableStateOf<GuidedTourMode?>(
+                        if (!alertPrefs.isTutorialCompleted()) GuidedTourMode.FULL_APP else null
+                    )
+                }
+                var activeTourSteps by remember {
+                    mutableStateOf(
+                        if (!alertPrefs.isTutorialCompleted()) GuidedTourCatalog.fullTourSteps else emptyList()
+                    )
+                }
+                var activeTourIndex by remember { mutableIntStateOf(0) }
+                var tourDashboardScrollTrigger by remember { mutableIntStateOf(0) }
+                var tourInventorySubTab by remember { mutableStateOf<InventorySubTab?>(null) }
+                var tourInventorySubTabTrigger by remember { mutableIntStateOf(0) }
+                var tourDiagnosticHardwareTrigger by remember { mutableIntStateOf(0) }
+                var tourReportsCashflowTrigger by remember { mutableIntStateOf(0) }
+                var tourNewOrderSignatureTrigger by remember { mutableIntStateOf(0) }
+                var tourOrderDetailTrackingTrigger by remember { mutableIntStateOf(0) }
+
                 var showUpdateDialog by remember { mutableStateOf(false) }
                 var showSettingsDialog by remember { mutableStateOf(false) }
                 var showAccountVipDialog by remember { mutableStateOf(false) }
@@ -214,6 +239,127 @@ class MainActivity : ComponentActivity() {
                 var pendingPrefilledBudgetQuote by remember { mutableStateOf<PrefilledBudgetQuote?>(null) }
                 var showBudgetCalculatorDialog by remember { mutableStateOf(false) }
 
+                val resolvedTourSteps = remember(activeTourSteps, dashboardState.orders.isEmpty()) {
+                    val hasOrders = dashboardState.orders.isNotEmpty()
+                    activeTourSteps.map { step ->
+                        if (step.openOrderDetailIfAvailable && !hasOrders) {
+                            step.copy(spotlightTarget = SpotlightTargetId.DASHBOARD_SEARCH_AND_FILTERS)
+                        } else {
+                            step
+                        }
+                    }
+                }
+
+                val startSpotlightTour: (GuidedTourMode) -> Unit = { mode ->
+                    showSettingsDialog = false
+                    showAccountVipDialog = false
+                    showBudgetCalculatorDialog = false
+                    showUpdateDialog = false
+                    activeTourSteps = if (mode == GuidedTourMode.FULL_APP) {
+                        GuidedTourCatalog.fullTourSteps
+                    } else {
+                        GuidedTourCatalog.whatsNewTourSteps
+                    }
+                    activeTourIndex = 0
+                    activeTourMode = mode
+                }
+
+                val finishOrSkipTour: () -> Unit = {
+                    if (activeTourMode == GuidedTourMode.FULL_APP) {
+                        alertPrefs.setTutorialCompleted(true)
+                    }
+                    viewModel.markWhatsNewSeen()
+                    activeTourMode = null
+                    activeTourSteps = emptyList()
+                    activeTourIndex = 0
+                    navController.navigate(ROUTE_DASHBOARD) {
+                        popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                        launchSingleTop = true
+                        restoreState = true
+                    }
+                }
+
+                LaunchedEffect(activeTourMode, activeTourIndex) {
+                    val mode = activeTourMode ?: return@LaunchedEffect
+                    if (resolvedTourSteps.isEmpty()) return@LaunchedEffect
+                    val currentStep = resolvedTourSteps[activeTourIndex.coerceIn(0, resolvedTourSteps.lastIndex)]
+                    if (currentStep.openNewOrderForTour) {
+                        navController.navigate(ROUTE_NEW_ORDER) {
+                            popUpTo(ROUTE_DASHBOARD) { inclusive = false }
+                            launchSingleTop = true
+                        }
+                        tourNewOrderSignatureTrigger += 1
+                    } else if (currentStep.openOrderDetailIfAvailable) {
+                        val firstOrder = dashboardState.orders.firstOrNull()
+                        if (firstOrder != null) {
+                            navController.navigate("order_detail/${firstOrder.id}") {
+                                popUpTo(ROUTE_DASHBOARD) { inclusive = false }
+                                launchSingleTop = true
+                            }
+                            tourOrderDetailTrackingTrigger += 1
+                        } else {
+                            navController.navigate(ROUTE_DASHBOARD) {
+                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                            tourDashboardScrollTrigger += 1
+                        }
+                    } else {
+                        when (currentStep.screenTarget) {
+                            WhatsNewNavigationTarget.ORDERS -> {
+                                navController.navigate(ROUTE_DASHBOARD) {
+                                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                                tourDashboardScrollTrigger += 1
+                            }
+                            WhatsNewNavigationTarget.INVENTORY -> {
+                                tourInventorySubTab = if (currentStep.inventorySubTab == "TARIFARIO") {
+                                    InventorySubTab.TARIFARIO
+                                } else {
+                                    InventorySubTab.STOCK
+                                }
+                                tourInventorySubTabTrigger += 1
+                                navController.navigate(ROUTE_INVENTORY) {
+                                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            }
+                            WhatsNewNavigationTarget.DIAGNOSTIC -> {
+                                tourDiagnosticHardwareTrigger += 1
+                                navController.navigate(ROUTE_DIAGNOSTIC) {
+                                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            }
+                            WhatsNewNavigationTarget.REPORTS -> {
+                                if (currentStep.reportsSubTab == "CASHFLOW") {
+                                    tourReportsCashflowTrigger += 1
+                                }
+                                navController.navigate(ROUTE_REPORTS) {
+                                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            }
+                            else -> {
+                                navController.navigate(ROUTE_DASHBOARD) {
+                                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            }
+                        }
+                    }
+                    // Reference mode to satisfy lint cleanly
+                    @Suppress("UNUSED_EXPRESSION")
+                    mode
+                }
+
                 val openAccountVipModal: (AccountVipTab, ProLockedFeature?) -> Unit = { tab, feature ->
                     viewModel.resetAccountAndLicenseFeedback()
                     accountVipInitialTab = tab
@@ -223,7 +369,6 @@ class MainActivity : ComponentActivity() {
 
                 val navigateFromWhatsNew: (WhatsNewNavigationTarget) -> Unit = { target ->
                     viewModel.dismissWhatsNew(markAsSeen = true)
-                    whatsNewTourSteps = null
                     when (target) {
                         WhatsNewNavigationTarget.ORDERS -> {
                             navController.navigate(ROUTE_DASHBOARD) {
@@ -441,9 +586,8 @@ class MainActivity : ComponentActivity() {
                             )
                         },
                         onOpenTutorial = {
-                            showSettingsDialog = false
                             viewModel.clearAlertTestFeedback()
-                            showOnboardingTutorial = true
+                            startSpotlightTour(GuidedTourMode.FULL_APP)
                         },
                         onOpenWhatsNew = {
                             showSettingsDialog = false
@@ -517,41 +661,17 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
-                if (showOnboardingTutorial) {
-                    OnboardingTutorialDialog(
-                        onCompleteOrSkip = {
-                            alertPrefs.setTutorialCompleted(true)
-                            viewModel.markWhatsNewSeen()
-                            showOnboardingTutorial = false
-                        }
-                    )
-                }
-
                 val currentWhatsNew = whatsNewNotes
-                if (currentWhatsNew != null && !showOnboardingTutorial) {
+                if (currentWhatsNew != null && activeTourMode == null) {
                     WhatsNewDialog(
                         notes = currentWhatsNew,
                         onNavigateToTarget = navigateFromWhatsNew,
                         onStartQuickTour = {
-                            val steps = currentWhatsNew.tourSteps
                             viewModel.dismissWhatsNew(markAsSeen = true)
-                            whatsNewTourSteps = steps
+                            startSpotlightTour(GuidedTourMode.WHATS_NEW)
                         },
                         onDismiss = {
                             viewModel.dismissWhatsNew(markAsSeen = true)
-                        }
-                    )
-                }
-
-                val activeTourSteps = whatsNewTourSteps
-                if (!activeTourSteps.isNullOrEmpty()) {
-                    WhatsNewGuidedTourDialog(
-                        version = BuildConfig.VERSION_NAME,
-                        steps = activeTourSteps,
-                        onNavigateToTarget = navigateFromWhatsNew,
-                        onCompleteOrSkip = {
-                            viewModel.markWhatsNewSeen()
-                            whatsNewTourSteps = null
                         }
                     )
                 }
@@ -637,6 +757,8 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
+                CompositionLocalProvider(LocalSpotlightRegistry provides spotlightRegistry) {
+                    Box(modifier = Modifier.fillMaxSize()) {
                 NavHost(
                     navController = navController,
                     startDestination = ROUTE_DASHBOARD
@@ -671,6 +793,7 @@ class MainActivity : ComponentActivity() {
                             onOpenBudgetCalculatorClick = {
                                 showBudgetCalculatorDialog = true
                             },
+                            tourScrollTopTrigger = tourDashboardScrollTrigger,
                             bottomBar = {
                                 TallerFixBottomBar(
                                     selectedRoute = ROUTE_DASHBOARD,
@@ -738,6 +861,8 @@ class MainActivity : ComponentActivity() {
                                     null
                                 )
                             },
+                            tourSubTab = tourInventorySubTab,
+                            tourSubTabTrigger = tourInventorySubTabTrigger,
                             bottomBar = {
                                 TallerFixBottomBar(
                                     selectedRoute = ROUTE_INVENTORY,
@@ -856,6 +981,7 @@ class MainActivity : ComponentActivity() {
                                     null
                                 )
                             },
+                            tourFocusHardwareTrigger = tourDiagnosticHardwareTrigger,
                             bottomBar = {
                                 TallerFixBottomBar(
                                     selectedRoute = ROUTE_DIAGNOSTIC,
@@ -905,6 +1031,7 @@ class MainActivity : ComponentActivity() {
                                     lockedFeature ?: ProLockedFeature.MONTHLY_REPORTS
                                 )
                             },
+                            tourForceCashflowTrigger = tourReportsCashflowTrigger,
                             bottomBar = {
                                 TallerFixBottomBar(
                                     selectedRoute = ROUTE_REPORTS,
@@ -969,7 +1096,8 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                             },
-                            onBackClick = { navController.popBackStack() }
+                            onBackClick = { navController.popBackStack() },
+                            tourFocusSignatureTrigger = tourNewOrderSignatureTrigger
                         )
                     }
 
@@ -1029,7 +1157,8 @@ class MainActivity : ComponentActivity() {
                                 )
                                 navigateToNewOrderOrVip()
                             },
-                            onBackClick = { navController.popBackStack() }
+                            onBackClick = { navController.popBackStack() },
+                            tourFocusTrackingTrigger = tourOrderDetailTrackingTrigger
                         )
                     }
 
@@ -1063,6 +1192,30 @@ class MainActivity : ComponentActivity() {
                             orderClientName = order?.clientName.orEmpty(),
                             onBackClick = { navController.popBackStack() }
                         )
+                    }
+                }
+
+                val currentTourMode = activeTourMode
+                if (currentTourMode != null && resolvedTourSteps.isNotEmpty()) {
+                    SpotlightTourOverlay(
+                        mode = currentTourMode,
+                        steps = resolvedTourSteps,
+                        currentIndex = activeTourIndex,
+                        registry = spotlightRegistry,
+                        onSelectStep = { idx -> activeTourIndex = idx },
+                        onPrevious = {
+                            if (activeTourIndex > 0) activeTourIndex -= 1
+                        },
+                        onNext = {
+                            if (activeTourIndex < resolvedTourSteps.lastIndex) {
+                                activeTourIndex += 1
+                            } else {
+                                finishOrSkipTour()
+                            }
+                        },
+                        onSkip = finishOrSkipTour
+                    )
+                }
                     }
                 }
             }

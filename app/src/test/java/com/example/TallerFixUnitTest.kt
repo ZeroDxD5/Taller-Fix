@@ -24,6 +24,7 @@ import com.example.model.FeedbackCategory
 import com.example.model.FrameVariantTag
 import com.example.model.FrequentClientSuggester
 import com.example.model.FrpRecoveryGuide
+import com.example.model.GuidedTourCatalog
 import com.example.model.OWNERSHIP_DECLARATION_CHECKBOX_LABEL
 import com.example.model.OWNERSHIP_FRP_DISCLAIMER_TEXT
 import com.example.model.OrderCodeGenerator
@@ -36,6 +37,7 @@ import com.example.model.PaymentStatus
 import com.example.model.PublicTrackingStage
 import com.example.model.RepairOrder
 import com.example.model.SparePart
+import com.example.model.SpotlightTargetId
 import com.example.model.SupplierProvider
 import com.example.model.TagColorOption
 import com.example.model.TarifarioCalculator
@@ -2574,5 +2576,48 @@ class TallerFixUnitTest {
             assertEquals("Fixed apikey required on $url", "sb_publishable_sig_key", apiKey)
             assertEquals("Fixed Bearer Anon Key required on $url", "Bearer sb_publishable_sig_key", auth)
         }
+    }
+
+    @Test
+    fun guidedTourCatalog_andChangelog160_coverAllAppAndWhatsNewSpotlightSteps() {
+        val fullSteps = GuidedTourCatalog.fullTourSteps
+        assertEquals(11, fullSteps.size)
+        assertEquals(11, fullSteps.map { it.id }.distinct().size)
+        assertEquals(SpotlightTargetId.entries.size, fullSteps.map { it.spotlightTarget }.distinct().size)
+        fullSteps.forEach { step ->
+            assertTrue(step.badge.isNotBlank())
+            assertTrue(step.title.isNotBlank())
+            assertTrue(step.description.isNotBlank())
+        }
+        val joinedTitles = fullSteps.joinToString(" ") { it.title }
+        assertTrue(joinedTitles.contains("Orden"))
+        assertTrue(joinedTitles.contains("WhatsApp"))
+        assertTrue(joinedTitles.contains("Cuotas"))
+        assertTrue(joinedTitles.contains("Firma"))
+        assertTrue(joinedTitles.contains("Seguimiento Público"))
+        assertTrue(joinedTitles.contains("Stock"))
+        assertTrue(joinedTitles.contains("Tarifario"))
+        assertTrue(joinedTitles.contains("Hardware"))
+        assertTrue(joinedTitles.contains("Caja"))
+        assertTrue(joinedTitles.contains("Nube"))
+        assertTrue(joinedTitles.contains("Ajustes"))
+
+        val whatsNewSteps = GuidedTourCatalog.whatsNewTourSteps
+        assertEquals(5, whatsNewSteps.size)
+        whatsNewSteps.forEach { step ->
+            assertTrue(step.badge.isNotBlank())
+            assertTrue(step.title.isNotBlank())
+            assertTrue(step.description.isNotBlank())
+        }
+
+        val notes160 = WorkshopChangelog.resolveNotesForVersion("v1.6.0")
+        assertEquals("1.6.0", notes160.version)
+        assertTrue(notes160.fixes.isNotEmpty())
+        assertTrue(notes160.features.any { it.contains("Spotlight") })
+        assertTrue(notes160.features.any { it.contains("Seguimiento Público") })
+        assertTrue(notes160.features.any { it.contains("Firma Digital") })
+        assertTrue(notes160.features.any { it.contains("Calculadora") })
+        assertTrue(notes160.locationChanges.isNotEmpty())
+        assertTrue(notes160.tourSteps.all { it.spotlightTarget != null })
     }
 }

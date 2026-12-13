@@ -1057,7 +1057,7 @@
   }
 
   // ==================== Supabase Offline-First Cloud Sync & Account/VIP ====================
-  const APP_VERSION = '1.5.0';
+  const APP_VERSION = '1.6.0';
   const LAST_SEEN_VERSION_STORAGE_KEY = 'last_seen_version';
   const CLOUD_SYNC_STORAGE_KEY = 'tallerfix_cloud_sync_v1';
   const AUTH_SESSION_STORAGE_KEY = 'tallerfix_auth_session_v1';
@@ -1103,7 +1103,194 @@
     'Problema con mi cuenta o VIP'
   ];
 
+  const FULL_SPOTLIGHT_TOUR_STEPS = [
+    {
+      id: 'full_new_order',
+      tab: 'orders',
+      selectors: ['#desktop-new-order-btn', '#mobile-new-order-btn'],
+      badge: '1 · Recepción',
+      title: 'Crear Orden de Reparación',
+      description:
+        'Toca "+ Nueva Orden" para cargar una boleta con código ORD-XXXX, checklist de recepción, patrón táctil 3x3 y declaración de propiedad.'
+    },
+    {
+      id: 'full_status_whatsapp',
+      tab: 'orders',
+      selectors: ['#dashboard-search'],
+      badge: '2 · Estados y WhatsApp',
+      title: 'Buscador, Filtros y Avisos por WhatsApp',
+      description:
+        'Filtra tus reparaciones por estado o búscalas por cliente, modelo o código. Dentro de cada orden puedes actualizar el estado y avisar por WhatsApp en un toque.'
+    },
+    {
+      id: 'full_budget_calculator',
+      tab: 'orders',
+      selectors: ['#dashboard-open-calc-btn'],
+      badge: '3 · Presupuestos',
+      title: 'Calculadora de Presupuestos y Cuotas',
+      description:
+        'Calcula precios finales para Efectivo, Transferencia, Débito, Mercado Pago o 3, 6 y 12 cuotas sin perder tu margen de ganancia.'
+    },
+    {
+      id: 'full_client_signature',
+      tab: 'orders',
+      prepareStep: 'open_signature_preview',
+      selectors: ['#form-open-sign-btn', '#form-signature-preview'],
+      badge: '4 · Firma Digital',
+      title: 'Firma del Cliente en Pantalla (PDF)',
+      description:
+        'Captura la firma digital del cliente con el dedo o mouse al recibir o entregar el equipo. Se guarda en la nube y sale impresa dentro del PDF.'
+    },
+    {
+      id: 'full_public_tracking',
+      tab: 'orders',
+      prepareStep: 'open_tracking_link_or_btn',
+      selectors: ['.tracking-link-box', '#dashboard-open-tracking-btn', '#topbar-track-order-btn'],
+      badge: '5 · Modo Mostrador',
+      title: 'Seguimiento Público para el Cliente',
+      description:
+        'Cada orden genera un link público para compartir por WhatsApp y también puedes consultar órdenes sin iniciar sesión desde "Consultar mi Reparación".'
+    },
+    {
+      id: 'full_inventory_stock',
+      tab: 'inventory',
+      inventorySubTab: 'stock',
+      selectors: ['#inv-add-btn'],
+      badge: '6 · Repuestos',
+      title: 'Stock de Repuestos',
+      description:
+        'Registra módulos, baterías y pines con su costo unitario. Recibe alertas cuando queda poca cantidad y descuéntalos al vincularlos a una orden.'
+    },
+    {
+      id: 'full_tarifario',
+      tab: 'inventory',
+      inventorySubTab: 'tarifario',
+      selectors: ['#tarifario-bulk-btn', '[data-inv-tab="tarifario"]'],
+      badge: '7 · Tarifario',
+      title: 'Tarifario de Precios y Ajuste %',
+      description:
+        'Administra tus precios estándar por servicio y aplica aumentos o descuentos porcentuales masivos cuando varían los costos.'
+    },
+    {
+      id: 'full_hardware_test',
+      tab: 'guides',
+      guidesSubTab: 'diagnostics',
+      selectors: ['#open-hardware-test-hub-btn'],
+      badge: '8 · Diagnóstico',
+      title: 'Test de Hardware y Guías Técnicas',
+      description:
+        'Prueba pantalla RGB, táctil 6x10, vibración, parlante 1kHz y micrófono directamente en el mostrador, además de consultar guías offline.'
+    },
+    {
+      id: 'full_cashflow_reports',
+      tab: 'reports',
+      reportsSubTab: 'cash',
+      selectors: ['[data-rep-tab="cash"]'],
+      badge: '9 · Caja y Reportes',
+      title: 'Caja, Gastos y Reportes Mensuales',
+      description:
+        'Controla el saldo real de tu caja registrando ingresos extra y gastos del taller, y visualiza estadísticas Top 5 y reportes imprimibles.'
+    },
+    {
+      id: 'full_cloud_vip',
+      tab: 'orders',
+      selectors: ['#topbar-account-vip-btn', '#dashboard-account-vip-strip'],
+      badge: '10 · Nube y VIP',
+      title: 'Respaldo en la Nube y Prueba VIP',
+      description:
+        'Crea tu cuenta para sincronizar tus órdenes entre celular y PC en tiempo real, activa tu prueba VIP de 15 días o canjea un código de licencia.'
+    },
+    {
+      id: 'full_settings',
+      tab: 'settings',
+      selectors: ['#open-tutorial-btn', '#settings-feedback-card'],
+      badge: '11 · Ajustes',
+      title: 'Ajustes, Respaldos .json y Tour Completo',
+      description:
+        'Exporta copias locales (.json), reporta fallas o sugerencias al desarrollador y vuelve a iniciar este Tour Guiado Interactivo cuando quieras.'
+    }
+  ];
+
   const WEB_CHANGELOG = [
+    {
+      version: '1.6.0',
+      headline: 'Tour Interactivo con Spotlight, Seguimiento Público, Firma Digital PDF y Calculadora de Cuotas',
+      fixes: [
+        'Tutorial estático reemplazado por un Tour Guiado Interactivo con spotlight que resalta cada botón en pantalla.',
+        'Consultas REST a Supabase unificadas siempre con Anon Key fija y lectura segura de firma_base64.',
+        'Sincronización y compatibilidad total de campos nuevos entre Web/PWA y Android.'
+      ],
+      features: [
+        'Tour Guiado Interactivo (Spotlight) completo para toda la app y recorrido rápido de novedades.',
+        'Modo Mostrador / Seguimiento Público (?orden=ORD-...): los clientes consultan su orden sin iniciar sesión.',
+        'Firma Digital del Cliente en pantalla (recepción y entrega), guardada en la nube e incrustada en el PDF.',
+        'Calculadora Rápida de Presupuestos y Cuotas (Efectivo, Débito, MP y 3/6/12 cuotas sin perder margen).',
+        'Prueba Gratuita VIP de 15 días automática por dispositivo.'
+      ],
+      locationChanges: [
+        {
+          title: 'Tour Guiado Completo (Spotlight)',
+          fromLocation: 'Modal estático de tutorial',
+          toLocation: 'Ajustes → Iniciar Tour Guiado Completo',
+          targetAction: 'settings_tutorial'
+        },
+        {
+          title: 'Seguimiento Público y Calculadora de Cuotas',
+          fromLocation: 'Herramientas externas',
+          toLocation: 'Inicio (Accesos rápidos) y barra superior 🔍 Consultar',
+          targetAction: 'orders'
+        }
+      ],
+      tourSteps: [
+        {
+          id: 'wn_public_tracking',
+          tab: 'orders',
+          prepareStep: 'open_tracking_link_or_btn',
+          selectors: ['.tracking-link-box', '#dashboard-open-tracking-btn', '#topbar-track-order-btn'],
+          badge: 'Novedad 1 · Mostrador',
+          title: 'Seguimiento Público para Clientes',
+          description:
+            'Consulta cualquier orden sin iniciar sesión desde "Consultar mi Reparación" o comparte el link público de la orden por WhatsApp.'
+        },
+        {
+          id: 'wn_client_signature',
+          tab: 'orders',
+          prepareStep: 'open_signature_preview',
+          selectors: ['#form-open-sign-btn', '#form-signature-preview'],
+          badge: 'Novedad 2 · Firma PDF',
+          title: 'Firma del Cliente en Pantalla',
+          description:
+            'Captura la firma digital al recibir o entregar el equipo. Queda respaldada en la nube e impresa en el comprobante PDF.'
+        },
+        {
+          id: 'wn_budget_calculator',
+          tab: 'orders',
+          selectors: ['#dashboard-open-calc-btn'],
+          badge: 'Novedad 3 · Cuotas',
+          title: 'Calculadora Rápida de Presupuestos',
+          description:
+            'Calcula comisiones de Mercado Pago, débito y 3/6/12 cuotas sin perder margen y envía la cotización por WhatsApp.'
+        },
+        {
+          id: 'wn_vip_trial',
+          tab: 'orders',
+          selectors: ['#topbar-account-vip-btn', '#dashboard-account-vip-strip'],
+          badge: 'Novedad 4 · 15 Días VIP',
+          title: 'Prueba Gratuita VIP y Cuenta Nube',
+          description:
+            'Accede a 15 días de prueba VIP automática para respaldo en la nube, reportes mensuales y comparador de repuestos.'
+        },
+        {
+          id: 'wn_settings_tour',
+          tab: 'settings',
+          selectors: ['#open-tutorial-btn'],
+          badge: 'Novedad 5 · Ayuda',
+          title: 'Tour Guiado Completo en Ajustes',
+          description:
+            'Desde Ajustes puedes reiniciar este Tour Guiado Interactivo por todas las funciones de TallerFix cuando lo necesites.'
+        }
+      ]
+    },
     {
       version: '1.5.0',
       headline: 'Mayor estabilidad en la nube, soporte directo y novedades guiadas',
@@ -2520,6 +2707,7 @@
     LAST_SEEN_VERSION_STORAGE_KEY,
     REPORT_CATEGORIES,
     WEB_CHANGELOG,
+    FULL_SPOTLIGHT_TOUR_STEPS,
     isNewerVersion,
     shouldShowWhatsNewOnStartup,
     parseReleaseNotesBody,
@@ -4411,7 +4599,7 @@
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button type="button" class="btn btn-outline-primary" id="form-open-sign-btn" style="flex:1;">
-              ✍️ ${d.clientSignatureBase64 ? 'Volver a firmar' : 'Capturar firma en pantalla'}
+              ✍️ ${d.clientSignatureBase64 ? 'Volver a firmar' : 'Firma del Cliente'}
             </button>
             ${
               d.clientSignatureBase64
@@ -6843,7 +7031,7 @@
           </div>
           <div class="grid-2">
             <button type="button" class="btn btn-primary" id="open-whatsnew-btn">✨ Ver novedades de esta versión</button>
-            <button type="button" class="btn btn-outline-primary" id="open-tutorial-btn">🎓 Ver tutorial de ayuda</button>
+            <button type="button" class="btn btn-outline-primary" id="open-tutorial-btn">🎯 Iniciar Tour Guiado Completo</button>
           </div>
         </div>
 
@@ -7445,7 +7633,7 @@
     }
 
     document.getElementById('open-tutorial-btn').addEventListener('click', () => {
-      openOnboardingTutorial(0);
+      startSpotlightTour('full', 0);
     });
   }
 
@@ -7997,7 +8185,7 @@
       openAccountVipModal(isAuthLoggedIn(authSession) ? 'vip' : 'account');
       return;
     }
-    if (targetAction === 'settings_admin' || targetAction === 'settings_feedback' || targetAction === 'settings_whatsnew') {
+    if (targetAction === 'settings_admin' || targetAction === 'settings_feedback' || targetAction === 'settings_whatsnew' || targetAction === 'settings_tutorial') {
       ui.activeTab = 'settings';
       render();
       const targetId =
@@ -8005,7 +8193,9 @@
           ? 'settings-admin-access-btn'
           : targetAction === 'settings_feedback'
             ? 'settings-feedback-card'
-            : 'open-whatsnew-btn';
+            : targetAction === 'settings_tutorial'
+              ? 'open-tutorial-btn'
+              : 'open-whatsnew-btn';
       setTimeout(() => {
         const el = document.getElementById(targetId);
         if (el && typeof el.scrollIntoView === 'function') {
@@ -8094,7 +8284,8 @@
       if (tourBtn) {
         tourBtn.addEventListener('click', () => {
           saveLastSeenVersion(APP_VERSION);
-          openWhatsNewTour(report, 0);
+          closeModal();
+          startSpotlightTour('whats_new', 0);
         });
       }
 
@@ -8108,100 +8299,301 @@
     });
   }
 
-  function openWhatsNewTour(report, startIdx) {
-    const steps = Array.isArray(report && report.tourSteps) && report.tourSteps.length
-      ? report.tourSteps
-      : buildWhatsNewReport(APP_VERSION).tourSteps;
-    let stepIdx = Math.max(0, Math.min(steps.length - 1, startIdx || 0));
+  // ==================== Interactive Spotlight Tour (Full App & What's New) ====================
+  let spotlightTourState = {
+    active: false,
+    mode: 'full',
+    steps: [],
+    stepIdx: 0,
+    openedTourDraft: false,
+    resizeBound: false
+  };
 
-    function renderTourModal() {
-      const step = steps[stepIdx];
-      const isFirst = stepIdx === 0;
-      const isLast = stepIdx === steps.length - 1;
-      const bodyHtml = `
-        <div class="stack" style="gap:14px;">
-          <div class="whatsnew-tour-topbar">
-            <span class="badge badge-diagnostico">Paso ${stepIdx + 1} de ${steps.length}</span>
-            <button type="button" class="btn btn-outline btn-compact" id="whatsnew-tour-skip-btn">Saltar tutorial</button>
-          </div>
-          <div class="whatsnew-tour-card">
-            <span class="badge badge-pro" style="align-self:flex-start;">${escapeHtml(step.badge)}</span>
-            <h3 style="margin:6px 0 4px;font-size:1.1rem;font-weight:800;color:var(--ink);">${escapeHtml(step.title)}</h3>
-            <p class="muted" style="margin:0;line-height:1.5;">${escapeHtml(step.description)}</p>
-            ${
-              step.targetAction
-                ? `<button type="button" class="btn btn-outline-primary btn-compact" id="whatsnew-tour-jump-btn" style="align-self:flex-start;margin-top:8px;">
-                     ${escapeHtml(step.targetLabel || 'Ir ahora')} →
-                   </button>`
-                : ''
-            }
-          </div>
-          <div class="onboarding-dots" style="padding:0;">
-            ${steps
-              .map(
-                (_s, i) =>
-                  `<button type="button" class="onboarding-dot ${i === stepIdx ? 'active' : ''}" data-tour-dot="${i}" aria-label="Paso ${i + 1}"></button>`
-              )
-              .join('')}
-          </div>
-          <div style="display:flex;gap:10px;">
-            ${!isFirst ? `<button type="button" class="btn btn-outline" id="whatsnew-tour-prev-btn" style="flex:1;">← Anterior</button>` : ''}
-            ${
-              !isLast
-                ? `<button type="button" class="btn btn-primary" id="whatsnew-tour-next-btn" style="flex:1.4;">Siguiente →</button>`
-                : `<button type="button" class="btn btn-emerald" id="whatsnew-tour-finish-btn" style="flex:1.5;">¡Entendido!</button>`
-            }
-          </div>
-        </div>
-      `;
+  function resolveVisibleSpotlightElement(selectors) {
+    if (!Array.isArray(selectors)) return null;
+    for (const sel of selectors) {
+      const candidates = document.querySelectorAll(sel);
+      for (const el of candidates) {
+        const r = el.getBoundingClientRect();
+        if (r && r.width > 0 && r.height > 0) {
+          return el;
+        }
+      }
+    }
+    return null;
+  }
 
-      openModal(`Recorrido rápido · v${report.version}`, bodyHtml, () => {
-        const skipBtn = document.getElementById('whatsnew-tour-skip-btn');
-        if (skipBtn) {
-          skipBtn.addEventListener('click', () => {
-            saveLastSeenVersion(APP_VERSION);
-            closeModal();
-          });
-        }
-        const jumpBtn = document.getElementById('whatsnew-tour-jump-btn');
-        if (jumpBtn) {
-          jumpBtn.addEventListener('click', () => navigateToWhatsNewTarget(step.targetAction));
-        }
-        document.querySelectorAll('[data-tour-dot]').forEach((dot) => {
-          dot.addEventListener('click', () => {
-            stepIdx = Number(dot.getAttribute('data-tour-dot'));
-            renderTourModal();
-          });
-        });
-        const prevBtn = document.getElementById('whatsnew-tour-prev-btn');
-        if (prevBtn) {
-          prevBtn.addEventListener('click', () => {
-            if (stepIdx > 0) {
-              stepIdx -= 1;
-              renderTourModal();
-            }
-          });
-        }
-        const nextBtn = document.getElementById('whatsnew-tour-next-btn');
-        if (nextBtn) {
-          nextBtn.addEventListener('click', () => {
-            if (stepIdx < steps.length - 1) {
-              stepIdx += 1;
-              renderTourModal();
-            }
-          });
-        }
-        const finishBtn = document.getElementById('whatsnew-tour-finish-btn');
-        if (finishBtn) {
-          finishBtn.addEventListener('click', () => {
-            saveLastSeenVersion(APP_VERSION);
-            closeModal();
-          });
+  function cleanupSpotlightTemporaryViews() {
+    if (spotlightTourState.openedTourDraft) {
+      if (ui.editingOrderId === 'NEW') {
+        ui.editingOrderId = null;
+        ui.draftOrder = null;
+      }
+      spotlightTourState.openedTourDraft = false;
+    }
+  }
+
+  function navigateForSpotlightStep(step) {
+    if (!step) return;
+    cleanupSpotlightTemporaryViews();
+
+    if (step.prepareStep === 'open_signature_preview') {
+      ui.activeTab = 'orders';
+      ui.selectedOrderId = null;
+      ui.editingOrderId = 'NEW';
+      spotlightTourState.openedTourDraft = true;
+      if (!ui.draftOrder) {
+        ui.draftOrder = {
+          orderCode: 'ORD-DEMO',
+          clientName: '',
+          clientPhone: '',
+          deviceModel: '',
+          reportedIssue: '',
+          estimatedDeliveryMillis: Date.now() + 86400000,
+          estimatedBudget: '',
+          internalPartCost: '',
+          usedSparePartId: '',
+          paymentStatus: 'PENDIENTE',
+          advancePaymentAmount: '',
+          unlockPinOrPassword: '',
+          unlockPattern: [],
+          receptionCheck: defaultReceptionCheck(),
+          labels: [],
+          repairNotes: '',
+          ownershipDeclared: true,
+          clientSignatureBase64: ''
+        };
+      }
+      render();
+      return;
+    }
+
+    if (step.prepareStep === 'open_tracking_link_or_btn' && state.orders.length > 0) {
+      ui.activeTab = 'orders';
+      ui.editingOrderId = null;
+      ui.selectedOrderId = state.orders[0].id;
+      render();
+      return;
+    }
+
+    ui.editingOrderId = null;
+    ui.selectedOrderId = null;
+    if (step.tab) {
+      ui.activeTab = step.tab;
+    }
+    if (step.inventorySubTab) {
+      ui.inventorySubTab = step.inventorySubTab;
+    }
+    if (step.guidesSubTab) {
+      ui.guidesSubTab = step.guidesSubTab;
+    }
+    if (step.reportsSubTab) {
+      ui.reportsSubTab = step.reportsSubTab;
+    }
+    render();
+  }
+
+  function positionSpotlightElements(step) {
+    if (!spotlightTourState.active) return;
+    const rootEl = document.getElementById('spotlight-tour-root');
+    const blockerEl = document.getElementById('spotlight-click-blocker');
+    const holeEl = document.getElementById('spotlight-hole');
+    const popoverEl = document.getElementById('spotlight-popover');
+    if (!rootEl || !blockerEl || !holeEl || !popoverEl) return;
+
+    const targetEl = resolveVisibleSpotlightElement(step && step.selectors);
+    const popRect = popoverEl.getBoundingClientRect();
+    const vw = window.innerWidth || document.documentElement.clientWidth || 390;
+    const vh = window.innerHeight || document.documentElement.clientHeight || 800;
+
+    if (!targetEl) {
+      holeEl.style.display = 'none';
+      blockerEl.classList.add('dimmed-fallback');
+      popoverEl.style.left = `${Math.max(12, Math.round((vw - popRect.width) / 2))}px`;
+      popoverEl.style.top = `${Math.max(16, Math.round((vh - popRect.height) / 2))}px`;
+      return;
+    }
+
+    blockerEl.classList.remove('dimmed-fallback');
+    holeEl.style.display = 'block';
+
+    const rect = targetEl.getBoundingClientRect();
+    const pad = 8;
+    const hLeft = Math.max(4, Math.round(rect.left - pad));
+    const hTop = Math.max(4, Math.round(rect.top - pad));
+    const hWidth = Math.min(vw - hLeft - 4, Math.max(36, Math.round(rect.width + pad * 2)));
+    const hHeight = Math.min(vh - hTop - 4, Math.max(32, Math.round(rect.height + pad * 2)));
+
+    holeEl.style.left = `${hLeft}px`;
+    holeEl.style.top = `${hTop}px`;
+    holeEl.style.width = `${hWidth}px`;
+    holeEl.style.height = `${hHeight}px`;
+
+    const hBottom = hTop + hHeight;
+    const spaceBelow = vh - hBottom - 16;
+    const spaceAbove = hTop - 16;
+    let pTop;
+    if (spaceBelow >= popRect.height || spaceBelow >= spaceAbove) {
+      pTop = Math.min(vh - popRect.height - 12, hBottom + 12);
+    } else {
+      pTop = Math.max(12, hTop - popRect.height - 12);
+    }
+    pTop = Math.max(12, Math.min(vh - popRect.height - 12, Math.round(pTop)));
+
+    const centerX = hLeft + hWidth / 2;
+    let pLeft = Math.round(centerX - popRect.width / 2);
+    pLeft = Math.max(12, Math.min(vw - popRect.width - 12, pLeft));
+
+    popoverEl.style.left = `${pLeft}px`;
+    popoverEl.style.top = `${pTop}px`;
+  }
+
+  function renderSpotlightTourStep() {
+    const steps = spotlightTourState.steps;
+    if (!steps || !steps.length) {
+      closeSpotlightTour();
+      return;
+    }
+    const idx = Math.max(0, Math.min(steps.length - 1, spotlightTourState.stepIdx));
+    spotlightTourState.stepIdx = idx;
+    const step = steps[idx];
+    const isFirst = idx === 0;
+    const isLast = idx === steps.length - 1;
+
+    navigateForSpotlightStep(step);
+
+    const pillEl = document.getElementById('spotlight-step-pill');
+    const bodyEl = document.getElementById('spotlight-popover-body');
+    const dotsEl = document.getElementById('spotlight-dots');
+    const footerEl = document.getElementById('spotlight-popover-footer');
+    if (!pillEl || !bodyEl || !dotsEl || !footerEl) return;
+
+    pillEl.textContent = `Paso ${idx + 1} de ${steps.length}`;
+    bodyEl.innerHTML = `
+      <span class="badge ${spotlightTourState.mode === 'whats_new' ? 'badge-listo' : 'badge-diagnostico'}" style="align-self:flex-start;">
+        ${escapeHtml(step.badge || '')}
+      </span>
+      <h3 id="spotlight-title" class="spotlight-title">${escapeHtml(step.title || '')}</h3>
+      <p class="spotlight-desc">${escapeHtml(step.description || '')}</p>
+    `;
+
+    dotsEl.innerHTML = steps
+      .map(
+        (_s, i) =>
+          `<button type="button" class="onboarding-dot ${i === idx ? 'active' : ''}" data-spot-dot="${i}" aria-label="Paso ${i + 1}"></button>`
+      )
+      .join('');
+
+    dotsEl.querySelectorAll('[data-spot-dot]').forEach((dot) => {
+      dot.addEventListener('click', () => {
+        spotlightTourState.stepIdx = Number(dot.getAttribute('data-spot-dot'));
+        renderSpotlightTourStep();
+      });
+    });
+
+    footerEl.innerHTML = `
+      ${!isFirst ? '<button type="button" class="btn btn-outline" id="spotlight-prev-btn" style="flex:1;">← Anterior</button>' : ''}
+      ${
+        !isLast
+          ? '<button type="button" class="btn btn-primary" id="spotlight-next-btn" style="flex:1.4;">Siguiente →</button>'
+          : '<button type="button" class="btn btn-emerald" id="spotlight-finish-btn" style="flex:1.5;">¡Finalizar!</button>'
+      }
+    `;
+
+    const prevBtn = document.getElementById('spotlight-prev-btn');
+    if (prevBtn) {
+      prevBtn.addEventListener('click', () => {
+        if (spotlightTourState.stepIdx > 0) {
+          spotlightTourState.stepIdx -= 1;
+          renderSpotlightTourStep();
         }
       });
     }
+    const nextBtn = document.getElementById('spotlight-next-btn');
+    if (nextBtn) {
+      nextBtn.addEventListener('click', () => {
+        if (spotlightTourState.stepIdx < steps.length - 1) {
+          spotlightTourState.stepIdx += 1;
+          renderSpotlightTourStep();
+        }
+      });
+    }
+    const finishBtn = document.getElementById('spotlight-finish-btn');
+    if (finishBtn) {
+      finishBtn.addEventListener('click', closeSpotlightTour);
+    }
 
-    renderTourModal();
+    const targetEl = resolveVisibleSpotlightElement(step.selectors);
+    if (targetEl && typeof targetEl.scrollIntoView === 'function') {
+      try {
+        targetEl.scrollIntoView({ behavior: 'auto', block: 'center', inline: 'nearest' });
+      } catch (_e) {
+        targetEl.scrollIntoView();
+      }
+    }
+
+    requestAnimationFrame(() => {
+      positionSpotlightElements(step);
+      setTimeout(() => positionSpotlightElements(step), 80);
+    });
+  }
+
+  function closeSpotlightTour() {
+    if (spotlightTourState.mode === 'full') {
+      markTutorialCompleted();
+    }
+    saveLastSeenVersion(APP_VERSION);
+    spotlightTourState.active = false;
+    cleanupSpotlightTemporaryViews();
+    const rootEl = document.getElementById('spotlight-tour-root');
+    if (rootEl) rootEl.classList.add('hidden');
+    ui.activeTab = 'orders';
+    ui.selectedOrderId = null;
+    ui.editingOrderId = null;
+    render();
+  }
+
+  function startSpotlightTour(mode, startIdx) {
+    const resolvedMode = mode === 'whats_new' ? 'whats_new' : 'full';
+    const steps =
+      resolvedMode === 'whats_new'
+        ? buildWhatsNewReport(APP_VERSION).tourSteps
+        : FULL_SPOTLIGHT_TOUR_STEPS;
+    if (!steps || !steps.length) return;
+
+    closeModal();
+    spotlightTourState.active = true;
+    spotlightTourState.mode = resolvedMode;
+    spotlightTourState.steps = steps;
+    spotlightTourState.stepIdx = Math.max(0, Math.min(steps.length - 1, startIdx || 0));
+
+    if (!spotlightTourState.resizeBound) {
+      spotlightTourState.resizeBound = true;
+      const skipBtn = document.getElementById('spotlight-skip-btn');
+      if (skipBtn) skipBtn.addEventListener('click', closeSpotlightTour);
+      window.addEventListener('resize', () => {
+        if (spotlightTourState.active) {
+          positionSpotlightElements(spotlightTourState.steps[spotlightTourState.stepIdx]);
+        }
+      });
+      window.addEventListener(
+        'scroll',
+        () => {
+          if (spotlightTourState.active) {
+            positionSpotlightElements(spotlightTourState.steps[spotlightTourState.stepIdx]);
+          }
+        },
+        true
+      );
+    }
+
+    const rootEl = document.getElementById('spotlight-tour-root');
+    if (rootEl) rootEl.classList.remove('hidden');
+    renderSpotlightTourStep();
+  }
+
+  function openWhatsNewTour(report, startIdx) {
+    startSpotlightTour('whats_new', startIdx || 0);
   }
 
   async function openAdminReportsModal() {
@@ -8474,7 +8866,7 @@
 
     if (!initialTrackingRoute.isTrackingRoute) {
       if (!isTutorialCompleted()) {
-        openOnboardingTutorial(0);
+        startSpotlightTour('full', 0);
       } else if (shouldShowWhatsNewOnStartup(APP_VERSION, getLastSeenVersion(), true)) {
         openWhatsNewModal();
       }

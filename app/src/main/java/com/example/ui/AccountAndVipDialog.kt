@@ -164,6 +164,7 @@ fun AccountVipTopBarPill(
             .heightIn(min = 36.dp)
             .clip(RoundedCornerShape(999.dp))
             .clickable(onClick = onClick)
+            .spotlightTarget(com.example.model.SpotlightTargetId.TOPBAR_ACCOUNT_VIP_PILL)
             .testTag("topbar_account_vip_button")
     ) {
         Row(

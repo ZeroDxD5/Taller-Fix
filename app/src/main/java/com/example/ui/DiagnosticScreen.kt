@@ -146,6 +146,7 @@ fun DiagnosticScreen(
     isLoggedIn: Boolean = false,
     isVipActive: Boolean = false,
     onOpenAccountVipClick: (() -> Unit)? = null,
+    tourFocusHardwareTrigger: Int = 0,
     bottomBar: @Composable () -> Unit = {}
 ) {
     var showFrpRecoveryTab by remember(uiState.orderContextCode) { mutableStateOf(false) }
@@ -154,6 +155,15 @@ fun DiagnosticScreen(
     var pendingDeleteTip by remember { mutableStateOf<TechnicianTip?>(null) }
     var showAllCategoriesDialog by remember { mutableStateOf(false) }
     var showHardwareTestHub by remember { mutableStateOf(false) }
+
+    val listState = rememberLazyListState()
+    LaunchedEffect(tourFocusHardwareTrigger) {
+        if (tourFocusHardwareTrigger > 0) {
+            showHardwareTestHub = false
+            showFrpRecoveryTab = false
+            listState.animateScrollToItem(0)
+        }
+    }
 
     val categoryRowState = rememberLazyListState()
     LaunchedEffect(uiState.selectedCategory) {
@@ -304,6 +314,7 @@ fun DiagnosticScreen(
             contentAlignment = Alignment.TopCenter
         ) {
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxSize()
                     .widthIn(max = 720.dp),
@@ -457,6 +468,7 @@ fun DiagnosticScreen(
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
+                            .spotlightTarget(com.example.model.SpotlightTargetId.DIAGNOSTIC_HARDWARE_TEST_CARD)
                             .testTag("diag_hardware_test_card")
                     ) {
                         Row(

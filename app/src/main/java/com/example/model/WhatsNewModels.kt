@@ -17,6 +17,38 @@ enum class WhatsNewNavigationTarget {
     ACCOUNT_VIP
 }
 
+enum class SpotlightTargetId {
+    DASHBOARD_NEW_ORDER_FAB,
+    DASHBOARD_SEARCH_AND_FILTERS,
+    DASHBOARD_BUDGET_CALCULATOR,
+    NEW_ORDER_SIGNATURE_CARD,
+    ORDER_DETAIL_PUBLIC_TRACKING,
+    INVENTORY_ADD_PART_FAB,
+    INVENTORY_TARIFARIO_SUBTAB,
+    DIAGNOSTIC_HARDWARE_TEST_CARD,
+    REPORTS_CASHFLOW_TAB,
+    TOPBAR_ACCOUNT_VIP_PILL,
+    TOPBAR_SETTINGS_BUTTON
+}
+
+enum class GuidedTourMode(val title: String) {
+    FULL_APP("Tour Completo de TallerFix"),
+    WHATS_NEW("Recorrido de Novedades")
+}
+
+data class SpotlightTourStep(
+    val id: String,
+    val badge: String,
+    val title: String,
+    val description: String,
+    val screenTarget: WhatsNewNavigationTarget,
+    val spotlightTarget: SpotlightTargetId,
+    val inventorySubTab: String? = null,
+    val reportsSubTab: String? = null,
+    val openOrderDetailIfAvailable: Boolean = false,
+    val openNewOrderForTour: Boolean = false
+)
+
 data class WhatsNewLocationChange(
     val title: String,
     val fromLocation: String,
@@ -29,7 +61,8 @@ data class WhatsNewTourStep(
     val title: String,
     val description: String,
     val target: WhatsNewNavigationTarget? = null,
-    val targetLabel: String = ""
+    val targetLabel: String = "",
+    val spotlightTarget: SpotlightTargetId? = null
 )
 
 data class WhatsNewVersionNotes(
@@ -47,8 +80,223 @@ data class ParsedReleaseNotes(
     val locationChanges: List<WhatsNewLocationChange>
 )
 
+object GuidedTourCatalog {
+    val fullTourSteps: List<SpotlightTourStep> = listOf(
+        SpotlightTourStep(
+            id = "full_new_order",
+            badge = "1 · Recepción",
+            title = "Crear Orden de Reparación",
+            description = "Toca \"+ Nueva orden\" para registrar un equipo con código único ORD-XXXX, checklist de recepción, patrón táctil 3x3, fotos y declaración de propiedad.",
+            screenTarget = WhatsNewNavigationTarget.ORDERS,
+            spotlightTarget = SpotlightTargetId.DASHBOARD_NEW_ORDER_FAB
+        ),
+        SpotlightTourStep(
+            id = "full_status_whatsapp",
+            badge = "2 · Seguimiento y Avisos",
+            title = "Estados y Avisos por WhatsApp",
+            description = "Usa el buscador y los filtros rápidos para encontrar órdenes por cliente, modelo o código. Al abrir una orden puedes cambiar su estado y avisar por WhatsApp en un toque.",
+            screenTarget = WhatsNewNavigationTarget.ORDERS,
+            spotlightTarget = SpotlightTargetId.DASHBOARD_SEARCH_AND_FILTERS
+        ),
+        SpotlightTourStep(
+            id = "full_budget_calculator",
+            badge = "3 · Presupuestos",
+            title = "Calculadora de Cuotas y Comisiones",
+            description = "Calcula el precio final para Efectivo, Transferencia, Débito, Mercado Pago o 3, 6 y 12 cuotas absorbiendo las comisiones sin perder tu ganancia neta.",
+            screenTarget = WhatsNewNavigationTarget.ORDERS,
+            spotlightTarget = SpotlightTargetId.DASHBOARD_BUDGET_CALCULATOR
+        ),
+        SpotlightTourStep(
+            id = "full_client_signature",
+            badge = "4 · Conformidad PDF",
+            title = "Firma Digital del Cliente",
+            description = "Al recibir o entregar un equipo, el cliente firma con el dedo sobre la pantalla. La firma se guarda en la nube y sale impresa automáticamente en el comprobante PDF.",
+            screenTarget = WhatsNewNavigationTarget.ORDERS,
+            spotlightTarget = SpotlightTargetId.NEW_ORDER_SIGNATURE_CARD,
+            openNewOrderForTour = true
+        ),
+        SpotlightTourStep(
+            id = "full_public_tracking",
+            badge = "5 · Modo Mostrador",
+            title = "Seguimiento Público para el Cliente",
+            description = "Cada orden genera un link de seguimiento único. Compártelo por WhatsApp para que tu cliente consulte el estado de su reparación sin iniciar sesión ni ver datos internos.",
+            screenTarget = WhatsNewNavigationTarget.ORDERS,
+            spotlightTarget = SpotlightTargetId.ORDER_DETAIL_PUBLIC_TRACKING,
+            openOrderDetailIfAvailable = true
+        ),
+        SpotlightTourStep(
+            id = "full_inventory_stock",
+            badge = "6 · Repuestos",
+            title = "Control de Stock de Repuestos",
+            description = "Carga módulos, baterías y pines con su costo unitario. TallerFix te avisa cuando queda 1 o 0 unidades y descuenta el repuesto al vincularlo a una orden.",
+            screenTarget = WhatsNewNavigationTarget.INVENTORY,
+            spotlightTarget = SpotlightTargetId.INVENTORY_ADD_PART_FAB,
+            inventorySubTab = "STOCK"
+        ),
+        SpotlightTourStep(
+            id = "full_tarifario",
+            badge = "7 · Tarifario",
+            title = "Tarifario de Precios y Ajuste %",
+            description = "Guarda tus precios estándar por reparación y actualízalos todos juntos con un porcentaje masivo cuando cambian los costos de repuestos.",
+            screenTarget = WhatsNewNavigationTarget.INVENTORY,
+            spotlightTarget = SpotlightTargetId.INVENTORY_TARIFARIO_SUBTAB,
+            inventorySubTab = "TARIFARIO"
+        ),
+        SpotlightTourStep(
+            id = "full_hardware_test",
+            badge = "8 · Diagnóstico",
+            title = "Test de Hardware y Guías Técnicas",
+            description = "Prueba pantalla, táctil, vibración, parlantes y micrófono en el mostrador con el Test de Hardware integrado, además de consultar guías offline paso a paso.",
+            screenTarget = WhatsNewNavigationTarget.DIAGNOSTIC,
+            spotlightTarget = SpotlightTargetId.DIAGNOSTIC_HARDWARE_TEST_CARD
+        ),
+        SpotlightTourStep(
+            id = "full_cashflow_reports",
+            badge = "9 · Finanzas",
+            title = "Caja, Gastos y Reportes",
+            description = "Registra ingresos extra y gastos del taller en Caja y Gastos para ver tu saldo real, y revisa estadísticas mensuales Top 5 y reportes PDF en Reportes.",
+            screenTarget = WhatsNewNavigationTarget.REPORTS,
+            spotlightTarget = SpotlightTargetId.REPORTS_CASHFLOW_TAB,
+            reportsSubTab = "CASHFLOW"
+        ),
+        SpotlightTourStep(
+            id = "full_cloud_vip",
+            badge = "10 · Nube y VIP",
+            title = "Respaldo en la Nube y Prueba VIP",
+            description = "Desde aquí creas tu cuenta TallerFix para sincronizar órdenes en la nube, activar tu prueba gratuita VIP de 15 días o ingresar tu código de licencia.",
+            screenTarget = WhatsNewNavigationTarget.ORDERS,
+            spotlightTarget = SpotlightTargetId.TOPBAR_ACCOUNT_VIP_PILL
+        ),
+        SpotlightTourStep(
+            id = "full_settings",
+            badge = "11 · Ajustes",
+            title = "Ajustes, Respaldos y Soporte",
+            description = "En Ajustes exportas o restauras copias locales (.json), configuras recordatorios de entrega, reportas fallas y puedes reiniciar este Tour Guiado cuando quieras.",
+            screenTarget = WhatsNewNavigationTarget.ORDERS,
+            spotlightTarget = SpotlightTargetId.TOPBAR_SETTINGS_BUTTON
+        )
+    )
+
+    val whatsNewTourSteps: List<SpotlightTourStep> = listOf(
+        SpotlightTourStep(
+            id = "wn_public_tracking",
+            badge = "Novedad 1 · Mostrador",
+            title = "Seguimiento Público para Clientes",
+            description = "Ahora cada orden incluye un link público de seguimiento para compartir por WhatsApp. Tu cliente consulta el progreso en tiempo real sin iniciar sesión.",
+            screenTarget = WhatsNewNavigationTarget.ORDERS,
+            spotlightTarget = SpotlightTargetId.ORDER_DETAIL_PUBLIC_TRACKING,
+            openOrderDetailIfAvailable = true
+        ),
+        SpotlightTourStep(
+            id = "wn_client_signature",
+            badge = "Novedad 2 · Firma PDF",
+            title = "Firma Digital del Cliente en Pantalla",
+            description = "Captura la firma del cliente con el dedo al crear o entregar la orden. Se guarda en la nube y queda impresa automáticamente dentro del comprobante PDF.",
+            screenTarget = WhatsNewNavigationTarget.ORDERS,
+            spotlightTarget = SpotlightTargetId.NEW_ORDER_SIGNATURE_CARD,
+            openNewOrderForTour = true
+        ),
+        SpotlightTourStep(
+            id = "wn_budget_calculator",
+            badge = "Novedad 3 · Cuotas",
+            title = "Calculadora Rápida de Presupuestos",
+            description = "Calcula precios con comisión de Mercado Pago, débito o 3, 6 y 12 cuotas al instante, envía el presupuesto por WhatsApp o crea la orden con un toque.",
+            screenTarget = WhatsNewNavigationTarget.ORDERS,
+            spotlightTarget = SpotlightTargetId.DASHBOARD_BUDGET_CALCULATOR
+        ),
+        SpotlightTourStep(
+            id = "wn_vip_trial",
+            badge = "Novedad 4 · 15 Días VIP",
+            title = "Prueba Gratuita VIP y Cuenta Nube",
+            description = "Los equipos nuevos reciben 15 días de prueba VIP automática para probar respaldo en la nube, reportes y comparador de repuestos sin límites.",
+            screenTarget = WhatsNewNavigationTarget.ORDERS,
+            spotlightTarget = SpotlightTargetId.TOPBAR_ACCOUNT_VIP_PILL
+        ),
+        SpotlightTourStep(
+            id = "wn_settings_tour",
+            badge = "Novedad 5 · Ayuda",
+            title = "Tour Completo y Soporte en Ajustes",
+            description = "Cuando quieras repasar toda la app con este spotlight interactivo, abre Ajustes y toca \"Iniciar Tour Guiado Completo\".",
+            screenTarget = WhatsNewNavigationTarget.ORDERS,
+            spotlightTarget = SpotlightTargetId.TOPBAR_SETTINGS_BUTTON
+        )
+    )
+}
+
 object WorkshopChangelog {
     val entries: List<WhatsNewVersionNotes> = listOf(
+        WhatsNewVersionNotes(
+            version = "1.6.0",
+            headline = "Tour interactivo con Spotlight, Seguimiento Público, Firma Digital PDF y Calculadora de Cuotas",
+            fixes = listOf(
+                "Tutorial reemplazado por un Tour Guiado Interactivo real con spotlight que resalta cada botón en su pantalla.",
+                "Consultas REST a Supabase unificadas siempre con Anon Key fija y lectura segura de firma_base64.",
+                "Sincronización más estable entre la app nativa Android y la versión Web/PWA."
+            ),
+            features = listOf(
+                "Tour Guiado Interactivo (Spotlight) completo para toda la app y recorrido rápido post-actualización.",
+                "Modo Mostrador / Seguimiento Público: link único por orden para que el cliente consulte su reparación sin iniciar sesión.",
+                "Firma Digital del cliente en pantalla (recepción y entrega), guardada en la nube e incrustada en el PDF.",
+                "Calculadora Rápida de Presupuestos y Cuotas (Efectivo, Débito, MP y 3/6/12 cuotas sin perder margen).",
+                "Prueba Gratuita VIP automática de 15 días anti-reinicio vinculada al dispositivo."
+            ),
+            locationChanges = listOf(
+                WhatsNewLocationChange(
+                    title = "Tour Guiado Completo (Spotlight)",
+                    fromLocation = "Modal estático de bienvenida",
+                    toLocation = "Ajustes → Iniciar Tour Guiado Completo",
+                    target = WhatsNewNavigationTarget.SETTINGS_FEEDBACK
+                ),
+                WhatsNewLocationChange(
+                    title = "Calculadora de Presupuestos y Cuotas",
+                    fromLocation = "Cálculo manual",
+                    toLocation = "Inicio (Órdenes) y Reportes → Calculadora de Presupuestos",
+                    target = WhatsNewNavigationTarget.ORDERS
+                )
+            ),
+            tourSteps = listOf(
+                WhatsNewTourStep(
+                    badge = "Novedad 1 · Mostrador",
+                    title = "Seguimiento Público para Clientes",
+                    description = "Comparte el link único de cada orden por WhatsApp para que tu cliente consulte el estado sin iniciar sesión.",
+                    target = WhatsNewNavigationTarget.ORDERS,
+                    targetLabel = "Ir a Órdenes",
+                    spotlightTarget = SpotlightTargetId.ORDER_DETAIL_PUBLIC_TRACKING
+                ),
+                WhatsNewTourStep(
+                    badge = "Novedad 2 · Firma PDF",
+                    title = "Firma Digital del Cliente",
+                    description = "Captura la firma táctil en recepción o entrega para guardarla en la nube e imprimirla en el PDF.",
+                    target = WhatsNewNavigationTarget.ORDERS,
+                    targetLabel = "Crear orden",
+                    spotlightTarget = SpotlightTargetId.NEW_ORDER_SIGNATURE_CARD
+                ),
+                WhatsNewTourStep(
+                    badge = "Novedad 3 · Cuotas",
+                    title = "Calculadora de Presupuestos y Cuotas",
+                    description = "Calcula recargos de tarjetas y cuotas sin perder margen y envía la cotización por WhatsApp.",
+                    target = WhatsNewNavigationTarget.ORDERS,
+                    targetLabel = "Abrir calculadora",
+                    spotlightTarget = SpotlightTargetId.DASHBOARD_BUDGET_CALCULATOR
+                ),
+                WhatsNewTourStep(
+                    badge = "Novedad 4 · 15 Días VIP",
+                    title = "Prueba VIP Gratuita y Nube",
+                    description = "Disfruta 15 días VIP automáticos y sincroniza tus reparaciones con la nube.",
+                    target = WhatsNewNavigationTarget.ACCOUNT_VIP,
+                    targetLabel = "Abrir Mi Cuenta / VIP",
+                    spotlightTarget = SpotlightTargetId.TOPBAR_ACCOUNT_VIP_PILL
+                ),
+                WhatsNewTourStep(
+                    badge = "Novedad 5 · Ayuda",
+                    title = "Tour Interactivo y Soporte",
+                    description = "Inicia el Tour Guiado Completo cuando quieras o envía reportes desde Ajustes.",
+                    target = WhatsNewNavigationTarget.SETTINGS_FEEDBACK,
+                    targetLabel = "Ir a Ajustes",
+                    spotlightTarget = SpotlightTargetId.TOPBAR_SETTINGS_BUTTON
+                )
+            )
+        ),
         WhatsNewVersionNotes(
             version = "1.5.0",
             headline = "Mayor estabilidad en la nube, soporte directo y novedades guiadas",

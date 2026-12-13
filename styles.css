@@ -1883,4 +1883,144 @@ textarea {
   border-color: var(--primary);
 }
 
+/* ==================== Interactive Spotlight Tour ==================== */
+.spotlight-root {
+  position: fixed;
+  inset: 0;
+  z-index: 9500;
+  pointer-events: auto;
+}
+
+.spotlight-root.hidden {
+  display: none;
+}
+
+.spotlight-click-blocker {
+  position: fixed;
+  inset: 0;
+  background: transparent;
+  pointer-events: auto;
+}
+
+.spotlight-click-blocker.dimmed-fallback {
+  background: rgba(15, 23, 42, 0.78);
+}
+
+.spotlight-hole {
+  position: fixed;
+  border-radius: 14px;
+  pointer-events: none;
+  box-shadow:
+    0 0 0 9999px rgba(15, 23, 42, 0.78),
+    0 0 0 3px #38BDF8,
+    0 0 26px rgba(56, 189, 248, 0.78);
+  transition:
+    top 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    left 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    width 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    height 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: spotlightPulse 1.8s ease-in-out infinite;
+}
+
+@keyframes spotlightPulse {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 9999px rgba(15, 23, 42, 0.78),
+      0 0 0 3px #38BDF8,
+      0 0 18px rgba(56, 189, 248, 0.65);
+  }
+  50% {
+    box-shadow:
+      0 0 0 9999px rgba(15, 23, 42, 0.78),
+      0 0 0 5px #7DD3FC,
+      0 0 30px rgba(56, 189, 248, 0.95);
+  }
+}
+
+.spotlight-popover {
+  position: fixed;
+  z-index: 9502;
+  width: min(420px, calc(100vw - 24px));
+  background: var(--surface);
+  border-radius: 18px;
+  border: 1.5px solid #38BDF8;
+  box-shadow: 0 22px 54px rgba(15, 23, 42, 0.44);
+  overflow: hidden;
+  pointer-events: auto;
+  transition: top 0.22s ease, left 0.22s ease;
+}
+
+.spotlight-popover-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  background: linear-gradient(135deg, #0F172A 0%, #1D4ED8 100%);
+  color: #FFFFFF;
+}
+
+.spotlight-step-pill {
+  font-size: 0.8rem;
+  font-weight: 800;
+  background: rgba(255, 255, 255, 0.18);
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+
+.spotlight-skip-btn {
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  color: #FFFFFF;
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 5px 10px;
+  border-radius: 10px;
+  cursor: pointer;
+  min-height: 36px;
+}
+
+.spotlight-skip-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.spotlight-popover-body {
+  padding: 14px 16px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.spotlight-title {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.spotlight-desc {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.48;
+  color: var(--ink-muted);
+}
+
+.spotlight-dots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 0 14px 10px;
+}
+
+.spotlight-popover-footer {
+  display: flex;
+  gap: 10px;
+  padding: 10px 14px 14px;
+  background: var(--surface-alt);
+  border-top: 1px solid var(--border);
+}
+
+
 
