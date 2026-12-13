@@ -26,6 +26,7 @@ enum class SpotlightTargetId {
     INVENTORY_ADD_PART_FAB,
     INVENTORY_TARIFARIO_SUBTAB,
     DIAGNOSTIC_HARDWARE_TEST_CARD,
+    DIAGNOSTIC_CODES_IMEI_SECTION,
     REPORTS_CASHFLOW_TAB,
     TOPBAR_ACCOUNT_VIP_PILL,
     TOPBAR_SETTINGS_BUTTON
@@ -44,6 +45,7 @@ data class SpotlightTourStep(
     val screenTarget: WhatsNewNavigationTarget,
     val spotlightTarget: SpotlightTargetId,
     val inventorySubTab: String? = null,
+    val diagnosticSubTab: String? = null,
     val reportsSubTab: String? = null,
     val openOrderDetailIfAvailable: Boolean = false,
     val openNewOrderForTour: Boolean = false
@@ -148,11 +150,21 @@ object GuidedTourCatalog {
             title = "Test de Hardware y Guías Técnicas",
             description = "Prueba pantalla, táctil, vibración, parlantes y micrófono en el mostrador con el Test de Hardware integrado, además de consultar guías offline paso a paso.",
             screenTarget = WhatsNewNavigationTarget.DIAGNOSTIC,
-            spotlightTarget = SpotlightTargetId.DIAGNOSTIC_HARDWARE_TEST_CARD
+            spotlightTarget = SpotlightTargetId.DIAGNOSTIC_HARDWARE_TEST_CARD,
+            diagnosticSubTab = "GUIDES"
+        ),
+        SpotlightTourStep(
+            id = "full_codes_imei",
+            badge = "9 · Códigos e IMEI",
+            title = "Códigos Secretos e IMEI (ENACOM)",
+            description = "Busca códigos de test hardware, batería o menú ingeniero por marca (Samsung, Motorola, Xiaomi, iPhone) para copiar o marcar directo, y valida IMEI de 15 dígitos con Luhn antes de consultar en ENACOM.",
+            screenTarget = WhatsNewNavigationTarget.DIAGNOSTIC,
+            spotlightTarget = SpotlightTargetId.DIAGNOSTIC_CODES_IMEI_SECTION,
+            diagnosticSubTab = "CODES_IMEI"
         ),
         SpotlightTourStep(
             id = "full_cashflow_reports",
-            badge = "9 · Finanzas",
+            badge = "10 · Finanzas",
             title = "Caja, Gastos y Reportes",
             description = "Registra ingresos extra y gastos del taller en Caja y Gastos para ver tu saldo real, y revisa estadísticas mensuales Top 5 y reportes PDF en Reportes.",
             screenTarget = WhatsNewNavigationTarget.REPORTS,
@@ -161,7 +173,7 @@ object GuidedTourCatalog {
         ),
         SpotlightTourStep(
             id = "full_cloud_vip",
-            badge = "10 · Nube y VIP",
+            badge = "11 · Nube y VIP",
             title = "Respaldo en la Nube y Prueba VIP",
             description = "Desde aquí creas tu cuenta TallerFix para sincronizar órdenes en la nube, activar tu prueba gratuita VIP de 15 días o ingresar tu código de licencia.",
             screenTarget = WhatsNewNavigationTarget.ORDERS,
@@ -169,7 +181,7 @@ object GuidedTourCatalog {
         ),
         SpotlightTourStep(
             id = "full_settings",
-            badge = "11 · Ajustes",
+            badge = "12 · Ajustes",
             title = "Ajustes, Respaldos y Soporte",
             description = "En Ajustes exportas o restauras copias locales (.json), configuras recordatorios de entrega, reportas fallas y puedes reiniciar este Tour Guiado cuando quieras.",
             screenTarget = WhatsNewNavigationTarget.ORDERS,
@@ -179,8 +191,17 @@ object GuidedTourCatalog {
 
     val whatsNewTourSteps: List<SpotlightTourStep> = listOf(
         SpotlightTourStep(
+            id = "wn_codes_imei",
+            badge = "Novedad 1 · Códigos e IMEI",
+            title = "Códigos Secretos e IMEI (ENACOM)",
+            description = "Nuevo directorio por marca para copiar o marcar códigos de taller con ACTION_DIAL, más validador Luhn de 15 dígitos con acceso directo a ENACOM Argentina.",
+            screenTarget = WhatsNewNavigationTarget.DIAGNOSTIC,
+            spotlightTarget = SpotlightTargetId.DIAGNOSTIC_CODES_IMEI_SECTION,
+            diagnosticSubTab = "CODES_IMEI"
+        ),
+        SpotlightTourStep(
             id = "wn_public_tracking",
-            badge = "Novedad 1 · Mostrador",
+            badge = "Novedad 2 · Mostrador",
             title = "Seguimiento Público para Clientes",
             description = "Ahora cada orden incluye un link público de seguimiento para compartir por WhatsApp. Tu cliente consulta el progreso en tiempo real sin iniciar sesión.",
             screenTarget = WhatsNewNavigationTarget.ORDERS,
@@ -189,7 +210,7 @@ object GuidedTourCatalog {
         ),
         SpotlightTourStep(
             id = "wn_client_signature",
-            badge = "Novedad 2 · Firma PDF",
+            badge = "Novedad 3 · Firma PDF",
             title = "Firma Digital del Cliente en Pantalla",
             description = "Captura la firma del cliente con el dedo al crear o entregar la orden. Se guarda en la nube y queda impresa automáticamente dentro del comprobante PDF.",
             screenTarget = WhatsNewNavigationTarget.ORDERS,
@@ -198,7 +219,7 @@ object GuidedTourCatalog {
         ),
         SpotlightTourStep(
             id = "wn_budget_calculator",
-            badge = "Novedad 3 · Cuotas",
+            badge = "Novedad 4 · Cuotas",
             title = "Calculadora Rápida de Presupuestos",
             description = "Calcula precios con comisión de Mercado Pago, débito o 3, 6 y 12 cuotas al instante, envía el presupuesto por WhatsApp o crea la orden con un toque.",
             screenTarget = WhatsNewNavigationTarget.ORDERS,
@@ -206,7 +227,7 @@ object GuidedTourCatalog {
         ),
         SpotlightTourStep(
             id = "wn_vip_trial",
-            badge = "Novedad 4 · 15 Días VIP",
+            badge = "Novedad 5 · 15 Días VIP",
             title = "Prueba Gratuita VIP y Cuenta Nube",
             description = "Los equipos nuevos reciben 15 días de prueba VIP automática para probar respaldo en la nube, reportes y comparador de repuestos sin límites.",
             screenTarget = WhatsNewNavigationTarget.ORDERS,
@@ -214,7 +235,7 @@ object GuidedTourCatalog {
         ),
         SpotlightTourStep(
             id = "wn_settings_tour",
-            badge = "Novedad 5 · Ayuda",
+            badge = "Novedad 6 · Ayuda",
             title = "Tour Completo y Soporte en Ajustes",
             description = "Cuando quieras repasar toda la app con este spotlight interactivo, abre Ajustes y toca \"Iniciar Tour Guiado Completo\".",
             screenTarget = WhatsNewNavigationTarget.ORDERS,
@@ -225,6 +246,62 @@ object GuidedTourCatalog {
 
 object WorkshopChangelog {
     val entries: List<WhatsNewVersionNotes> = listOf(
+        WhatsNewVersionNotes(
+            version = "1.7.0",
+            headline = "Nuevo directorio de Códigos Secretos por marca y Verificador Rápido de IMEI (ENACOM)",
+            fixes = listOf(
+                "Acceso unificado dentro de Guía de Diagnóstico para herramientas de hardware, recuperación FRP y códigos técnicos.",
+                "Tour Guiado Spotlight actualizado con navegación directa a Códigos Secretos e IMEI."
+            ),
+            features = listOf(
+                "Directorio de Códigos Secretos de Taller organizado por Samsung, Motorola, Xiaomi/Redmi/POCO, iPhone y Universal con buscador instantáneo.",
+                "Botones rápidos para copiar código o abrir el marcador del teléfono (ACTION_DIAL) con advertencia en códigos destructivos.",
+                "Verificador Rápido de IMEI (15 dígitos) con validación automática mediante algoritmo de Luhn y copia desde órdenes existentes.",
+                "Acceso directo 'Consultar en ENACOM Oficial' que copia el IMEI al portapapeles y abre enacom.gob.ar/imei."
+            ),
+            locationChanges = listOf(
+                WhatsNewLocationChange(
+                    title = "Códigos Secretos e IMEI (ENACOM)",
+                    fromLocation = "Búsqueda externa",
+                    toLocation = "Guía de Diagnóstico → Códigos / IMEI",
+                    target = WhatsNewNavigationTarget.DIAGNOSTIC
+                )
+            ),
+            tourSteps = listOf(
+                WhatsNewTourStep(
+                    badge = "Novedad 1 · Códigos e IMEI",
+                    title = "Códigos Secretos e IMEI (ENACOM)",
+                    description = "Busca códigos de diagnóstico por marca y valida IMEIs con Luhn antes de consultar en ENACOM Argentina.",
+                    target = WhatsNewNavigationTarget.DIAGNOSTIC,
+                    targetLabel = "Ir a Códigos e IMEI",
+                    spotlightTarget = SpotlightTargetId.DIAGNOSTIC_CODES_IMEI_SECTION
+                ),
+                WhatsNewTourStep(
+                    badge = "Novedad 2 · Mostrador",
+                    title = "Seguimiento Público para Clientes",
+                    description = "Comparte el link único de cada orden por WhatsApp para que tu cliente consulte el estado sin iniciar sesión.",
+                    target = WhatsNewNavigationTarget.ORDERS,
+                    targetLabel = "Ir a Órdenes",
+                    spotlightTarget = SpotlightTargetId.ORDER_DETAIL_PUBLIC_TRACKING
+                ),
+                WhatsNewTourStep(
+                    badge = "Novedad 3 · Firma PDF",
+                    title = "Firma Digital del Cliente",
+                    description = "Captura la firma táctil en recepción o entrega para guardarla en la nube e imprimirla en el PDF.",
+                    target = WhatsNewNavigationTarget.ORDERS,
+                    targetLabel = "Crear orden",
+                    spotlightTarget = SpotlightTargetId.NEW_ORDER_SIGNATURE_CARD
+                ),
+                WhatsNewTourStep(
+                    badge = "Novedad 4 · Cuotas",
+                    title = "Calculadora de Presupuestos y Cuotas",
+                    description = "Calcula recargos de tarjetas y cuotas sin perder margen y envía la cotización por WhatsApp.",
+                    target = WhatsNewNavigationTarget.ORDERS,
+                    targetLabel = "Abrir calculadora",
+                    spotlightTarget = SpotlightTargetId.DASHBOARD_BUDGET_CALCULATOR
+                )
+            )
+        ),
         WhatsNewVersionNotes(
             version = "1.6.0",
             headline = "Tour interactivo con Spotlight, Seguimiento Público, Firma Digital PDF y Calculadora de Cuotas",

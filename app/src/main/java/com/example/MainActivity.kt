@@ -74,6 +74,7 @@ import com.example.ui.BudgetCalculatorDialog
 import com.example.ui.ComparatorScreen
 import com.example.ui.DashboardScreen
 import com.example.ui.DiagnosticScreen
+import com.example.ui.DiagnosticSubTab
 import com.example.ui.InventoryScreen
 import com.example.ui.InventorySubTab
 import com.example.ui.LocalSpotlightRegistry
@@ -224,6 +225,8 @@ class MainActivity : ComponentActivity() {
                 var tourInventorySubTab by remember { mutableStateOf<InventorySubTab?>(null) }
                 var tourInventorySubTabTrigger by remember { mutableIntStateOf(0) }
                 var tourDiagnosticHardwareTrigger by remember { mutableIntStateOf(0) }
+                var tourDiagnosticSubTab by remember { mutableStateOf<DiagnosticSubTab?>(null) }
+                var tourDiagnosticSubTabTrigger by remember { mutableIntStateOf(0) }
                 var tourReportsCashflowTrigger by remember { mutableIntStateOf(0) }
                 var tourNewOrderSignatureTrigger by remember { mutableIntStateOf(0) }
                 var tourOrderDetailTrackingTrigger by remember { mutableIntStateOf(0) }
@@ -329,7 +332,19 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                             WhatsNewNavigationTarget.DIAGNOSTIC -> {
-                                tourDiagnosticHardwareTrigger += 1
+                                when (currentStep.diagnosticSubTab) {
+                                    "CODES_IMEI" -> {
+                                        tourDiagnosticSubTab = DiagnosticSubTab.CODES_IMEI
+                                        tourDiagnosticSubTabTrigger += 1
+                                    }
+                                    "FRP" -> {
+                                        tourDiagnosticSubTab = DiagnosticSubTab.FRP
+                                        tourDiagnosticSubTabTrigger += 1
+                                    }
+                                    else -> {
+                                        tourDiagnosticHardwareTrigger += 1
+                                    }
+                                }
                                 navController.navigate(ROUTE_DIAGNOSTIC) {
                                     popUpTo(navController.graph.findStartDestination().id) { saveState = true }
                                     launchSingleTop = true
@@ -392,6 +407,8 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         WhatsNewNavigationTarget.DIAGNOSTIC -> {
+                            tourDiagnosticSubTab = DiagnosticSubTab.CODES_IMEI
+                            tourDiagnosticSubTabTrigger += 1
                             navController.navigate(ROUTE_DIAGNOSTIC) {
                                 popUpTo(navController.graph.findStartDestination().id) { saveState = true }
                                 launchSingleTop = true
@@ -966,6 +983,7 @@ class MainActivity : ComponentActivity() {
                             onSaveTip = viewModel::saveTechnicianTip,
                             onDeleteTip = viewModel::deleteTechnicianTip,
                             frequentClients = frequentClients,
+                            orders = dashboardState.orders,
                             onOpenUpdatesClick = {
                                 showUpdateDialog = true
                                 viewModel.checkForUpdates()
@@ -982,6 +1000,8 @@ class MainActivity : ComponentActivity() {
                                 )
                             },
                             tourFocusHardwareTrigger = tourDiagnosticHardwareTrigger,
+                            tourSubTab = tourDiagnosticSubTab,
+                            tourSubTabTrigger = tourDiagnosticSubTabTrigger,
                             bottomBar = {
                                 TallerFixBottomBar(
                                     selectedRoute = ROUTE_DIAGNOSTIC,
@@ -1188,6 +1208,7 @@ class MainActivity : ComponentActivity() {
                             onSaveTip = viewModel::saveTechnicianTip,
                             onDeleteTip = viewModel::deleteTechnicianTip,
                             frequentClients = frequentClients,
+                            orders = dashboardState.orders,
                             orderClientPhone = order?.clientPhone.orEmpty(),
                             orderClientName = order?.clientName.orEmpty(),
                             onBackClick = { navController.popBackStack() }

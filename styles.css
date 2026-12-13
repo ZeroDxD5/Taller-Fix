@@ -2022,5 +2022,85 @@ textarea {
   border-top: 1px solid var(--border);
 }
 
+/* ==================== Secret Codes & IMEI Validator ==================== */
+.secret-code-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.secret-code-card.is-destructive {
+  border-color: rgba(220, 38, 38, 0.55);
+}
+
+.secret-code-value {
+  font-family: var(--font-mono);
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--primary);
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 8px 12px;
+  letter-spacing: 0.03em;
+}
+
+.secret-code-card.is-destructive .secret-code-value {
+  color: #DC2626;
+}
+
+.secret-risk-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+.secret-risk-safe {
+  background: #ECFDF5;
+  color: #065F46;
+}
+
+.secret-risk-warn {
+  background: #FEF2F2;
+  color: #991B1B;
+}
+
+.imei-status-box {
+  border-radius: var(--radius-sm);
+  padding: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.imei-status-box.is-valid {
+  background: #ECFDF5;
+  border-color: #10B981;
+  color: #065F46;
+}
+
+.imei-status-box.is-invalid {
+  background: #FEF2F2;
+  border-color: #EF4444;
+  color: #991B1B;
+}
+
+.imei-status-box.is-incomplete {
+  background: #FFFBEB;
+  border-color: #F59E0B;
+  color: #78350F;
+}
+
+
 
 

@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Dialpad
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ElectricBolt
 import androidx.compose.material.icons.filled.Fingerprint
@@ -103,6 +104,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.DiagnosticCategory
 import com.example.model.FrequentClient
+import com.example.model.RepairOrder
 import com.example.model.TechnicianTip
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.AmberWarningContainer
@@ -127,6 +129,12 @@ import com.example.ui.theme.WorkshopBackground
 import com.example.ui.theme.WorkshopSurface
 import com.example.util.Formatters
 
+enum class DiagnosticSubTab {
+    GUIDES,
+    FRP,
+    CODES_IMEI
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun DiagnosticScreen(
@@ -138,6 +146,7 @@ fun DiagnosticScreen(
     onSaveTip: (id: Long, category: DiagnosticCategory, title: String, content: String) -> Unit,
     onDeleteTip: (Long) -> Unit,
     frequentClients: List<FrequentClient> = emptyList(),
+    orders: List<RepairOrder> = emptyList(),
     orderClientPhone: String = "",
     orderClientName: String = "",
     onBackClick: (() -> Unit)? = null,
@@ -147,9 +156,11 @@ fun DiagnosticScreen(
     isVipActive: Boolean = false,
     onOpenAccountVipClick: (() -> Unit)? = null,
     tourFocusHardwareTrigger: Int = 0,
+    tourSubTab: DiagnosticSubTab? = null,
+    tourSubTabTrigger: Int = 0,
     bottomBar: @Composable () -> Unit = {}
 ) {
-    var showFrpRecoveryTab by remember(uiState.orderContextCode) { mutableStateOf(false) }
+    var activeSubTab by remember(uiState.orderContextCode) { mutableStateOf(DiagnosticSubTab.GUIDES) }
     var editingTip by remember { mutableStateOf<TechnicianTip?>(null) }
     var showTipDialog by remember { mutableStateOf(false) }
     var pendingDeleteTip by remember { mutableStateOf<TechnicianTip?>(null) }
@@ -160,7 +171,14 @@ fun DiagnosticScreen(
     LaunchedEffect(tourFocusHardwareTrigger) {
         if (tourFocusHardwareTrigger > 0) {
             showHardwareTestHub = false
-            showFrpRecoveryTab = false
+            activeSubTab = DiagnosticSubTab.GUIDES
+            listState.animateScrollToItem(0)
+        }
+    }
+    LaunchedEffect(tourSubTabTrigger, tourSubTab) {
+        if (tourSubTabTrigger > 0 && tourSubTab != null) {
+            showHardwareTestHub = false
+            activeSubTab = tourSubTab
             listState.animateScrollToItem(0)
         }
     }
@@ -376,7 +394,7 @@ fun DiagnosticScreen(
                     }
                 }
 
-                // Segmented Sub-Tab Switcher: Guías Técnicas vs Recuperación Google / iCloud (FRP)
+                // Segmented Sub-Tab Switcher: Guías Técnicas vs Recuperación FRP vs Códigos e IMEI
                 item {
                     Surface(
                         color = WorkshopSurface,
@@ -388,9 +406,9 @@ fun DiagnosticScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            val guidesSelected = !showFrpRecoveryTab
+                            val guidesSelected = activeSubTab == DiagnosticSubTab.GUIDES
                             Surface(
                                 color = if (guidesSelected) CobaltPrimary else Color.Transparent,
                                 shape = RoundedCornerShape(10.dp),
@@ -398,11 +416,11 @@ fun DiagnosticScreen(
                                     .weight(1f)
                                     .heightIn(min = 48.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .clickable { showFrpRecoveryTab = false }
+                                    .clickable { activeSubTab = DiagnosticSubTab.GUIDES }
                                     .testTag("diag_tab_guides")
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
                                     horizontalArrangement = Arrangement.Center,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
@@ -410,12 +428,12 @@ fun DiagnosticScreen(
                                         imageVector = Icons.Filled.Lightbulb,
                                         contentDescription = null,
                                         tint = if (guidesSelected) Color.White else InkSecondary,
-                                        modifier = Modifier.size(16.dp)
+                                        modifier = Modifier.size(15.dp)
                                     )
-                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
                                     Text(
-                                        text = "Guías Técnicas (${DiagnosticCategory.entries.size})",
-                                        style = MaterialTheme.typography.labelLarge,
+                                        text = "Guías (${DiagnosticCategory.entries.size})",
+                                        style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = if (guidesSelected) Color.White else InkSecondary,
                                         maxLines = 1,
@@ -424,7 +442,7 @@ fun DiagnosticScreen(
                                 }
                             }
 
-                            val frpSelected = showFrpRecoveryTab
+                            val frpSelected = activeSubTab == DiagnosticSubTab.FRP
                             Surface(
                                 color = if (frpSelected) CobaltPrimary else Color.Transparent,
                                 shape = RoundedCornerShape(10.dp),
@@ -432,11 +450,11 @@ fun DiagnosticScreen(
                                     .weight(1f)
                                     .heightIn(min = 48.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .clickable { showFrpRecoveryTab = true }
+                                    .clickable { activeSubTab = DiagnosticSubTab.FRP }
                                     .testTag("diag_tab_frp_recovery")
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
                                     horizontalArrangement = Arrangement.Center,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
@@ -444,14 +462,48 @@ fun DiagnosticScreen(
                                         imageVector = Icons.Filled.Security,
                                         contentDescription = null,
                                         tint = if (frpSelected) Color.White else CobaltPrimary,
-                                        modifier = Modifier.size(16.dp)
+                                        modifier = Modifier.size(15.dp)
                                     )
-                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
                                     Text(
-                                        text = "Recuperación FRP",
-                                        style = MaterialTheme.typography.labelLarge,
+                                        text = "Recup. FRP",
+                                        style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = if (frpSelected) Color.White else InkPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+
+                            val codesSelected = activeSubTab == DiagnosticSubTab.CODES_IMEI
+                            Surface(
+                                color = if (codesSelected) CobaltPrimary else Color.Transparent,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .weight(1.1f)
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { activeSubTab = DiagnosticSubTab.CODES_IMEI }
+                                    .testTag("diag_tab_codes_imei")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Dialpad,
+                                        contentDescription = null,
+                                        tint = if (codesSelected) Color.White else CobaltPrimary,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = "Códigos/IMEI",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (codesSelected) Color.White else InkPrimary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -530,16 +582,23 @@ fun DiagnosticScreen(
                     }
                 }
 
-                if (showFrpRecoveryTab) {
-                    item {
-                        FrpRecoveryAssistantSection(
-                            initialPhone = orderClientPhone,
-                            initialClientName = orderClientName,
-                            initialDeviceModel = uiState.orderDeviceModel.orEmpty(),
-                            frequentClients = frequentClients
-                        )
+                when (activeSubTab) {
+                    DiagnosticSubTab.FRP -> {
+                        item {
+                            FrpRecoveryAssistantSection(
+                                initialPhone = orderClientPhone,
+                                initialClientName = orderClientName,
+                                initialDeviceModel = uiState.orderDeviceModel.orEmpty(),
+                                frequentClients = frequentClients
+                            )
+                        }
                     }
-                } else {
+                    DiagnosticSubTab.CODES_IMEI -> {
+                        item {
+                            SecretCodesAndImeiSection(orders = orders)
+                        }
+                    }
+                    DiagnosticSubTab.GUIDES -> {
                 // Category Selector Pills
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -695,7 +754,7 @@ fun DiagnosticScreen(
                                         color = OnCobaltContainer
                                     )
                                     Button(
-                                        onClick = { showFrpRecoveryTab = true },
+                                        onClick = { activeSubTab = DiagnosticSubTab.FRP },
                                         colors = ButtonDefaults.buttonColors(
                                             containerColor = CobaltPrimary,
                                             contentColor = Color.White
@@ -1247,7 +1306,8 @@ fun DiagnosticScreen(
                         }
                     }
                 }
-                } // end else !showFrpRecoveryTab
+                } // end GUIDES branch
+                } // end when activeSubTab
 
                 item {
                     Spacer(modifier = Modifier.height(12.dp))

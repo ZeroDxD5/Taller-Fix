@@ -25,6 +25,8 @@ import com.example.model.FrameVariantTag
 import com.example.model.FrequentClientSuggester
 import com.example.model.FrpRecoveryGuide
 import com.example.model.GuidedTourCatalog
+import com.example.model.ImeiValidationStatus
+import com.example.model.ImeiValidator
 import com.example.model.OWNERSHIP_DECLARATION_CHECKBOX_LABEL
 import com.example.model.OWNERSHIP_FRP_DISCLAIMER_TEXT
 import com.example.model.OrderCodeGenerator
@@ -36,6 +38,10 @@ import com.example.model.PaymentMethodPreset
 import com.example.model.PaymentStatus
 import com.example.model.PublicTrackingStage
 import com.example.model.RepairOrder
+import com.example.model.SecretCodeBrand
+import com.example.model.SecretCodeRisk
+import com.example.model.SecretCodeSearchHelper
+import com.example.model.SecretWorkshopCodeCatalog
 import com.example.model.SparePart
 import com.example.model.SpotlightTargetId
 import com.example.model.SupplierProvider
@@ -2581,8 +2587,8 @@ class TallerFixUnitTest {
     @Test
     fun guidedTourCatalog_andChangelog160_coverAllAppAndWhatsNewSpotlightSteps() {
         val fullSteps = GuidedTourCatalog.fullTourSteps
-        assertEquals(11, fullSteps.size)
-        assertEquals(11, fullSteps.map { it.id }.distinct().size)
+        assertEquals(12, fullSteps.size)
+        assertEquals(12, fullSteps.map { it.id }.distinct().size)
         assertEquals(SpotlightTargetId.entries.size, fullSteps.map { it.spotlightTarget }.distinct().size)
         fullSteps.forEach { step ->
             assertTrue(step.badge.isNotBlank())
@@ -2598,12 +2604,14 @@ class TallerFixUnitTest {
         assertTrue(joinedTitles.contains("Stock"))
         assertTrue(joinedTitles.contains("Tarifario"))
         assertTrue(joinedTitles.contains("Hardware"))
+        assertTrue(joinedTitles.contains("Códigos Secretos e IMEI"))
         assertTrue(joinedTitles.contains("Caja"))
         assertTrue(joinedTitles.contains("Nube"))
         assertTrue(joinedTitles.contains("Ajustes"))
 
         val whatsNewSteps = GuidedTourCatalog.whatsNewTourSteps
-        assertEquals(5, whatsNewSteps.size)
+        assertEquals(6, whatsNewSteps.size)
+        assertTrue(whatsNewSteps.any { it.title.contains("Códigos Secretos e IMEI") })
         whatsNewSteps.forEach { step ->
             assertTrue(step.badge.isNotBlank())
             assertTrue(step.title.isNotBlank())
@@ -2619,5 +2627,89 @@ class TallerFixUnitTest {
         assertTrue(notes160.features.any { it.contains("Calculadora") })
         assertTrue(notes160.locationChanges.isNotEmpty())
         assertTrue(notes160.tourSteps.all { it.spotlightTarget != null })
+
+        val notes170 = WorkshopChangelog.resolveNotesForVersion("v1.7.0")
+        assertEquals("1.7.0", notes170.version)
+        assertTrue(notes170.features.any { it.contains("Códigos Secretos") })
+        assertTrue(notes170.features.any { it.contains("Luhn") })
+        assertTrue(notes170.features.any { it.contains("ENACOM") })
+        assertTrue(notes170.locationChanges.isNotEmpty())
+        assertTrue(notes170.tourSteps.all { it.spotlightTarget != null })
+    }
+
+    @Test
+    fun imeiValidator_luhnCheck_acceptsValidImeisAndRejectsInvalidChecksumsAndLengths() {
+        assertEquals("https://www.enacom.gob.ar/imei", ImeiValidator.ENACOM_OFFICIAL_URL)
+
+        // Known valid 15-digit IMEIs (Luhn checksum passes)
+        val valid1 = ImeiValidator.validate("356938035643809")
+        assertTrue(valid1.isValid)
+        assertEquals(ImeiValidationStatus.VALID, valid1.status)
+        assertEquals(9, valid1.expectedCheckDigit)
+        assertEquals("35693803", valid1.tacPrefix)
+
+        val validFormatted = ImeiValidator.validate("490154-203237-518")
+        assertTrue(validFormatted.isValid)
+        assertEquals("490154203237518", validFormatted.sanitizedDigits)
+
+        // Invalid Luhn check digit (ends in 0 instead of 9)
+        val invalidChecksum = ImeiValidator.validate("356938035643800")
+        assertFalse(invalidChecksum.isValid)
+        assertEquals(ImeiValidationStatus.INVALID_CHECKSUM, invalidChecksum.status)
+        assertEquals(9, invalidChecksum.expectedCheckDigit)
+
+        // Incomplete, empty, and overly long inputs
+        assertEquals(ImeiValidationStatus.EMPTY, ImeiValidator.validate("   ").status)
+        val incomplete = ImeiValidator.validate("35693803")
+        assertFalse(incomplete.isValid)
+        assertEquals(ImeiValidationStatus.INCOMPLETE, incomplete.status)
+        val tooLong = ImeiValidator.validate("3569380356438091")
+        assertFalse(tooLong.isValid)
+        assertEquals(ImeiValidationStatus.TOO_LONG, tooLong.status)
+
+        // Extract 15-digit IMEI from existing order text
+        val extracted = ImeiValidator.extractImeisFromText(
+            "Samsung A54 · IMEI: 356938035643809 · Tel 1155667788 · 490154203237518"
+        )
+        assertEquals(listOf("356938035643809", "490154203237518"), extracted)
+    }
+
+    @Test
+    fun secretCodeSearchHelper_filtersByBrandAndKeywordsAcrossCatalog() {
+        // All 5 required brands present
+        val presentBrands = SecretWorkshopCodeCatalog.entries.map { it.brand }.toSet()
+        assertEquals(SecretCodeBrand.entries.toSet(), presentBrands)
+
+        // Filter by Samsung returns only Samsung items including *#0*#
+        val samsungCodes = SecretCodeSearchHelper.filter(query = "", brandFilter = SecretCodeBrand.SAMSUNG)
+        assertTrue(samsungCodes.isNotEmpty())
+        assertTrue(samsungCodes.all { it.brand == SecretCodeBrand.SAMSUNG })
+        assertTrue(samsungCodes.any { it.code == "*#0*#" })
+
+        // Keyword searches (accent-insensitive)
+        val hwCodes = SecretCodeSearchHelper.filter("test hardware")
+        assertTrue(hwCodes.any { it.code == "*#0*#" })
+        assertTrue(hwCodes.any { it.code == "*#*#2486#*#*" })
+        assertTrue(hwCodes.any { it.code == "*#*#64663#*#*" })
+
+        val imeiCodes = SecretCodeSearchHelper.filter("IMEI")
+        assertTrue(imeiCodes.any { it.code == "*#06#" })
+
+        val batteryCodes = SecretCodeSearchHelper.filter("bateria")
+        assertTrue(batteryCodes.any { it.code == "*#0228#" })
+        assertTrue(batteryCodes.any { it.code == "*#*#6485#*#*" })
+
+        val swCodes = SecretCodeSearchHelper.filter("version software")
+        assertTrue(swCodes.any { it.code == "*#1234#" })
+        assertTrue(swCodes.any { it.code == "*#0000#" })
+
+        val engineerCodes = SecretCodeSearchHelper.filter("menu ingeniero")
+        assertTrue(engineerCodes.any { it.code == "*#*#3646633#*#*" })
+        assertTrue(engineerCodes.any { it.code == "*3001#12345#*" })
+
+        // Destructive reset codes are explicitly flagged
+        val destructive = SecretWorkshopCodeCatalog.entries.filter { it.risk == SecretCodeRisk.WARNING_DATA_RESET }
+        assertTrue(destructive.isNotEmpty())
+        assertTrue(destructive.all { it.risk.isDestructive })
     }
 }

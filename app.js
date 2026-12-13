@@ -1057,7 +1057,7 @@
   }
 
   // ==================== Supabase Offline-First Cloud Sync & Account/VIP ====================
-  const APP_VERSION = '1.6.0';
+  const APP_VERSION = '1.7.0';
   const LAST_SEEN_VERSION_STORAGE_KEY = 'last_seen_version';
   const CLOUD_SYNC_STORAGE_KEY = 'tallerfix_cloud_sync_v1';
   const AUTH_SESSION_STORAGE_KEY = 'tallerfix_auth_session_v1';
@@ -1182,11 +1182,22 @@
         'Prueba pantalla RGB, táctil 6x10, vibración, parlante 1kHz y micrófono directamente en el mostrador, además de consultar guías offline.'
     },
     {
+      id: 'full_codes_imei',
+      tab: 'guides',
+      guidesSubTab: 'codes_imei',
+      codesImeiInnerTab: 'codes',
+      selectors: ['#codes-imei-hero-card', '[data-guides-subtab="codes_imei"]'],
+      badge: '9 · Códigos e IMEI',
+      title: 'Códigos Secretos e IMEI (ENACOM)',
+      description:
+        'Busca códigos de taller por marca (test hardware, batería, menú ingeniero) para copiar al instante y valida IMEIs de 15 dígitos con Luhn antes de consultar en ENACOM.'
+    },
+    {
       id: 'full_cashflow_reports',
       tab: 'reports',
       reportsSubTab: 'cash',
       selectors: ['[data-rep-tab="cash"]'],
-      badge: '9 · Caja y Reportes',
+      badge: '10 · Caja y Reportes',
       title: 'Caja, Gastos y Reportes Mensuales',
       description:
         'Controla el saldo real de tu caja registrando ingresos extra y gastos del taller, y visualiza estadísticas Top 5 y reportes imprimibles.'
@@ -1195,7 +1206,7 @@
       id: 'full_cloud_vip',
       tab: 'orders',
       selectors: ['#topbar-account-vip-btn', '#dashboard-account-vip-strip'],
-      badge: '10 · Nube y VIP',
+      badge: '11 · Nube y VIP',
       title: 'Respaldo en la Nube y Prueba VIP',
       description:
         'Crea tu cuenta para sincronizar tus órdenes entre celular y PC en tiempo real, activa tu prueba VIP de 15 días o canjea un código de licencia.'
@@ -1204,7 +1215,7 @@
       id: 'full_settings',
       tab: 'settings',
       selectors: ['#open-tutorial-btn', '#settings-feedback-card'],
-      badge: '11 · Ajustes',
+      badge: '12 · Ajustes',
       title: 'Ajustes, Respaldos .json y Tour Completo',
       description:
         'Exporta copias locales (.json), reporta fallas o sugerencias al desarrollador y vuelve a iniciar este Tour Guiado Interactivo cuando quieras.'
@@ -1212,6 +1223,88 @@
   ];
 
   const WEB_CHANGELOG = [
+    {
+      version: '1.7.0',
+      headline: 'Nuevo directorio de Códigos Secretos por marca y Verificador Rápido de IMEI (ENACOM)',
+      fixes: [
+        'Sección de Guías y Diagnóstico unificada con pestañas rápidas para Guías, Recuperación FRP y Códigos/IMEI.',
+        'Tour Guiado Spotlight actualizado con recorrido directo hacia la nueva herramienta de Códigos e IMEI.'
+      ],
+      features: [
+        'Buscador de Códigos Secretos de Taller organizado por Samsung, Motorola, Xiaomi/Redmi/POCO, iPhone y Universal.',
+        'Advertencias claras en códigos destructivos y botón rápido para copiar cada código al portapapeles.',
+        'Verificador Rápido de IMEI (15 dígitos) con validación automática mediante algoritmo de Luhn y copia desde órdenes.',
+        'Botón directo "Consultar en ENACOM Oficial" que copia el IMEI y abre enacom.gob.ar/imei.'
+      ],
+      locationChanges: [
+        {
+          title: 'Códigos Secretos e IMEI (ENACOM)',
+          fromLocation: 'Consulta externa',
+          toLocation: 'Guías → Códigos / IMEI',
+          targetAction: 'guides_codes_imei'
+        }
+      ],
+      tourSteps: [
+        {
+          id: 'wn_codes_imei',
+          tab: 'guides',
+          guidesSubTab: 'codes_imei',
+          codesImeiInnerTab: 'codes',
+          selectors: ['#codes-imei-hero-card', '[data-guides-subtab="codes_imei"]'],
+          badge: 'Novedad 1 · Códigos e IMEI',
+          title: 'Códigos Secretos e IMEI (ENACOM)',
+          description:
+            'Filtra códigos secretos por marca o función (test hardware, batería, ingeniero) y verifica IMEIs con Luhn antes de abrir ENACOM.'
+        },
+        {
+          id: 'wn_public_tracking',
+          tab: 'orders',
+          prepareStep: 'open_tracking_link_or_btn',
+          selectors: ['.tracking-link-box', '#dashboard-open-tracking-btn', '#topbar-track-order-btn'],
+          badge: 'Novedad 2 · Mostrador',
+          title: 'Seguimiento Público para Clientes',
+          description:
+            'Consulta cualquier orden sin iniciar sesión desde "Consultar mi Reparación" o comparte el link público de la orden por WhatsApp.'
+        },
+        {
+          id: 'wn_client_signature',
+          tab: 'orders',
+          prepareStep: 'open_signature_preview',
+          selectors: ['#form-open-sign-btn', '#form-signature-preview'],
+          badge: 'Novedad 3 · Firma PDF',
+          title: 'Firma del Cliente en Pantalla',
+          description:
+            'Captura la firma digital al recibir o entregar el equipo. Queda respaldada en la nube e impresa en el comprobante PDF.'
+        },
+        {
+          id: 'wn_budget_calculator',
+          tab: 'orders',
+          selectors: ['#dashboard-open-calc-btn'],
+          badge: 'Novedad 4 · Cuotas',
+          title: 'Calculadora Rápida de Presupuestos',
+          description:
+            'Calcula comisiones de Mercado Pago, débito y 3/6/12 cuotas sin perder margen y envía la cotización por WhatsApp.'
+        },
+        {
+          id: 'wn_vip_trial',
+          tab: 'orders',
+          selectors: ['#topbar-account-vip-btn', '#dashboard-account-vip-strip'],
+          badge: 'Novedad 5 · 15 Días VIP',
+          title: 'Prueba Gratuita VIP y Cuenta Nube',
+          description:
+            'Accede a 15 días de prueba VIP automática para respaldo en la nube, reportes mensuales y comparador de repuestos.'
+        },
+        {
+          id: 'wn_settings_tour',
+          tab: 'settings',
+          selectors: ['#open-tutorial-btn'],
+          badge: 'Novedad 6 · Ayuda',
+          title: 'Tour Guiado Completo en Ajustes',
+          description:
+            'Desde Ajustes puedes reiniciar este Tour Guiado Interactivo por todas las funciones de TallerFix cuando lo necesites.'
+        }
+      ]
+    },
     {
       version: '1.6.0',
       headline: 'Tour Interactivo con Spotlight, Seguimiento Público, Firma Digital PDF y Calculadora de Cuotas',
@@ -2634,6 +2727,404 @@
     };
   }
 
+  // ==================== Secret Codes Directory & IMEI Validator (ENACOM) ====================
+  const ENACOM_OFFICIAL_URL = 'https://www.enacom.gob.ar/imei';
+  const SECRET_CODE_BRANDS = [
+    { id: 'SAMSUNG', label: 'Samsung' },
+    { id: 'MOTOROLA', label: 'Motorola' },
+    { id: 'XIAOMI', label: 'Xiaomi / Redmi / POCO' },
+    { id: 'IPHONE', label: 'iPhone / iOS' },
+    { id: 'UNIVERSAL', label: 'Universal / Android' }
+  ];
+
+  const SECRET_WORKSHOP_CODES = [
+    {
+      id: 'sam_hw_test',
+      code: '*#0*#',
+      brand: 'SAMSUNG',
+      brandLabel: 'Samsung',
+      title: 'Test completo de hardware (LCD, Táctil y Sensores)',
+      description: 'Menú oficial Samsung para probar colores RGB, táctil, altavoz, vibración, cámaras y sensores.',
+      destructive: false,
+      keywords: ['test hardware', 'pantalla', 'tactil', 'sensores', 'rgb', 'camara']
+    },
+    {
+      id: 'sam_imei',
+      code: '*#06#',
+      brand: 'SAMSUNG',
+      brandLabel: 'Samsung',
+      title: 'Consultar IMEI y número de serie',
+      description: 'Muestra IMEI 1, IMEI 2, MEID y S/N en pantalla para verificar en ENACOM.',
+      destructive: false,
+      keywords: ['imei', 'serie', 'enacom']
+    },
+    {
+      id: 'sam_battery',
+      code: '*#0228#',
+      brand: 'SAMSUNG',
+      brandLabel: 'Samsung',
+      title: 'Estado y calibración de batería (Battery Status)',
+      description: 'Muestra voltaje real en mV, nivel ADC y Quick Start para recalibrar porcentaje.',
+      destructive: false,
+      keywords: ['bateria', 'voltaje', 'calibrar', 'porcentaje']
+    },
+    {
+      id: 'sam_sw_version',
+      code: '*#1234#',
+      brand: 'SAMSUNG',
+      brandLabel: 'Samsung',
+      title: 'Versión de software (AP / CP / CSC)',
+      description: 'Indica versión exacta de compilación, módem y región CSC antes de flashear.',
+      destructive: false,
+      keywords: ['version software', 'firmware', 'csc', 'binario', 'flash']
+    },
+    {
+      id: 'sam_sw_hw_info',
+      code: '*#12580*369#',
+      brand: 'SAMSUNG',
+      brandLabel: 'Samsung',
+      title: 'Información combinada de Software y Hardware',
+      description: 'Detalla versión AP/CP/CSC y fecha de calibración RF de placa.',
+      destructive: false,
+      keywords: ['version software', 'hardware', 'placa']
+    },
+    {
+      id: 'sam_sysdump',
+      code: '*#9900#',
+      brand: 'SAMSUNG',
+      brandLabel: 'Samsung',
+      title: 'SysDump (Logs de sistema y batería)',
+      description: 'Revisión de registros de fallas, liberar memoria dump y diagnóstico energético.',
+      destructive: false,
+      keywords: ['bateria', 'logs', 'memoria', 'ingeniero']
+    },
+    {
+      id: 'sam_quick_test',
+      code: '*#7353#',
+      brand: 'SAMSUNG',
+      brandLabel: 'Samsung',
+      title: 'Menú rápido de test (Audio, Cámara y Bluetooth)',
+      description: 'Pruebas rápidas de melodía, vibración, altavoz, cámara y proximidad.',
+      destructive: false,
+      keywords: ['test hardware', 'audio', 'parlante', 'vibracion']
+    },
+    {
+      id: 'sam_usb',
+      code: '*#0808#',
+      brand: 'SAMSUNG',
+      brandLabel: 'Samsung',
+      title: 'Configuración de puerto USB (MTP / ADB)',
+      description: 'Cambia el modo de conexión USB cuando la PC no detecta el dispositivo.',
+      destructive: false,
+      keywords: ['usb', 'adb', 'mtp', 'software']
+    },
+    {
+      id: 'sam_hard_reset',
+      code: '*2767*3855#',
+      brand: 'SAMSUNG',
+      brandLabel: 'Samsung',
+      title: 'Hard Reset total inmediato',
+      description: 'Formatea el teléfono por completo y restablece valores de fábrica sin confirmación.',
+      destructive: true,
+      keywords: ['reset', 'formatear', 'fabrica', 'borrar']
+    },
+    {
+      id: 'moto_cqa',
+      code: '*#*#2486#*#*',
+      brand: 'MOTOROLA',
+      brandLabel: 'Motorola',
+      title: 'CQA Test (Test de Hardware oficial Motorola)',
+      description: 'Abre Moto CQA Hardware Test para probar pantalla, táctil, carga, audio y sensores.',
+      destructive: false,
+      keywords: ['test hardware', 'cqa', 'tactil', 'bateria', 'audio']
+    },
+    {
+      id: 'moto_imei',
+      code: '*#06#',
+      brand: 'MOTOROLA',
+      brandLabel: 'Motorola',
+      title: 'Ver IMEI 1, IMEI 2 y número de serie',
+      description: 'Despliega los códigos IMEI para validar en ENACOM o cargar en la orden.',
+      destructive: false,
+      keywords: ['imei', 'serie', 'enacom']
+    },
+    {
+      id: 'moto_info',
+      code: '*#*#4636#*#*',
+      brand: 'MOTOROLA',
+      brandLabel: 'Motorola',
+      title: 'Información de teléfono, red, Wi-Fi y batería',
+      description: 'Verifica salud/voltaje de batería, señal móvil y estadísticas de uso.',
+      destructive: false,
+      keywords: ['bateria', 'senal', 'red', 'wifi', 'menu ingeniero']
+    },
+    {
+      id: 'moto_regulatory',
+      code: '*#07#',
+      brand: 'MOTOROLA',
+      brandLabel: 'Motorola',
+      title: 'Etiqueta regulatoria y modelo XT exacto',
+      description: 'Confirma modelo técnico XT exacto y certificaciones del equipo.',
+      destructive: false,
+      keywords: ['modelo', 'version software']
+    },
+    {
+      id: 'moto_factory_reset',
+      code: '*#*#7780#*#*',
+      brand: 'MOTOROLA',
+      brandLabel: 'Motorola',
+      title: 'Restablecer valores de fábrica',
+      description: 'Borra aplicaciones, cuentas y configuración personal del teléfono.',
+      destructive: true,
+      keywords: ['reset', 'fabrica', 'borrar', 'formatear']
+    },
+    {
+      id: 'xiaomi_cit',
+      code: '*#*#64663#*#*',
+      brand: 'XIAOMI',
+      brandLabel: 'Xiaomi / Redmi / POCO',
+      title: 'CIT Test (Menú completo de Test de Hardware)',
+      description: 'Diagnóstico integral MIUI / HyperOS para táctil, sensores, parlantes, cámaras y SIM.',
+      destructive: false,
+      keywords: ['test hardware', 'cit', 'miui', 'hyperos', 'tactil']
+    },
+    {
+      id: 'xiaomi_cit_alt',
+      code: '*#*#6484#*#*',
+      brand: 'XIAOMI',
+      brandLabel: 'Xiaomi / Redmi / POCO',
+      title: 'CIT Alternativo (Pruebas de fábrica)',
+      description: 'Acceso alternativo al test de hardware Xiaomi cuando 64663 no abre.',
+      destructive: false,
+      keywords: ['test hardware', 'cit', 'menu ingeniero']
+    },
+    {
+      id: 'xiaomi_battery',
+      code: '*#*#6485#*#*',
+      brand: 'XIAOMI',
+      brandLabel: 'Xiaomi / Redmi / POCO',
+      title: 'Diagnóstico avanzado de batería y ciclos',
+      description: 'Muestra salud MB_06, ciclos de carga reales MF_02, voltaje y temperatura.',
+      destructive: false,
+      keywords: ['bateria', 'ciclos', 'salud', 'voltaje']
+    },
+    {
+      id: 'xiaomi_imei',
+      code: '*#06#',
+      brand: 'XIAOMI',
+      brandLabel: 'Xiaomi / Redmi / POCO',
+      title: 'Consultar IMEI / EID',
+      description: 'Muestra IMEI 1, IMEI 2 y códigos identificadores del equipo.',
+      destructive: false,
+      keywords: ['imei', 'enacom']
+    },
+    {
+      id: 'xiaomi_ram_sw',
+      code: '*#*#3264#*#*',
+      brand: 'XIAOMI',
+      brandLabel: 'Xiaomi / Redmi / POCO',
+      title: 'Versión de memoria RAM y software',
+      description: 'Muestra datos de memoria RAM y revisión de software instalada.',
+      destructive: false,
+      keywords: ['version software', 'ram', 'memoria']
+    },
+    {
+      id: 'ios_imei',
+      code: '*#06#',
+      brand: 'IPHONE',
+      brandLabel: 'iPhone / iOS',
+      title: 'Ver IMEI, IMEI2, MEID y EID (eSIM)',
+      description: 'Muestra al instante el IMEI físico/eSIM y número de serie sin entrar a Ajustes.',
+      destructive: false,
+      keywords: ['imei', 'esim', 'enacom']
+    },
+    {
+      id: 'ios_field_test',
+      code: '*3001#12345#*',
+      brand: 'IPHONE',
+      brandLabel: 'iPhone / iOS',
+      title: 'Field Test Mode (Menú ingeniero de señal iOS)',
+      description: 'Muestra señal en dBm, bandas LTE/5G activas y estado de radio/baseband.',
+      destructive: false,
+      keywords: ['menu ingeniero', 'senal', 'baseband', 'lte', '5g']
+    },
+    {
+      id: 'ios_call_forward',
+      code: '*#21#',
+      brand: 'IPHONE',
+      brandLabel: 'iPhone / iOS',
+      title: 'Estado de desvío de llamadas',
+      description: 'Verifica en la línea si hay desvíos de voz o datos activados.',
+      destructive: false,
+      keywords: ['llamadas', 'desvio', 'senal']
+    },
+    {
+      id: 'uni_imei',
+      code: '*#06#',
+      brand: 'UNIVERSAL',
+      brandLabel: 'Universal / Android',
+      title: 'Consultar IMEI (Universal)',
+      description: 'Compatible con casi todos los celulares Android e iOS para ver el IMEI.',
+      destructive: false,
+      keywords: ['imei', 'enacom', 'serie']
+    },
+    {
+      id: 'uni_testing',
+      code: '*#*#4636#*#*',
+      brand: 'UNIVERSAL',
+      brandLabel: 'Universal / Android',
+      title: 'Menú de pruebas Android (Teléfono, Batería y Wi-Fi)',
+      description: 'Muestra estadísticas de señal, tipo de red, salud de batería y pruebas Wi-Fi.',
+      destructive: false,
+      keywords: ['bateria', 'menu ingeniero', 'wifi', 'senal', 'test hardware']
+    },
+    {
+      id: 'uni_mtk',
+      code: '*#*#3646633#*#*',
+      brand: 'UNIVERSAL',
+      brandLabel: 'Universal / Android',
+      title: 'Menú Ingeniero MediaTek (MTK Engineering Mode)',
+      description: 'Acceso técnico en equipos MediaTek para testear bandas RF, audio, sensores y GPS.',
+      destructive: false,
+      keywords: ['menu ingeniero', 'mediatek', 'mtk', 'test hardware', 'audio']
+    },
+    {
+      id: 'uni_sw_ver',
+      code: '*#0000#',
+      brand: 'UNIVERSAL',
+      brandLabel: 'Universal / Android',
+      title: 'Versión de software y compilación',
+      description: 'Muestra versión de firmware y modelo en Huawei, Honor y equipos genéricos.',
+      destructive: false,
+      keywords: ['version software', 'firmware', 'compilacion']
+    },
+    {
+      id: 'uni_touch',
+      code: '*#*#2664#*#*',
+      brand: 'UNIVERSAL',
+      brandLabel: 'Universal / Android',
+      title: 'Test de pantalla táctil',
+      description: 'Prueba la respuesta del panel táctil en equipos Android compatibles.',
+      destructive: false,
+      keywords: ['test hardware', 'tactil', 'pantalla']
+    },
+    {
+      id: 'uni_reset',
+      code: '*#*#7780#*#*',
+      brand: 'UNIVERSAL',
+      brandLabel: 'Universal / Android',
+      title: 'Restablecer datos de fábrica Android',
+      description: 'Inicia el borrado de datos del usuario, cuentas y aplicaciones instaladas.',
+      destructive: true,
+      keywords: ['reset', 'fabrica', 'borrar', 'formatear']
+    }
+  ];
+
+  function normalizeSearchText(str) {
+    return String(str || '')
+      .toLowerCase()
+      .replace(/[áàäâ]/g, 'a')
+      .replace(/[éèëê]/g, 'e')
+      .replace(/[íìïî]/g, 'i')
+      .replace(/[óòöô]/g, 'o')
+      .replace(/[úùüû]/g, 'u')
+      .replace(/ñ/g, 'n')
+      .trim();
+  }
+
+  function filterSecretCodes(query, brandFilter) {
+    const cleanBrand = brandFilter && brandFilter !== 'ALL' ? String(brandFilter).trim().toUpperCase() : null;
+    const tokens = normalizeSearchText(query).split(/\s+/).filter(Boolean);
+    return SECRET_WORKSHOP_CODES.filter((item) => {
+      if (cleanBrand && item.brand !== cleanBrand) return false;
+      if (!tokens.length) return true;
+      const haystack = normalizeSearchText(
+        `${item.brandLabel} ${item.code} ${item.title} ${item.description} ${(item.keywords || []).join(' ')}`
+      );
+      return tokens.every((t) => haystack.includes(t));
+    });
+  }
+
+  function sanitizeImeiDigits(raw) {
+    return String(raw || '').replace(/\D+/g, '');
+  }
+
+  function computeImeiLuhnCheckDigit(firstFourteen) {
+    const clean = sanitizeImeiDigits(firstFourteen);
+    if (clean.length < 14) return null;
+    let sum = 0;
+    for (let i = 0; i < 14; i++) {
+      let d = Number(clean[i]);
+      if (i % 2 === 1) {
+        d *= 2;
+        if (d > 9) d -= 9;
+      }
+      sum += d;
+    }
+    return (10 - (sum % 10)) % 10;
+  }
+
+  function validateImeiLuhn(rawInput) {
+    const digits = sanitizeImeiDigits(rawInput);
+    if (!digits) {
+      return {
+        sanitizedDigits: '',
+        status: 'EMPTY',
+        isValid: false,
+        expectedCheckDigit: null,
+        tacPrefix: '',
+        message: 'Ingresa o pega un IMEI de 15 dígitos para validar el dígito verificador.'
+      };
+    }
+    if (digits.length < 15) {
+      return {
+        sanitizedDigits: digits,
+        status: 'INCOMPLETE',
+        isValid: false,
+        expectedCheckDigit: null,
+        tacPrefix: digits.length >= 8 ? digits.slice(0, 8) : '',
+        message: `Faltan ${15 - digits.length} dígitos (${digits.length}/15).`
+      };
+    }
+    if (digits.length > 15) {
+      return {
+        sanitizedDigits: digits,
+        status: 'TOO_LONG',
+        isValid: false,
+        expectedCheckDigit: null,
+        tacPrefix: digits.slice(0, 8),
+        message: `El IMEI debe tener exactamente 15 dígitos (ingresaste ${digits.length}).`
+      };
+    }
+    const expected = computeImeiLuhnCheckDigit(digits.slice(0, 14));
+    const actual = Number(digits[14]);
+    const tacPrefix = digits.slice(0, 8);
+    if (expected !== null && actual === expected) {
+      return {
+        sanitizedDigits: digits,
+        status: 'VALID',
+        isValid: true,
+        expectedCheckDigit: expected,
+        tacPrefix,
+        message: `IMEI válido (Luhn correcto · TAC ${tacPrefix}). Listo para consultar en ENACOM.`
+      };
+    }
+    return {
+      sanitizedDigits: digits,
+      status: 'INVALID_CHECKSUM',
+      isValid: false,
+      expectedCheckDigit: expected,
+      tacPrefix,
+      message: `IMEI inválido según algoritmo de Luhn (termina en ${actual}, debería terminar en ${expected != null ? expected : '?'}).`
+    };
+  }
+
+  function extractImeisFromText(text) {
+    const matches = String(text || '').match(/(?<!\d)\d{15}(?!\d)/g);
+    if (!matches) return [];
+    return Array.from(new Set(matches));
+  }
+
   // ==================== Node Test Exports ====================
   const exportedApi = {
     formatearTelefonoWhatsApp,
@@ -2749,7 +3240,15 @@
     parseInitialTrackingRoute,
     buildSupabasePublicOrderFetchRequest,
     calculateBudgetWithFees,
-    buildBudgetQuoteWhatsAppMessage
+    buildBudgetQuoteWhatsAppMessage,
+    ENACOM_OFFICIAL_URL,
+    SECRET_CODE_BRANDS,
+    SECRET_WORKSHOP_CODES,
+    filterSecretCodes,
+    sanitizeImeiDigits,
+    computeImeiLuhnCheckDigit,
+    validateImeiLuhn,
+    extractImeisFromText
   };
 
   if (typeof module !== 'undefined' && module.exports) {
@@ -2829,7 +3328,11 @@
     cashDayInput: toDateInputValue(Date.now()),
     activeGuideId: 'BATTERY',
     guideSearch: '',
-    guidesSubTab: 'diagnostics', // 'diagnostics' | 'frp'
+    guidesSubTab: 'diagnostics', // 'diagnostics' | 'frp' | 'codes_imei'
+    codesImeiInnerTab: 'codes', // 'codes' | 'imei'
+    secretCodeSearch: '',
+    secretCodeBrand: 'ALL',
+    imeiCheckInput: '',
     frpStepIndex: 0,
     frpCompletedSteps: [],
     frpWhatsappPhone: '',
@@ -6680,6 +7183,184 @@
     );
   }
 
+  function copyTextToClipboard(text, successMsg) {
+    const clean = String(text || '');
+    if (!clean) return;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard
+        .writeText(clean)
+        .then(() => {
+          if (successMsg) showToast(successMsg, 'success');
+        })
+        .catch(() => {
+          fallbackCopyText(clean, successMsg);
+        });
+    } else {
+      fallbackCopyText(clean, successMsg);
+    }
+  }
+
+  function fallbackCopyText(text, successMsg) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      if (successMsg) showToast(successMsg, 'success');
+    } catch (_e) {
+      showToast('Copiado no disponible en este navegador.', 'info');
+    }
+  }
+
+  function renderSecretCodeCardsHtml(list) {
+    if (!list.length) {
+      return `
+        <div class="card" style="text-align:center;padding:18px;">
+          <div style="font-weight:800;color:var(--ink);">Sin resultados para "${escapeHtml(ui.secretCodeSearch)}"</div>
+          <div class="muted" style="margin-top:4px;">Prueba buscando "hardware", "IMEI", "batería" o "ingeniero".</div>
+        </div>
+      `;
+    }
+    return list
+      .map(
+        (item) => `
+          <div class="secret-code-card ${item.destructive ? 'is-destructive' : ''}">
+            <div class="card-header-row" style="gap:8px;">
+              <span class="badge badge-diagnostico">${escapeHtml(item.brandLabel)}</span>
+              <span class="secret-risk-badge ${item.destructive ? 'secret-risk-warn' : 'secret-risk-safe'}">
+                ${item.destructive ? '⚠️ Advertencia: borra datos' : '✓ Solo diagnóstico'}
+              </span>
+            </div>
+            <div class="secret-code-value">${escapeHtml(item.code)}</div>
+            <div style="font-weight:800;color:var(--ink);font-size:0.96rem;">${escapeHtml(item.title)}</div>
+            <div class="muted">${escapeHtml(item.description)}</div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:2px;">
+              <button type="button" class="btn btn-outline-primary" data-copy-secret-code="${escapeHtml(item.code)}" style="flex:1;">
+                📋 Copiar código
+              </button>
+              <a class="btn ${item.destructive ? 'btn-outline-danger' : 'btn-primary'}" href="tel:${encodeURIComponent(item.code)}" style="flex:1;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;">
+                📞 Marcar código
+              </a>
+            </div>
+          </div>
+        `
+      )
+      .join('');
+  }
+
+  function renderImeiLuhnStatusHtml(validation) {
+    const cls =
+      validation.status === 'VALID'
+        ? 'is-valid'
+        : validation.status === 'INVALID_CHECKSUM' || validation.status === 'TOO_LONG'
+          ? 'is-invalid'
+          : validation.status === 'INCOMPLETE'
+            ? 'is-incomplete'
+            : '';
+    const title =
+      validation.status === 'VALID'
+        ? '✅ IMEI válido (Luhn OK · 15/15)'
+        : validation.status === 'INVALID_CHECKSUM'
+          ? '❌ IMEI inválido (error de Luhn)'
+          : validation.status === 'INCOMPLETE'
+            ? `⏳ IMEI incompleto (${validation.sanitizedDigits.length}/15 dígitos)`
+            : validation.status === 'TOO_LONG'
+              ? '❌ Excede 15 dígitos'
+              : 'ℹ️ Esperando IMEI (0/15)';
+    return `
+      <div class="imei-status-box ${cls}">
+        <div style="font-weight:800;font-size:0.9rem;">${title}</div>
+        <div style="font-size:0.84rem;line-height:1.4;">${escapeHtml(validation.message)}</div>
+      </div>
+    `;
+  }
+
+  function renderSecretCodesAndImeiSection() {
+    const filteredCodes = filterSecretCodes(ui.secretCodeSearch, ui.secretCodeBrand);
+    const imeiValidation = validateImeiLuhn(ui.imeiCheckInput);
+
+    return `
+      <div class="stack">
+        <div class="card frp-hero-card stack" id="codes-imei-hero-card">
+          <div>
+            <div class="section-title" style="color:#1E3A8A;">📟 Códigos Secretos e IMEI (ENACOM)</div>
+            <div class="muted">Directorio técnico de códigos por marca + verificador local con algoritmo de Luhn y consulta oficial en ENACOM Argentina.</div>
+          </div>
+          <div class="segmented" style="width:100%;display:grid;grid-template-columns:1fr 1fr;">
+            <button type="button" class="segmented-btn ${ui.codesImeiInnerTab !== 'imei' ? 'active' : ''}" data-codes-inner="codes">🔍 Códigos Secretos</button>
+            <button type="button" class="segmented-btn ${ui.codesImeiInnerTab === 'imei' ? 'active' : ''}" data-codes-inner="imei">🛡️ Verificador IMEI</button>
+          </div>
+        </div>
+
+        ${
+          ui.codesImeiInnerTab === 'imei'
+            ? `
+          <div class="card stack">
+            <div>
+              <div class="section-title">Verificador Rápido de IMEI (ENACOM Argentina)</div>
+              <div class="muted">Valida al instante el dígito verificador con el algoritmo de Luhn antes de consultar en el portal oficial.</div>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <input
+                type="text"
+                inputmode="numeric"
+                maxlength="15"
+                id="imei-enacom-input"
+                class="input"
+                style="font-family:var(--font-mono);font-weight:700;letter-spacing:0.05em;"
+                placeholder="Ej. 356938035643809 (15 dígitos)"
+                value="${escapeHtml(ui.imeiCheckInput)}"
+              />
+              <button type="button" class="btn btn-outline btn-compact" id="imei-paste-clip-btn" title="Pegar desde portapapeles">📋 Pegar</button>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-outline-primary" id="imei-pick-order-btn" style="flex:1;">🧾 Pegar desde orden</button>
+              ${ui.imeiCheckInput ? '<button type="button" class="btn btn-outline" id="imei-clear-btn">Limpiar</button>' : ''}
+            </div>
+            <div id="imei-luhn-status-box">
+              ${renderImeiLuhnStatusHtml(imeiValidation)}
+            </div>
+            <button type="button" class="btn btn-primary btn-full" id="imei-open-enacom-btn">
+              🌐 Consultar en ENACOM Oficial
+            </button>
+            <div class="muted" style="font-size:0.8rem;">
+              Al tocar el botón se copia el IMEI al portapapeles y se abre ${escapeHtml(ENACOM_OFFICIAL_URL)} para verificar si está habilitado o en banda negativa.
+            </div>
+          </div>
+        `
+            : `
+          <div class="card stack">
+            <input
+              type="search"
+              id="secret-codes-search"
+              class="input"
+              placeholder="Buscar por marca o función (test hardware, IMEI, batería, versión software, ingeniero...)"
+              value="${escapeHtml(ui.secretCodeSearch)}"
+            />
+            <div class="chip-row">
+              <button type="button" class="filter-chip ${ui.secretCodeBrand === 'ALL' ? 'active' : ''}" data-secret-brand="ALL">
+                Todas (${filterSecretCodes(ui.secretCodeSearch, 'ALL').length})
+              </button>
+              ${SECRET_CODE_BRANDS.map(
+                (b) =>
+                  `<button type="button" class="filter-chip ${ui.secretCodeBrand === b.id ? 'active' : ''}" data-secret-brand="${b.id}">${escapeHtml(b.label)}</button>`
+              ).join('')}
+            </div>
+            <div class="muted" id="secret-codes-count">${filteredCodes.length} código(s) encontrado(s)</div>
+          </div>
+          <div class="stack" id="secret-codes-results">
+            ${renderSecretCodeCardsHtml(filteredCodes)}
+          </div>
+        `
+        }
+      </div>
+    `;
+  }
+
   function renderGuides(container) {
     const guides = window.TALLERFIX_DIAGNOSTIC_GUIDES || [];
     const q = ui.guideSearch.trim().toLowerCase();
@@ -6691,9 +7372,10 @@
 
     container.innerHTML = `
       <div class="stack">
-        <div class="segmented" style="width:100%;display:grid;grid-template-columns:1fr 1fr;">
-          <button type="button" class="segmented-btn ${ui.guidesSubTab !== 'frp' ? 'active' : ''}" data-guides-subtab="diagnostics">💡 Guías Técnicas (${guides.length})</button>
-          <button type="button" class="segmented-btn ${ui.guidesSubTab === 'frp' ? 'active' : ''}" data-guides-subtab="frp">🔐 Recuperación FRP</button>
+        <div class="segmented" style="width:100%;display:grid;grid-template-columns:repeat(3, minmax(0, 1fr));">
+          <button type="button" class="segmented-btn ${ui.guidesSubTab === 'diagnostics' ? 'active' : ''}" data-guides-subtab="diagnostics">💡 Guías (${guides.length})</button>
+          <button type="button" class="segmented-btn ${ui.guidesSubTab === 'frp' ? 'active' : ''}" data-guides-subtab="frp">🔐 Recup. FRP</button>
+          <button type="button" class="segmented-btn ${ui.guidesSubTab === 'codes_imei' ? 'active' : ''}" data-guides-subtab="codes_imei">📟 Códigos/IMEI</button>
         </div>
 
         <div class="card card-header-row">
@@ -6707,7 +7389,9 @@
         ${
           ui.guidesSubTab === 'frp'
             ? renderFrpRecoverySection()
-            : `
+            : ui.guidesSubTab === 'codes_imei'
+              ? renderSecretCodesAndImeiSection()
+              : `
         <div class="card stack">
           <div class="card-header-row">
             <div>
@@ -6885,6 +7569,143 @@
           if (!ui.frpCompletedSteps.includes(curNum)) ui.frpCompletedSteps.push(curNum);
           showToast('Guía de recuperación FRP completada.', 'success');
           renderGuides(container);
+        });
+      }
+      return;
+    }
+
+    if (ui.guidesSubTab === 'codes_imei') {
+      const bindSecretCopyButtons = () => {
+        container.querySelectorAll('[data-copy-secret-code]').forEach((btn) =>
+          btn.addEventListener('click', () => {
+            const code = btn.getAttribute('data-copy-secret-code') || '';
+            copyTextToClipboard(code, `Código ${code} copiado al portapapeles`);
+          })
+        );
+      };
+
+      container.querySelectorAll('[data-codes-inner]').forEach((b) =>
+        b.addEventListener('click', () => {
+          ui.codesImeiInnerTab = b.getAttribute('data-codes-inner') || 'codes';
+          renderGuides(container);
+        })
+      );
+
+      const secretSearchEl = document.getElementById('secret-codes-search');
+      if (secretSearchEl) {
+        secretSearchEl.addEventListener('input', (e) => {
+          ui.secretCodeSearch = e.target.value;
+          const resultsEl = document.getElementById('secret-codes-results');
+          const countEl = document.getElementById('secret-codes-count');
+          const filtered = filterSecretCodes(ui.secretCodeSearch, ui.secretCodeBrand);
+          if (resultsEl) {
+            resultsEl.innerHTML = renderSecretCodeCardsHtml(filtered);
+            bindSecretCopyButtons();
+          }
+          if (countEl) countEl.textContent = `${filtered.length} código(s) encontrado(s)`;
+        });
+      }
+
+      container.querySelectorAll('[data-secret-brand]').forEach((b) =>
+        b.addEventListener('click', () => {
+          const picked = b.getAttribute('data-secret-brand') || 'ALL';
+          ui.secretCodeBrand = ui.secretCodeBrand === picked && picked !== 'ALL' ? 'ALL' : picked;
+          renderGuides(container);
+        })
+      );
+
+      bindSecretCopyButtons();
+
+      const imeiInputEl = document.getElementById('imei-enacom-input');
+      const statusBoxEl = document.getElementById('imei-luhn-status-box');
+      if (imeiInputEl) {
+        imeiInputEl.addEventListener('input', (e) => {
+          const cleaned = sanitizeImeiDigits(e.target.value).slice(0, 15);
+          ui.imeiCheckInput = cleaned;
+          if (e.target.value !== cleaned) e.target.value = cleaned;
+          if (statusBoxEl) {
+            statusBoxEl.innerHTML = renderImeiLuhnStatusHtml(validateImeiLuhn(cleaned));
+          }
+        });
+      }
+
+      const pasteClipBtn = document.getElementById('imei-paste-clip-btn');
+      if (pasteClipBtn) {
+        pasteClipBtn.addEventListener('click', async () => {
+          try {
+            if (!navigator.clipboard || !navigator.clipboard.readText) {
+              showToast('Pega el IMEI manualmente en el cuadro de texto.', 'info');
+              return;
+            }
+            const clip = await navigator.clipboard.readText();
+            const digits = sanitizeImeiDigits(clip).slice(0, 15);
+            if (!digits) {
+              showToast('No se encontraron dígitos de IMEI en el portapapeles.', 'error');
+              return;
+            }
+            ui.imeiCheckInput = digits;
+            renderGuides(container);
+          } catch (_err) {
+            showToast('No se pudo leer el portapapeles; pégalo en el campo IMEI.', 'info');
+          }
+        });
+      }
+
+      const pickOrderBtn = document.getElementById('imei-pick-order-btn');
+      if (pickOrderBtn) {
+        pickOrderBtn.addEventListener('click', () => {
+          const candidates = [];
+          (state.orders || []).forEach((order) => {
+            const combined = `${order.deviceModel || ''} ${order.reportedIssue || ''} ${order.repairNotes || ''}`;
+            const imeis = extractImeisFromText(combined);
+            imeis.forEach((imei) => candidates.push({ order, imei }));
+          });
+          const modalHtml = !candidates.length
+            ? `<div class="muted" style="line-height:1.5;">No se detectaron números de 15 dígitos en las notas de tus órdenes. Escribe el IMEI o pégalo desde el portapapeles.</div>`
+            : `<div class="stack" style="gap:8px;">
+                 ${candidates
+                   .map(
+                     (c, i) => `
+                   <button type="button" class="btn btn-outline" data-pick-imei-idx="${i}" style="text-align:left;justify-content:flex-start;flex-direction:column;align-items:flex-start;gap:2px;">
+                     <span style="font-family:var(--font-mono);font-weight:800;color:var(--primary);">${escapeHtml(c.imei)}</span>
+                     <span class="muted" style="font-size:0.78rem;">${escapeHtml(c.order.orderCode)} · ${escapeHtml(c.order.deviceModel)} (${escapeHtml(c.order.clientName)})</span>
+                   </button>`
+                   )
+                   .join('')}
+               </div>`;
+          openModal('IMEIs encontrados en órdenes', modalHtml, () => {
+            document.querySelectorAll('[data-pick-imei-idx]').forEach((btn) => {
+              btn.addEventListener('click', () => {
+                const picked = candidates[Number(btn.getAttribute('data-pick-imei-idx'))];
+                if (picked) {
+                  ui.imeiCheckInput = picked.imei;
+                  closeModal();
+                  renderGuides(container);
+                }
+              });
+            });
+          });
+        });
+      }
+
+      const clearImeiBtn = document.getElementById('imei-clear-btn');
+      if (clearImeiBtn) {
+        clearImeiBtn.addEventListener('click', () => {
+          ui.imeiCheckInput = '';
+          renderGuides(container);
+        });
+      }
+
+      const enacomBtn = document.getElementById('imei-open-enacom-btn');
+      if (enacomBtn) {
+        enacomBtn.addEventListener('click', () => {
+          const digits = sanitizeImeiDigits(ui.imeiCheckInput);
+          if (digits) {
+            copyTextToClipboard(digits, `IMEI ${digits} copiado. Abriendo ENACOM...`);
+          } else {
+            showToast('Abriendo portal oficial de ENACOM...', 'info');
+          }
+          window.open(ENACOM_OFFICIAL_URL, '_blank', 'noopener,noreferrer');
         });
       }
       return;
@@ -8204,6 +9025,13 @@
       }, 60);
       return;
     }
+    if (targetAction === 'guides_codes_imei') {
+      ui.activeTab = 'guides';
+      ui.guidesSubTab = 'codes_imei';
+      ui.codesImeiInnerTab = 'codes';
+      render();
+      return;
+    }
     if (targetAction === 'inventory' || targetAction === 'reports' || targetAction === 'guides' || targetAction === 'orders') {
       ui.activeTab = targetAction;
       render();
@@ -8386,6 +9214,9 @@
     }
     if (step.guidesSubTab) {
       ui.guidesSubTab = step.guidesSubTab;
+    }
+    if (step.codesImeiInnerTab) {
+      ui.codesImeiInnerTab = step.codesImeiInnerTab;
     }
     if (step.reportsSubTab) {
       ui.reportsSubTab = step.reportsSubTab;
