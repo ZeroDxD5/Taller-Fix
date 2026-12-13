@@ -90,7 +90,8 @@ data class RepairOrder(
     val labels: List<OrderLabel> = emptyList(),
     val paymentStatus: PaymentStatus = PaymentStatus.PENDIENTE,
     val advancePaymentAmount: Double = 0.0,
-    val ownershipDeclared: Boolean = true
+    val ownershipDeclared: Boolean = true,
+    val clientSignatureBase64: String = ""
 ) {
     val netProfit: Double
         get() = estimatedBudget - internalPartCost
@@ -285,5 +286,79 @@ object OrderCodeGenerator {
             .padStart(4, '0')
             .takeLast(4)
         return "ORD-$fallback"
+    }
+}
+
+enum class PublicTrackingStage(val stepIndex: Int, val label: String) {
+    RECIBIDO(1, "Recibido"),
+    EN_DIAGNOSTICO(2, "En diagnóstico"),
+    EN_REPARACION(3, "En reparación"),
+    LISTO_PARA_RETIRAR(4, "Listo para retirar"),
+    ENTREGADO(5, "Entregado")
+}
+
+data class PublicOrderTrackingInfo(
+    val orderCode: String,
+    val deviceModel: String,
+    val reportedIssue: String,
+    val status: OrderStatus,
+    val statusLabel: String,
+    val activeStage: PublicTrackingStage,
+    val stageStepNumber: Int,
+    val totalStages: Int = 5,
+    val estimatedBudget: Double,
+    val paymentStatus: PaymentStatus,
+    val advancePayment: Double,
+    val remainingBalance: Double,
+    val createdAtMillis: Long,
+    val estimatedDeliveryMillis: Long,
+    val isWaitingSparePart: Boolean
+)
+
+object OrderPublicTrackingFilter {
+    fun resolveStage(status: OrderStatus): PublicTrackingStage = when (status) {
+        OrderStatus.RECIBIDO -> PublicTrackingStage.RECIBIDO
+        OrderStatus.EN_DIAGNOSTICO -> PublicTrackingStage.EN_DIAGNOSTICO
+        OrderStatus.ESPERANDO_REPUESTO,
+        OrderStatus.EN_REPARACION -> PublicTrackingStage.EN_REPARACION
+        OrderStatus.LISTO_PARA_ENTREGAR -> PublicTrackingStage.LISTO_PARA_RETIRAR
+        OrderStatus.ENTREGADO -> PublicTrackingStage.ENTREGADO
+    }
+
+    fun filter(order: RepairOrder): PublicOrderTrackingInfo {
+        val stage = resolveStage(order.status)
+        val statusLabel = when (order.status) {
+            OrderStatus.ESPERANDO_REPUESTO -> "En reparación · Esperando repuesto"
+            OrderStatus.LISTO_PARA_ENTREGAR -> "Listo para retirar"
+            else -> order.status.label
+        }
+        return PublicOrderTrackingInfo(
+            orderCode = order.orderCode.trim().uppercase(),
+            deviceModel = order.deviceModel.trim().ifBlank { "Equipo en servicio" },
+            reportedIssue = order.reportedIssue.trim().ifBlank { "Revisión técnica" },
+            status = order.status,
+            statusLabel = statusLabel,
+            activeStage = stage,
+            stageStepNumber = stage.stepIndex,
+            estimatedBudget = order.estimatedBudget.coerceAtLeast(0.0),
+            paymentStatus = order.paymentStatus,
+            advancePayment = order.normalizedAdvancePayment,
+            remainingBalance = order.remainingBalance,
+            createdAtMillis = order.createdAtMillis,
+            estimatedDeliveryMillis = order.estimatedDeliveryMillis,
+            isWaitingSparePart = order.status == OrderStatus.ESPERANDO_REPUESTO
+        )
+    }
+}
+
+object TrackingLinkHelper {
+    const val PUBLIC_WEB_BASE_URL = "https://zerodxd5.github.io/Taller-Fix/"
+
+    fun buildTrackingUrl(orderCode: String, baseUrl: String = PUBLIC_WEB_BASE_URL): String {
+        val cleanCode = orderCode.trim().uppercase()
+        val cleanBase = baseUrl.trim().trimEnd('?', '&')
+        val separator = if ('?' in cleanBase) "&" else "?"
+        val encoded = java.net.URLEncoder.encode(cleanCode, java.nio.charset.StandardCharsets.UTF_8.name())
+        return "${cleanBase}${separator}orden=$encoded"
     }
 }

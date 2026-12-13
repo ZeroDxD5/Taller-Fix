@@ -733,6 +733,51 @@ class SupabaseSyncClient(
     ): SupabaseResult<List<RemoteTarifarioDto>> =
         fetchList(config, CloudSyncDefaults.TABLE_TARIFARIO, tarifarioListAdapter, accessToken, userId)
 
+    suspend fun fetchPublicOrderByCode(
+        config: CloudSyncConfig,
+        orderCode: String
+    ): SupabaseResult<RemoteOrderDto?> {
+        validateConfig(config)?.let { err ->
+            return SupabaseResult.Failure(httpCode = null, message = err)
+        }
+        val cleanCode = orderCode.trim().uppercase(Locale.ROOT)
+        if (cleanCode.isBlank()) {
+            return SupabaseResult.Failure(httpCode = null, message = "Ingresa un código de orden válido (ej. ORD-1234).")
+        }
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val encodedCode = URLEncoder.encode(cleanCode, StandardCharsets.UTF_8.name())
+                val url = "${config.normalizedUrl}/rest/v1/${CloudSyncDefaults.TABLE_ORDENES}?order_code=eq.$encodedCode&eliminado=eq.false&select=*"
+                val key = config.normalizedKey
+                val request = Request.Builder()
+                    .url(url)
+                    .get()
+                    .header("apikey", key)
+                    .header("Authorization", "Bearer $key")
+                    .header("Accept", "application/json")
+                    .build()
+
+                client.newCall(request).execute().use { response ->
+                    val bodyStr = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        SupabaseResult.Failure(
+                            httpCode = response.code,
+                            message = formatHttpError(response.code, CloudSyncDefaults.TABLE_ORDENES, bodyStr)
+                        )
+                    } else {
+                        val parsed = if (bodyStr.isBlank()) emptyList() else orderListAdapter.fromJson(bodyStr).orEmpty()
+                        SupabaseResult.Success(parsed.firstOrNull { !it.eliminado })
+                    }
+                }
+            }.getOrElse { err ->
+                SupabaseResult.Failure(
+                    httpCode = null,
+                    message = "Sin conexión al consultar la orden: ${err.localizedMessage ?: "error de red"}"
+                )
+            }
+        }
+    }
+
     private suspend fun upsertJson(
         config: CloudSyncConfig,
         table: String,
@@ -749,13 +794,17 @@ class SupabaseSyncClient(
                 val url = "${config.normalizedUrl}/rest/v1/$table"
                 val key = config.normalizedKey
 
-                fun sanitizeBody(raw: String, stripAllUserId: Boolean): String {
+                fun sanitizeBody(raw: String, stripAllUserId: Boolean, stripFirmaBase64: Boolean): String {
                     val rows = runCatching { rawMapListAdapter.fromJson(raw) }.getOrNull() ?: return raw
                     val cleaned = rows.map { row ->
                         val copy = LinkedHashMap<String, Any?>(row)
                         val uidVal = copy["user_id"]
                         if (stripAllUserId || uidVal == null || (uidVal is String && uidVal.isBlank())) {
                             copy.remove("user_id")
+                        }
+                        val sigVal = copy["firma_base64"]
+                        if (stripFirmaBase64 || sigVal == null || (sigVal is String && sigVal.isBlank())) {
+                            copy.remove("firma_base64")
                         }
                         copy
                     }
@@ -776,12 +825,24 @@ class SupabaseSyncClient(
                     }
                 }
 
-                val initialPayload = sanitizeBody(jsonBody, stripAllUserId = false)
+                var stripUser = false
+                var stripSignature = false
+                val initialPayload = sanitizeBody(jsonBody, stripAllUserId = false, stripFirmaBase64 = false)
                 var (code, bodyStr) = executePost(initialPayload)
-                if (code == 400 && bodyStr.contains("user_id", ignoreCase = true)) {
-                    val fallbackRes = executePost(sanitizeBody(initialPayload, stripAllUserId = true))
-                    code = fallbackRes.first
-                    bodyStr = fallbackRes.second
+                repeat(2) {
+                    if (code == 400) {
+                        val needsUserStrip = !stripUser && bodyStr.contains("user_id", ignoreCase = true)
+                        val needsSigStrip = !stripSignature && bodyStr.contains("firma_base64", ignoreCase = true)
+                        if (needsUserStrip || needsSigStrip) {
+                            stripUser = stripUser || needsUserStrip
+                            stripSignature = stripSignature || needsSigStrip
+                            val fallbackRes = executePost(
+                                sanitizeBody(jsonBody, stripAllUserId = stripUser, stripFirmaBase64 = stripSignature)
+                            )
+                            code = fallbackRes.first
+                            bodyStr = fallbackRes.second
+                        }
+                    }
                 }
 
                 if (code !in 200..299) {

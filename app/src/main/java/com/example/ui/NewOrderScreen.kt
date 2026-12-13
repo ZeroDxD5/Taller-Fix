@@ -91,6 +91,7 @@ import com.example.model.OWNERSHIP_FRP_DISCLAIMER_TEXT
 import com.example.model.OrderCodeGenerator
 import com.example.model.OrderLabel
 import com.example.model.PaymentStatus
+import com.example.model.PrefilledBudgetQuote
 import com.example.model.PrefilledComparatorPart
 import com.example.model.SparePart
 import com.example.model.TagColorOption
@@ -136,6 +137,8 @@ fun NewOrderScreen(
     onConsumePrefilledClient: () -> Unit = {},
     prefilledPart: PrefilledComparatorPart? = null,
     onConsumePrefilledPart: () -> Unit = {},
+    prefilledBudgetQuote: PrefilledBudgetQuote? = null,
+    onConsumePrefilledBudgetQuote: () -> Unit = {},
     generateUniqueCode: suspend () -> String,
     onSaveOrder: (
         orderCode: String,
@@ -156,7 +159,8 @@ fun NewOrderScreen(
         labels: List<OrderLabel>,
         paymentStatus: PaymentStatus,
         advancePaymentAmount: Double,
-        ownershipDeclared: Boolean
+        ownershipDeclared: Boolean,
+        clientSignatureBase64: String
     ) -> Unit,
     onBackClick: () -> Unit
 ) {
@@ -175,16 +179,34 @@ fun NewOrderScreen(
     var deviceModel by remember { mutableStateOf(prefilledPart?.queryHint.orEmpty()) }
     var reportedIssue by remember {
         mutableStateOf(
-            prefilledPart?.description?.takeIf { it.isNotBlank() }?.let { "Repuesto: $it" }.orEmpty()
+            prefilledBudgetQuote?.let { quote ->
+                buildString {
+                    if (quote.descriptionNote.isNotBlank()) append(quote.descriptionNote)
+                    val paymentDetail = if (quote.installments > 1) {
+                        "Presupuesto (${quote.paymentMethodLabel}: ${quote.installments} cuotas de ${Formatters.formatCurrency(quote.installmentAmount)})"
+                    } else {
+                        "Presupuesto (${quote.paymentMethodLabel})"
+                    }
+                    if (isNotEmpty()) append(" • ")
+                    append(paymentDetail)
+                }
+            } ?: prefilledPart?.description?.takeIf { it.isNotBlank() }?.let { "Repuesto: $it" }.orEmpty()
         )
     }
     var estimatedDeliveryMillis by remember {
         mutableLongStateOf(Formatters.defaultEstimatedDeliveryMillis(createdAtMillis))
     }
-    var budgetText by remember { mutableStateOf("") }
+    var budgetText by remember {
+        mutableStateOf(
+            prefilledBudgetQuote?.totalToCharge?.takeIf { it > 0.0 }?.let { amount ->
+                if (amount % 1.0 == 0.0) amount.toLong().toString()
+                else String.format(Locale.US, "%.2f", amount)
+            }.orEmpty()
+        )
+    }
     var internalCostText by remember {
         mutableStateOf(
-            prefilledPart?.cost?.let { cost ->
+            (prefilledBudgetQuote?.partCost?.takeIf { it > 0.0 } ?: prefilledPart?.cost)?.let { cost ->
                 if (cost % 1.0 == 0.0) cost.toLong().toString()
                 else String.format(Locale.US, "%.2f", cost)
             }.orEmpty()
@@ -198,6 +220,12 @@ fun NewOrderScreen(
     LaunchedEffect(prefilledPart) {
         if (prefilledPart != null) {
             onConsumePrefilledPart()
+        }
+    }
+
+    LaunchedEffect(prefilledBudgetQuote) {
+        if (prefilledBudgetQuote != null) {
+            onConsumePrefilledBudgetQuote()
         }
     }
 
@@ -231,6 +259,8 @@ fun NewOrderScreen(
     var paymentStatus by remember { mutableStateOf(PaymentStatus.PENDIENTE) }
     var advancePaymentText by remember { mutableStateOf("") }
     var ownershipDeclared by remember { mutableStateOf(true) }
+    var clientSignatureBase64 by remember { mutableStateOf("") }
+    var showSignaturePad by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
     var validationAttempted by remember { mutableStateOf(false) }
     var isSaving by remember { mutableStateOf(false) }
@@ -309,6 +339,17 @@ fun NewOrderScreen(
             onCreateTag = onCreateTag,
             onDeleteTag = onDeleteTag,
             onDismiss = { showManageTagsDialog = false }
+        )
+    }
+
+    if (showSignaturePad) {
+        SignaturePadDialog(
+            clientName = clientName,
+            onSaveSignature = { encoded ->
+                clientSignatureBase64 = encoded
+                showSignaturePad = false
+            },
+            onDismiss = { showSignaturePad = false }
         )
     }
 
@@ -1107,6 +1148,13 @@ fun NewOrderScreen(
                     }
                 }
 
+                ClientSignatureCard(
+                    signatureBase64 = clientSignatureBase64,
+                    signerName = clientName,
+                    onOpenSignaturePad = { showSignaturePad = true },
+                    onClearSignature = { clientSignatureBase64 = "" }
+                )
+
                 WarrantyConditionsCard()
 
                 Button(
@@ -1140,7 +1188,8 @@ fun NewOrderScreen(
                                 selectedLabels,
                                 paymentStatus,
                                 advanceParsed,
-                                ownershipDeclared
+                                ownershipDeclared,
+                                clientSignatureBase64
                             )
                         }
                     },

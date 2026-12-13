@@ -7,6 +7,7 @@ import com.example.data.OrderLabelsSerializer
 import com.example.data.PatternAndPhotoSerializer
 import com.example.data.ReceptionCheckSerializer
 import com.example.data.SupplierRepository
+import com.example.model.BudgetCalculator
 import com.example.model.CashFilterMode
 import com.example.model.CashMovement
 import com.example.model.CashMovementType
@@ -19,6 +20,7 @@ import com.example.model.DefaultTarifarioItems
 import com.example.model.DiagnosticCategory
 import com.example.model.DiagnosticKnowledgeBase
 import com.example.model.DiagnosticMatcher
+import com.example.model.FeedbackCategory
 import com.example.model.FrameVariantTag
 import com.example.model.FrequentClientSuggester
 import com.example.model.FrpRecoveryGuide
@@ -26,20 +28,23 @@ import com.example.model.OWNERSHIP_DECLARATION_CHECKBOX_LABEL
 import com.example.model.OWNERSHIP_FRP_DISCLAIMER_TEXT
 import com.example.model.OrderCodeGenerator
 import com.example.model.OrderLabel
+import com.example.model.OrderPublicTrackingFilter
 import com.example.model.OrderStatus
 import com.example.model.PartQualityTag
+import com.example.model.PaymentMethodPreset
 import com.example.model.PaymentStatus
+import com.example.model.PublicTrackingStage
 import com.example.model.RepairOrder
 import com.example.model.SparePart
 import com.example.model.SupplierProvider
 import com.example.model.TagColorOption
 import com.example.model.TarifarioCalculator
 import com.example.model.TarifarioItem
+import com.example.model.TrackingLinkHelper
+import com.example.model.UrgentReportWhatsAppHelper
 import com.example.model.WARRANTY_CONDITIONS_TEXT
 import com.example.model.WarrantyCalculator
 import com.example.model.WarrantyStatus
-import com.example.model.FeedbackCategory
-import com.example.model.UrgentReportWhatsAppHelper
 import com.example.model.WhatsNewNavigationTarget
 import com.example.model.WorkshopChangelog
 import com.example.model.WorkshopStatsCalculator
@@ -2361,6 +2366,213 @@ class TallerFixUnitTest {
         capturedRequests.forEach { (endpoint, apiKey, auth) ->
             assertEquals("Expected fixed apikey on $endpoint", "sb_publishable_tarifario_key", apiKey)
             assertEquals("Expected fixed Bearer Anon Key on $endpoint", "Bearer sb_publishable_tarifario_key", auth)
+        }
+    }
+
+    @Test
+    fun budgetCalculator_computesAllPresetsInstallmentsCustomRatesAndWhatsAppQuote() {
+        assertEquals(6, BudgetCalculator.defaultPresets.size)
+
+        val cash = BudgetCalculator.calculate(
+            partCost = 20000.0,
+            laborCost = 15000.0,
+            method = BudgetCalculator.defaultPresets[0]
+        )
+        assertEquals(35000.0, cash.totalToCharge, 0.001)
+        assertEquals(35000.0, cash.installmentAmount, 0.001)
+        assertEquals(0.0, cash.estimatedFeeAmount, 0.001)
+        assertEquals(15000.0, cash.netWorkshopProfit, 0.001)
+
+        // 6 cuotas at 30%: net = 35000 -> total = 35000 / 0.70 = 50000 -> 6 installments of 8333.33
+        val sixInstallments = BudgetCalculator.calculate(
+            partCost = 20000.0,
+            laborCost = 15000.0,
+            method = BudgetCalculator.defaultPresets[4]
+        )
+        assertEquals(50000.0, sixInstallments.totalToCharge, 0.001)
+        assertEquals(8333.33, sixInstallments.installmentAmount, 0.01)
+        assertEquals(15000.0, sixInstallments.estimatedFeeAmount, 0.001)
+        assertEquals(15000.0, sixInstallments.netWorkshopProfit, 0.001)
+
+        val clamped = BudgetCalculator.calculate(
+            partCost = -500.0,
+            laborCost = 10000.0,
+            method = PaymentMethodPreset(id = "custom", label = "Test", feePercent = 99.0, installments = 0)
+        )
+        assertEquals(85.0, clamped.feePercent, 0.001)
+        assertEquals(1, clamped.installments)
+
+        val quoteMsg = WhatsAppHelper.buildBudgetQuoteWhatsAppMessage(
+            calculation = sixInstallments,
+            descriptionHint = "Módulo Samsung A54"
+        )
+        assertTrue(quoteMsg.contains("Módulo Samsung A54"))
+        assertTrue(quoteMsg.contains("6 cuotas de"))
+        assertTrue(quoteMsg.contains("50,000.00") || quoteMsg.contains("50.000,00"))
+    }
+
+    @Test
+    fun orderPublicTrackingFilter_andTrackingLinkHelper_sanitizeDataAndMapAllStatuses() {
+        val sampleOrder = RepairOrder(
+            id = 42L,
+            orderCode = "  ord-tr99  ",
+            createdAtMillis = 1764800000000L,
+            clientName = "Carlos Privado",
+            clientPhone = "5491199998888",
+            deviceModel = "iPhone 14 Pro",
+            reportedIssue = "Cambio de módulo",
+            estimatedDeliveryMillis = 1764900000000L,
+            estimatedBudget = 120000.0,
+            internalPartCost = 65000.0,
+            receptionCheck = emptyMap(),
+            status = OrderStatus.ESPERANDO_REPUESTO,
+            repairNotes = "Nota interna secreta: placa con sulfato",
+            updatedAtMillis = 1764805000000L,
+            unlockPinOrPassword = "PIN-SECRETO-9988",
+            unlockPattern = listOf(0, 1, 2),
+            paymentStatus = PaymentStatus.SENADO,
+            advancePaymentAmount = 30000.0,
+            clientSignatureBase64 = "ZmFrZV9zaWduYXR1cmU="
+        )
+
+        val publicInfo = OrderPublicTrackingFilter.filter(sampleOrder)
+        assertEquals("ORD-TR99", publicInfo.orderCode)
+        assertEquals("iPhone 14 Pro", publicInfo.deviceModel)
+        assertEquals("Cambio de módulo", publicInfo.reportedIssue)
+        assertEquals(PublicTrackingStage.EN_REPARACION, publicInfo.activeStage)
+        assertEquals(3, publicInfo.stageStepNumber)
+        assertTrue(publicInfo.isWaitingSparePart)
+        assertEquals(90000.0, publicInfo.remainingBalance, 0.001)
+        assertFalse(publicInfo.toString().contains("Carlos Privado"))
+        assertFalse(publicInfo.toString().contains("5491199998888"))
+        assertFalse(publicInfo.toString().contains("Nota interna secreta"))
+        assertFalse(publicInfo.toString().contains("PIN-SECRETO-9988"))
+        assertFalse(publicInfo.toString().contains("65000"))
+        assertFalse(publicInfo.toString().contains("ZmFrZV9zaWduYXR1cmU="))
+
+        assertEquals(1, OrderPublicTrackingFilter.resolveStage(OrderStatus.RECIBIDO).stepIndex)
+        assertEquals(2, OrderPublicTrackingFilter.resolveStage(OrderStatus.EN_DIAGNOSTICO).stepIndex)
+        assertEquals(3, OrderPublicTrackingFilter.resolveStage(OrderStatus.ESPERANDO_REPUESTO).stepIndex)
+        assertEquals(3, OrderPublicTrackingFilter.resolveStage(OrderStatus.EN_REPARACION).stepIndex)
+        assertEquals(4, OrderPublicTrackingFilter.resolveStage(OrderStatus.LISTO_PARA_ENTREGAR).stepIndex)
+        assertEquals(5, OrderPublicTrackingFilter.resolveStage(OrderStatus.ENTREGADO).stepIndex)
+
+        val url = TrackingLinkHelper.buildTrackingUrl(" ord-tr99 ")
+        assertEquals("https://zerodxd5.github.io/Taller-Fix/?orden=ORD-TR99", url)
+        val waMsg = WhatsAppHelper.buildTrackingLinkMessage(sampleOrder.copy(orderCode = "ORD-TR99"), url)
+        assertTrue(waMsg.contains("Carlos Privado"))
+        assertTrue(waMsg.contains(url))
+    }
+
+    @Test
+    fun signatureRoundTrip_andSupabasePublicOrderFetch_preserveSignatureAndSendFixedAnonKey() = runBlocking {
+        val sampleSig = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+        val order = RepairOrder(
+            id = 77L,
+            orderCode = "ORD-SIG1",
+            createdAtMillis = 1764800000000L,
+            clientName = "Lucía",
+            clientPhone = "5491122223333",
+            deviceModel = "Moto G84",
+            reportedIssue = "Pin de carga",
+            estimatedDeliveryMillis = 1764900000000L,
+            estimatedBudget = 35000.0,
+            internalPartCost = 8000.0,
+            receptionCheck = emptyMap(),
+            status = OrderStatus.ENTREGADO,
+            repairNotes = "Listo",
+            updatedAtMillis = 1764810000000L,
+            deliveredAtMillis = 1764810000000L,
+            clientSignatureBase64 = sampleSig
+        )
+
+        // Backup round-trip preserves clientSignatureBase64
+        val backupJson = BackupManager.serializeOrdersToJson(orders = listOf(order), spareParts = emptyList())
+        val parsedBackup = BackupManager.parseBackupFromJson(backupJson).getOrThrow()
+        assertEquals(sampleSig, parsedBackup.orders.first().clientSignatureBase64)
+
+        // DTO round-trip preserves firma_base64 <-> clientSignatureBase64
+        val dto = order.toRemoteDto(tallerId = "mi_taller", userId = "uid-sig")
+        assertEquals(sampleSig, dto.firmaBase64)
+        val domainOrder = dto.toDomain()
+        assertEquals(sampleSig, domainOrder.clientSignatureBase64)
+
+        // SupabaseSyncClient public order lookup + 400 retry stripping firma_base64
+        val capturedCalls = mutableListOf<Triple<String, String?, String?>>()
+        var postAttempt = 0
+        val mockHttp = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val req = chain.request()
+                capturedCalls.add(
+                    Triple(
+                        "${req.method} ${req.url.encodedPath}?${req.url.encodedQuery.orEmpty()}",
+                        req.header("apikey"),
+                        req.header("Authorization")
+                    )
+                )
+                if (req.method == "POST" && req.url.encodedPath.endsWith("/ordenes")) {
+                    postAttempt += 1
+                    val (code, body) = if (postAttempt == 1) {
+                        400 to """{"code":"PGRST204","message":"Could not find the 'firma_base64' column of 'ordenes'"}"""
+                    } else {
+                        201 to "[]"
+                    }
+                    Response.Builder()
+                        .request(req)
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(code)
+                        .message("Resp")
+                        .body(body.toResponseBody("application/json".toMediaType()))
+                        .build()
+                } else {
+                    val body = """
+                        [{
+                          "id":"mi_taller__ORD-SIG1",
+                          "taller_id":"mi_taller",
+                          "order_code":"ORD-SIG1",
+                          "device_model":"Moto G84",
+                          "reported_issue":"Pin de carga",
+                          "estimated_budget":35000.0,
+                          "status":"ENTREGADO",
+                          "payment_status":"PENDIENTE",
+                          "firma_base64":"$sampleSig",
+                          "eliminado":false
+                        }]
+                    """.trimIndent()
+                    Response.Builder()
+                        .request(req)
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(200)
+                        .message("OK")
+                        .body(body.toResponseBody("application/json".toMediaType()))
+                        .build()
+                }
+            }
+            .build()
+
+        val client = SupabaseSyncClient(client = mockHttp)
+        val cfg = CloudSyncConfig(
+            supabaseUrl = CloudSyncDefaults.DEFAULT_SUPABASE_URL,
+            supabaseAnonKey = "sb_publishable_sig_key",
+            tallerId = "mi_taller"
+        )
+
+        val upsertRes = client.upsertOrders(cfg, listOf(dto), accessToken = "ignored_token")
+        assertTrue(upsertRes is SupabaseResult.Success)
+        assertEquals(2, postAttempt)
+
+        val publicFetchRes = client.fetchPublicOrderByCode(cfg, " ord-sig1 ")
+        assertTrue(publicFetchRes is SupabaseResult.Success)
+        val fetched = (publicFetchRes as SupabaseResult.Success).data
+        assertNotNull(fetched)
+        assertEquals("ORD-SIG1", fetched!!.orderCode)
+        assertEquals(sampleSig, fetched.firmaBase64)
+
+        assertTrue(capturedCalls.last().first.contains("order_code=eq.ORD-SIG1"))
+        assertTrue(capturedCalls.last().first.contains("eliminado=eq.false"))
+        capturedCalls.forEach { (url, apiKey, auth) ->
+            assertEquals("Fixed apikey required on $url", "sb_publishable_sig_key", apiKey)
+            assertEquals("Fixed Bearer Anon Key required on $url", "Bearer sb_publishable_sig_key", auth)
         }
     }
 }

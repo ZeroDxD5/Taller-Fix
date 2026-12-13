@@ -89,7 +89,8 @@ data class RemoteOrderDto(
     @Json(name = "payment_status") val paymentStatus: String = PaymentStatus.PENDIENTE.name,
     @Json(name = "advance_payment_amount") val advancePaymentAmount: Double = 0.0,
     val eliminado: Boolean = false,
-    @Json(name = "user_id") val userId: String? = null
+    @Json(name = "user_id") val userId: String? = null,
+    @Json(name = "firma_base64") val firmaBase64: String = ""
 )
 
 @JsonClass(generateAdapter = true)
@@ -257,7 +258,8 @@ fun RepairOrder.toRemoteDto(
         paymentStatus = paymentStatus.name,
         advancePaymentAmount = advancePaymentAmount,
         eliminado = eliminado,
-        userId = userId?.trim()?.ifBlank { null }
+        userId = userId?.trim()?.ifBlank { null },
+        firmaBase64 = clientSignatureBase64
     )
 }
 
@@ -310,7 +312,8 @@ fun RemoteOrderDto.toDomain(existingLocalId: Long = 0L): RepairOrder {
         deliveredAtMillis = resolvedDelivered,
         labels = parsedLabels,
         paymentStatus = parsedPay,
-        advancePaymentAmount = advancePaymentAmount.coerceAtLeast(0.0)
+        advancePaymentAmount = advancePaymentAmount.coerceAtLeast(0.0),
+        clientSignatureBase64 = firmaBase64.trim()
     )
 }
 

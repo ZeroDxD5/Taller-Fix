@@ -985,6 +985,7 @@ class TallerFixViewModel(
         paymentStatus: PaymentStatus = PaymentStatus.PENDIENTE,
         advancePaymentAmount: Double = 0.0,
         ownershipDeclared: Boolean = true,
+        clientSignatureBase64: String = "",
         onSaved: (Long) -> Unit
     ) {
         viewModelScope.launch {
@@ -1015,7 +1016,8 @@ class TallerFixViewModel(
                 labels = labels,
                 paymentStatus = paymentStatus,
                 advancePaymentAmount = normalizedAdvance,
-                ownershipDeclared = ownershipDeclared
+                ownershipDeclared = ownershipDeclared,
+                clientSignatureBase64 = clientSignatureBase64.trim()
             )
             val newId = repository.createOrder(order)
             repository.getOrderSnapshot(newId)?.let { saved ->
@@ -1061,6 +1063,20 @@ class TallerFixViewModel(
                 sparePartRepository.getById(newlySelectedSparePartId)?.let { part ->
                     syncManager?.pushSparePartUpsert(part)
                 }
+            }
+            onComplete()
+        }
+    }
+
+    fun saveOrderClientSignature(
+        orderId: Long,
+        signatureBase64: String,
+        onComplete: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            repository.updateClientSignature(orderId, signatureBase64.trim())
+            repository.getOrderSnapshot(orderId)?.let { updated ->
+                syncManager?.pushOrderUpsert(updated)
             }
             onComplete()
         }

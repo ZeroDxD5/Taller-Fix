@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ExpandLess
@@ -109,6 +110,7 @@ fun DashboardScreen(
     onOrderClick: (Long) -> Unit,
     onOpenUpdatesClick: () -> Unit,
     onOpenSettingsClick: () -> Unit,
+    onOpenBudgetCalculatorClick: () -> Unit = {},
     bottomBar: @Composable () -> Unit = {}
 ) {
     val freeLimitReached = !PlanLimits.canCreateOrder(activeOrdersCount, isVipActive)
@@ -330,6 +332,74 @@ fun DashboardScreen(
                         partCost = uiState.monthlyPartCost,
                         netProfit = uiState.monthlyNetProfit
                     )
+                }
+
+                // 4b. Quick Budget & Installments Calculator
+                item {
+                    Surface(
+                        color = CobaltContainer.copy(alpha = 0.72f),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, CobaltPrimary.copy(alpha = 0.4f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 52.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable(onClick = onOpenBudgetCalculatorClick)
+                            .testTag("open_budget_calculator_button")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Surface(
+                                    color = CobaltPrimary,
+                                    shape = RoundedCornerShape(9.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Calculate,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier
+                                            .padding(7.dp)
+                                            .size(18.dp)
+                                    )
+                                }
+                                Column {
+                                    Text(
+                                        text = "Calculadora de Presupuestos y Cuotas",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = OnCobaltContainer
+                                    )
+                                    Text(
+                                        text = "Efectivo, MP, débito o 3/6/12 cuotas sin perder margen",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = OnCobaltContainer.copy(alpha = 0.85f)
+                                    )
+                                }
+                            }
+                            Surface(
+                                color = CobaltPrimary,
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Text(
+                                    text = "Abrir",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
+                    }
                 }
 
                 // 5. Discreet Collapsible Workshop Tip of the Day

@@ -52,7 +52,8 @@ data class BackupOrderDto(
     val labels: List<BackupOrderLabelDto> = emptyList(),
     val paymentStatus: String = PaymentStatus.PENDIENTE.name,
     val advancePaymentAmount: Double = 0.0,
-    val ownershipDeclared: Boolean = true
+    val ownershipDeclared: Boolean = true,
+    val clientSignatureBase64: String = ""
 )
 
 @JsonClass(generateAdapter = true)
@@ -139,7 +140,8 @@ object BackupManager {
                 labels = order.labels.map { BackupOrderLabelDto(it.name, it.colorOption.name) },
                 paymentStatus = order.paymentStatus.name,
                 advancePaymentAmount = order.advancePaymentAmount,
-                ownershipDeclared = order.ownershipDeclared
+                ownershipDeclared = order.ownershipDeclared,
+                clientSignatureBase64 = order.clientSignatureBase64
             )
         }
         val dtoParts = spareParts.map { part ->
@@ -245,7 +247,8 @@ object BackupManager {
                     labels = parsedLabels,
                     paymentStatus = parsedPayment,
                     advancePaymentAmount = dto.advancePaymentAmount.coerceAtLeast(0.0),
-                    ownershipDeclared = dto.ownershipDeclared
+                    ownershipDeclared = dto.ownershipDeclared,
+                    clientSignatureBase64 = dto.clientSignatureBase64.trim()
                 )
             }
 

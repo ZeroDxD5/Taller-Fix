@@ -96,7 +96,12 @@ import com.example.model.TarifarioItem
 import com.example.model.WarrantyCalculator
 import com.example.model.WarrantyStatus
 import com.example.model.WorkshopTag
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.PriceChange
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import com.example.model.TrackingLinkHelper
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.AmberWarningContainer
 import com.example.ui.theme.CobaltContainer
@@ -149,6 +154,7 @@ fun OrderDetailScreen(
     onToggleOrderLabel: (order: RepairOrder, label: OrderLabel) -> Unit = { _, _ -> },
     onCreateTag: (String, TagColorOption) -> Unit = { _, _ -> },
     onDeleteTag: (Long) -> Unit = {},
+    onSaveClientSignature: (orderId: Long, signatureBase64: String, onComplete: () -> Unit) -> Unit = { _, _, onComplete -> onComplete() },
     onDeleteOrder: (Long) -> Unit,
     onOpenDiagnosticGuide: (RepairOrder) -> Unit = {},
     onNewOrderForClient: (RepairOrder) -> Unit = {},
@@ -157,6 +163,7 @@ fun OrderDetailScreen(
     onBackClick: () -> Unit
 ) {
     val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
 
@@ -174,6 +181,9 @@ fun OrderDetailScreen(
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showWorkshopLabelDialog by remember { mutableStateOf(false) }
     var previewPhotoPath by remember { mutableStateOf<String?>(null) }
+    var showSignaturePad by remember { mutableStateOf(false) }
+    var pendingDeliverAfterSignature by remember { mutableStateOf(false) }
+    var showDeliverySignaturePrompt by remember { mutableStateOf(false) }
 
     LaunchedEffect(initialSavedMessage) {
         if (!initialSavedMessage.isNullOrBlank()) {
@@ -300,6 +310,115 @@ fun OrderDetailScreen(
                 onDeleteOrder(order.id)
             },
             onDismiss = { showDeleteConfirm = false }
+        )
+    }
+
+    if (showSignaturePad && order != null) {
+        val currentPriceSnap = clientPriceText.replace(",", ".").toDoubleOrNull() ?: order.estimatedBudget
+        val currentCostSnap = internalCostText.replace(",", ".").toDoubleOrNull() ?: order.internalPartCost
+        SignaturePadDialog(
+            clientName = order.clientName,
+            onSaveSignature = { encodedSignature ->
+                val markDelivered = pendingDeliverAfterSignature
+                pendingDeliverAfterSignature = false
+                showSignaturePad = false
+                onSaveClientSignature(order.id, encodedSignature) {
+                    if (markDelivered) {
+                        selectedStatus = OrderStatus.ENTREGADO
+                        val parsedAdvance = advancePaymentText.replace(",", ".").toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+                        onSaveTechnicalDetails(
+                            order.id,
+                            OrderStatus.ENTREGADO,
+                            repairNotes,
+                            currentPriceSnap,
+                            currentCostSnap,
+                            selectedSparePart?.id,
+                            selectedSparePart?.name,
+                            selectedPaymentStatus,
+                            parsedAdvance
+                        ) {
+                            coroutineScope.launch {
+                                snackbarHostState.showSnackbar("Firma guardada y equipo marcado como Entregado")
+                            }
+                        }
+                    } else {
+                        coroutineScope.launch {
+                            snackbarHostState.showSnackbar("Firma del cliente guardada")
+                        }
+                    }
+                }
+            },
+            onDismiss = {
+                pendingDeliverAfterSignature = false
+                showSignaturePad = false
+            }
+        )
+    }
+
+    if (showDeliverySignaturePrompt && order != null) {
+        val currentPriceSnap = clientPriceText.replace(",", ".").toDoubleOrNull() ?: order.estimatedBudget
+        val currentCostSnap = internalCostText.replace(",", ".").toDoubleOrNull() ?: order.internalPartCost
+        AlertDialog(
+            onDismissRequest = { showDeliverySignaturePrompt = false },
+            containerColor = WorkshopSurface,
+            title = {
+                Text(
+                    text = "Confirmar entrega con firma",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = InkPrimary
+                )
+            },
+            text = {
+                Text(
+                    text = "Esta orden todavía no tiene firma del cliente. ¿Quieres capturar la firma en pantalla antes de marcarla como Entregada?",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = InkSecondary
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeliverySignaturePrompt = false
+                        pendingDeliverAfterSignature = true
+                        showSignaturePad = true
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = EmeraldGreen,
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier.testTag("delivery_sign_now_button")
+                ) {
+                    Text("Firmar y entregar", fontWeight = FontWeight.Bold, color = Color.White)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showDeliverySignaturePrompt = false
+                        selectedStatus = OrderStatus.ENTREGADO
+                        val parsedAdvance = advancePaymentText.replace(",", ".").toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+                        onSaveTechnicalDetails(
+                            order.id,
+                            OrderStatus.ENTREGADO,
+                            repairNotes,
+                            currentPriceSnap,
+                            currentCostSnap,
+                            selectedSparePart?.id,
+                            selectedSparePart?.name,
+                            selectedPaymentStatus,
+                            parsedAdvance
+                        ) {
+                            coroutineScope.launch {
+                                snackbarHostState.showSnackbar("Estado actualizado a ${OrderStatus.ENTREGADO.label}")
+                            }
+                        }
+                    },
+                    modifier = Modifier.testTag("delivery_skip_sign_button")
+                ) {
+                    Text("Entregar sin firma", color = InkSecondary, fontWeight = FontWeight.SemiBold)
+                }
+            }
         )
     }
 
@@ -655,6 +774,125 @@ fun OrderDetailScreen(
                                 )
                             }
                         }
+
+                        // Public Customer Tracking Link Card
+                        val trackingUrl = remember(order.orderCode) {
+                            TrackingLinkHelper.buildTrackingUrl(order.orderCode)
+                        }
+                        Surface(
+                            color = CobaltContainer.copy(alpha = 0.55f),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, CobaltPrimary.copy(alpha = 0.35f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("public_tracking_link_card")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Link,
+                                        contentDescription = null,
+                                        tint = CobaltPrimary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = "Link de seguimiento para el cliente",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = OnCobaltContainer
+                                    )
+                                }
+                                Text(
+                                    text = trackingUrl,
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = OnCobaltContainer,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            clipboardManager.setText(AnnotatedString(trackingUrl))
+                                            coroutineScope.launch {
+                                                snackbarHostState.showSnackbar("Link de seguimiento copiado")
+                                            }
+                                        },
+                                        border = BorderStroke(1.dp, CobaltPrimary),
+                                        shape = RoundedCornerShape(10.dp),
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 44.dp)
+                                            .testTag("copy_tracking_link_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.ContentCopy,
+                                            contentDescription = null,
+                                            tint = CobaltPrimary,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Text(
+                                            text = "Copiar link",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = CobaltPrimary,
+                                            maxLines = 1
+                                        )
+                                    }
+                                    Button(
+                                        onClick = {
+                                            WhatsAppHelper.openWhatsAppTrackingLink(
+                                                context = context,
+                                                order = order,
+                                                trackingUrl = trackingUrl
+                                            ).onFailure { err ->
+                                                coroutineScope.launch {
+                                                    snackbarHostState.showSnackbar(
+                                                        err.message ?: "No se pudo abrir WhatsApp"
+                                                    )
+                                                }
+                                            }
+                                        },
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = WhatsAppGreen,
+                                            contentColor = Color.White
+                                        ),
+                                        shape = RoundedCornerShape(10.dp),
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 44.dp)
+                                            .testTag("whatsapp_tracking_link_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.Chat,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Text(
+                                            text = "Enviar link",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -793,6 +1031,10 @@ fun OrderDetailScreen(
                                             .weight(1f)
                                             .clip(shape)
                                             .clickable(enabled = techModeEnabled) {
+                                                if (statusOption == OrderStatus.ENTREGADO && order.clientSignatureBase64.isBlank()) {
+                                                    showDeliverySignaturePrompt = true
+                                                    return@clickable
+                                                }
                                                 selectedStatus = statusOption
                                                 val parsedAdvance = advancePaymentText.replace(",", ".").toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
                                                 onSaveTechnicalDetails(
@@ -1320,6 +1562,23 @@ fun OrderDetailScreen(
                         )
                     }
                 }
+
+                ClientSignatureCard(
+                    signatureBase64 = order.clientSignatureBase64,
+                    signerName = order.clientName,
+                    subtitle = "Captúrala al recibir el equipo o al marcar como Entregado.",
+                    onOpenSignaturePad = {
+                        pendingDeliverAfterSignature = false
+                        showSignaturePad = true
+                    },
+                    onClearSignature = {
+                        onSaveClientSignature(order.id, "") {
+                            coroutineScope.launch {
+                                snackbarHostState.showSnackbar("Firma eliminada de la orden")
+                            }
+                        }
+                    }
+                )
 
                 WarrantyConditionsCard()
 

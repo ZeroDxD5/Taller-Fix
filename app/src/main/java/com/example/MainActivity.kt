@@ -63,9 +63,11 @@ import com.example.data.TallerFixDatabase
 import com.example.data.TarifarioRepository
 import com.example.data.WorkshopTagRepository
 import com.example.model.FrequentClient
+import com.example.model.PrefilledBudgetQuote
 import com.example.model.PrefilledComparatorPart
 import com.example.ui.BackupStatusDialog
 import com.example.ui.BackupUiState
+import com.example.ui.BudgetCalculatorDialog
 import com.example.ui.ComparatorScreen
 import com.example.ui.DashboardScreen
 import com.example.ui.DiagnosticScreen
@@ -209,6 +211,8 @@ class MainActivity : ComponentActivity() {
                 var recentlySavedOrderCode by remember { mutableStateOf<String?>(null) }
                 var pendingPrefilledPart by remember { mutableStateOf<PrefilledComparatorPart?>(null) }
                 var pendingPrefilledClient by remember { mutableStateOf<FrequentClient?>(null) }
+                var pendingPrefilledBudgetQuote by remember { mutableStateOf<PrefilledBudgetQuote?>(null) }
+                var showBudgetCalculatorDialog by remember { mutableStateOf(false) }
 
                 val openAccountVipModal: (AccountVipTab, ProLockedFeature?) -> Unit = { tab, feature ->
                     viewModel.resetAccountAndLicenseFeedback()
@@ -277,6 +281,7 @@ class MainActivity : ComponentActivity() {
                     } else {
                         pendingPrefilledPart = null
                         pendingPrefilledClient = null
+                        pendingPrefilledBudgetQuote = null
                         openAccountVipModal(AccountVipTab.VIP, ProLockedFeature.UNLIMITED_ORDERS)
                     }
                 }
@@ -577,6 +582,23 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
+                if (showBudgetCalculatorDialog) {
+                    BudgetCalculatorDialog(
+                        onCreateOrderFromQuote = { quote ->
+                            showBudgetCalculatorDialog = false
+                            if (PlanLimits.canCreateOrder(activeOrdersCount, isVipActive)) {
+                                pendingPrefilledBudgetQuote = quote
+                                navController.navigate(ROUTE_NEW_ORDER) {
+                                    launchSingleTop = true
+                                }
+                            } else {
+                                openAccountVipModal(AccountVipTab.VIP, ProLockedFeature.UNLIMITED_ORDERS)
+                            }
+                        },
+                        onDismiss = { showBudgetCalculatorDialog = false }
+                    )
+                }
+
                 if (showUpdateDialog) {
                     UpdateDialog(
                         updateState = updateState,
@@ -645,6 +667,9 @@ class MainActivity : ComponentActivity() {
                             },
                             onOpenSettingsClick = {
                                 showSettingsDialog = true
+                            },
+                            onOpenBudgetCalculatorClick = {
+                                showBudgetCalculatorDialog = true
                             },
                             bottomBar = {
                                 TallerFixBottomBar(
@@ -869,6 +894,9 @@ class MainActivity : ComponentActivity() {
                             onOpenSettingsClick = {
                                 showSettingsDialog = true
                             },
+                            onOpenBudgetCalculatorClick = {
+                                showBudgetCalculatorDialog = true
+                            },
                             isLoggedIn = authSession.isLoggedIn,
                             isVipActive = isVipActive,
                             onOpenAccountVipClick = { lockedFeature ->
@@ -909,8 +937,10 @@ class MainActivity : ComponentActivity() {
                             onConsumePrefilledClient = { pendingPrefilledClient = null },
                             prefilledPart = pendingPrefilledPart,
                             onConsumePrefilledPart = { pendingPrefilledPart = null },
+                            prefilledBudgetQuote = pendingPrefilledBudgetQuote,
+                            onConsumePrefilledBudgetQuote = { pendingPrefilledBudgetQuote = null },
                             generateUniqueCode = { viewModel.generateUniqueOrderCode() },
-                            onSaveOrder = { orderCode, createdAt, clientName, clientPhone, deviceModel, reportedIssue, deliveryMillis, budget, partCost, receptionCheck, unlockPin, unlockPattern, photoPaths, sparePartId, sparePartName, labels, paymentStatus, advancePaymentAmount, ownershipDeclared ->
+                            onSaveOrder = { orderCode, createdAt, clientName, clientPhone, deviceModel, reportedIssue, deliveryMillis, budget, partCost, receptionCheck, unlockPin, unlockPattern, photoPaths, sparePartId, sparePartName, labels, paymentStatus, advancePaymentAmount, ownershipDeclared, clientSignatureBase64 ->
                                 viewModel.createOrder(
                                     orderCode = orderCode,
                                     createdAtMillis = createdAt,
@@ -930,7 +960,8 @@ class MainActivity : ComponentActivity() {
                                     labels = labels,
                                     paymentStatus = paymentStatus,
                                     advancePaymentAmount = advancePaymentAmount,
-                                    ownershipDeclared = ownershipDeclared
+                                    ownershipDeclared = ownershipDeclared,
+                                    clientSignatureBase64 = clientSignatureBase64
                                 ) { newOrderId ->
                                     recentlySavedOrderCode = orderCode
                                     navController.navigate("order_detail/$newOrderId") {
@@ -977,6 +1008,7 @@ class MainActivity : ComponentActivity() {
                             onToggleOrderLabel = viewModel::toggleOrderLabel,
                             onCreateTag = viewModel::createWorkshopTag,
                             onDeleteTag = viewModel::deleteWorkshopTag,
+                            onSaveClientSignature = viewModel::saveOrderClientSignature,
                             onDeleteOrder = { id ->
                                 viewModel.deleteOrder(id) {
                                     navController.popBackStack()

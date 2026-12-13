@@ -166,6 +166,66 @@ object WhatsAppHelper {
         return launchWhatsAppUri(context, uri)
     }
 
+    fun buildTrackingLinkMessage(
+        order: RepairOrder,
+        trackingUrl: String = com.example.model.TrackingLinkHelper.buildTrackingUrl(order.orderCode)
+    ): String {
+        return buildString {
+            appendLine("¡Hola ${order.clientName}! Desde *TallerFix* te compartimos el enlace para seguir el estado de tu *${order.deviceModel}* en tiempo real 📱🔧")
+            appendLine()
+            appendLine("*Código de orden:* ${order.orderCode}")
+            appendLine("*Estado actual:* ${order.status.label}")
+            appendLine()
+            appendLine("Consulta el avance aquí:")
+            append(trackingUrl)
+        }
+    }
+
+    fun openWhatsAppTrackingLink(
+        context: Context,
+        order: RepairOrder,
+        trackingUrl: String = com.example.model.TrackingLinkHelper.buildTrackingUrl(order.orderCode)
+    ): Result<Unit> =
+        launchWhatsAppWithMessage(
+            context = context,
+            rawPhone = order.clientPhone,
+            message = buildTrackingLinkMessage(order = order, trackingUrl = trackingUrl)
+        )
+
+    fun buildBudgetQuoteWhatsAppMessage(
+        calculation: com.example.model.BudgetCalculationResult,
+        descriptionHint: String = ""
+    ): String {
+        val descLine = descriptionHint.trim().takeIf { it.isNotBlank() }?.let { "*Servicio / equipo:* $it\n" }.orEmpty()
+        return buildString {
+            appendLine("¡Hola! Te compartimos el presupuesto estimado de *TallerFix* 📱🔧")
+            appendLine()
+            if (descLine.isNotEmpty()) append(descLine)
+            appendLine("*Medio de pago:* ${calculation.method.label}")
+            if (calculation.installments > 1) {
+                appendLine("*Plan:* ${calculation.installments} cuotas de *${Formatters.formatCurrency(calculation.installmentAmount)}*")
+            }
+            appendLine("*Total final:* ${Formatters.formatCurrency(calculation.totalToCharge)}")
+            appendLine()
+            append("¿Confirmamos para coordinar la reparación?")
+        }
+    }
+
+    fun openWhatsAppBudgetQuote(
+        context: Context,
+        message: String,
+        rawPhone: String = ""
+    ): Result<Unit> {
+        val numeroFormateado = formatearTelefonoWhatsApp(rawPhone)
+        val encodedText = Uri.encode(message)
+        val uri = if (numeroFormateado.isNotBlank()) {
+            Uri.parse("https://api.whatsapp.com/send?phone=$numeroFormateado&text=$encodedText")
+        } else {
+            Uri.parse("https://api.whatsapp.com/send?text=$encodedText")
+        }
+        return launchWhatsAppUri(context, uri)
+    }
+
     private fun launchWhatsAppWithMessage(
         context: Context,
         rawPhone: String,

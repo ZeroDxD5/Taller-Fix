@@ -164,6 +164,17 @@ class RepairOrderRepository(
         onOrdersChanged?.invoke()
     }
 
+    suspend fun updateClientSignature(orderId: Long, signatureBase64: String) {
+        val current = dao.getOrderById(orderId) ?: return
+        dao.updateOrder(
+            current.copy(
+                clientSignatureBase64 = signatureBase64.trim(),
+                updatedAtMillis = System.currentTimeMillis()
+            )
+        )
+        onOrdersChanged?.invoke()
+    }
+
     suspend fun restoreOrders(
         orders: List<RepairOrder>,
         spareParts: List<SparePart>,
@@ -247,12 +258,14 @@ class RepairOrderRepository(
             .find { it.orderCode.trim().uppercase() == cleanCode }
         if (existing != null) {
             val existingPhotos = existing.toDomain().photoPaths
+            val mergedSignature = order.clientSignatureBase64.ifBlank { existing.clientSignatureBase64 }
             dao.updateOrder(
                 order.copy(
                     id = existing.id,
                     orderCode = cleanCode,
                     photoPaths = existingPhotos.takeIf { order.photoPaths.isEmpty() } ?: order.photoPaths,
-                    usedSparePartId = existing.usedSparePartId
+                    usedSparePartId = existing.usedSparePartId,
+                    clientSignatureBase64 = mergedSignature
                 ).toEntity()
             )
         } else {

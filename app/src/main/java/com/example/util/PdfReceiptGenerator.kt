@@ -300,7 +300,51 @@ object PdfReceiptGenerator {
             balancePaint
         )
 
-        y += budgetBoxHeight + 16f
+        y += budgetBoxHeight + 12f
+
+        val signatureBitmap = decodeSignatureBitmap(order.clientSignatureBase64)
+        if (signatureBitmap != null) {
+            val sigBoxHeight = 62f
+            val sigRect = RectF(MARGIN, y, PAGE_WIDTH - MARGIN, y + sigBoxHeight)
+            val sigBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#FFFFFF") }
+            canvas.drawRoundRect(sigRect, 8f, 8f, sigBgPaint)
+            canvas.drawRoundRect(sigRect, 8f, 8f, borderPaint)
+
+            val sigTitlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#0F4C81")
+                textSize = 9.5f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            }
+            canvas.drawText("CONFORMIDAD Y FIRMA DEL CLIENTE", MARGIN + 12f, y + 15f, sigTitlePaint)
+
+            val sigMetaPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#334155")
+                textSize = 9.5f
+            }
+            canvas.drawText("Firmó: ${order.clientName.take(28)}", MARGIN + 12f, y + 32f, sigMetaPaint)
+            canvas.drawText(
+                "Fecha: ${Formatters.formatDate(order.updatedAtMillis)}",
+                MARGIN + 12f,
+                y + 46f,
+                sigMetaPaint
+            )
+
+            val maxImgW = 190f
+            val maxImgH = 44f
+            val scale = minOf(
+                maxImgW / signatureBitmap.width.coerceAtLeast(1),
+                maxImgH / signatureBitmap.height.coerceAtLeast(1)
+            )
+            val drawW = (signatureBitmap.width * scale).coerceAtLeast(24f)
+            val drawH = (signatureBitmap.height * scale).coerceAtLeast(16f)
+            val imgLeft = PAGE_WIDTH - MARGIN - 14f - drawW
+            val imgTop = y + (sigBoxHeight - drawH) / 2f
+            val destRect = RectF(imgLeft, imgTop, imgLeft + drawW, imgTop + drawH)
+            canvas.drawBitmap(signatureBitmap, null, destRect, null)
+            signatureBitmap.recycle()
+
+            y += sigBoxHeight + 12f
+        }
 
         // Warranty & ownership/FRP disclaimer footer box (dynamically sized to prevent clipping)
         val footerText = "$WARRANTY_CONDITIONS_TEXT\n$OWNERSHIP_FRP_DISCLAIMER_TEXT"
@@ -335,6 +379,16 @@ object PdfReceiptGenerator {
         canvas.translate(MARGIN + 12f, warrantyY + 25f)
         warrantyLayout.draw(canvas)
         canvas.restore()
+    }
+
+    private fun decodeSignatureBitmap(signatureBase64: String): android.graphics.Bitmap? {
+        val trimmed = signatureBase64.trim()
+        if (trimmed.isEmpty()) return null
+        val cleanPayload = trimmed.substringAfter("base64,", trimmed)
+        return runCatching {
+            val bytes = android.util.Base64.decode(cleanPayload, android.util.Base64.DEFAULT)
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        }.getOrNull()
     }
 
     private fun drawSectionTitle(canvas: Canvas, title: String, x: Float, y: Float): Float {

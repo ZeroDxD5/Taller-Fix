@@ -580,7 +580,8 @@
           : [],
         paymentStatus: o.paymentStatus || 'PENDIENTE',
         advancePaymentAmount: Number(o.advancePaymentAmount) || 0,
-        ownershipDeclared: o.ownershipDeclared !== false
+        ownershipDeclared: o.ownershipDeclared !== false,
+        clientSignatureBase64: stripSignatureDataUrlPrefix(o.clientSignatureBase64 || '')
       })),
       spareParts: stateData.spareParts.map((p) => ({
         name: p.name,
@@ -679,7 +680,8 @@
         labels,
         paymentStatus: validPayKeys.has(dto.paymentStatus) ? dto.paymentStatus : 'PENDIENTE',
         advancePaymentAmount: Math.max(0, Number(dto.advancePaymentAmount) || 0),
-        ownershipDeclared: dto.ownershipDeclared !== false
+        ownershipDeclared: dto.ownershipDeclared !== false,
+        clientSignatureBase64: stripSignatureDataUrlPrefix(dto.clientSignatureBase64 || dto.firma_base64 || '')
       };
     });
 
@@ -809,6 +811,206 @@
       default:
         return `Hola ${order.clientName}, consulta sobre tu orden ${order.orderCode}.`;
     }
+  }
+
+  // ==================== Digital Signature, Public Tracking & Budget Calculator Helpers ====================
+  const DEFAULT_WEB_TRACKING_BASE_URL = 'https://zerodxd5.github.io/Taller-Fix/';
+  const CUSTOM_FEE_RATES_STORAGE_KEY = 'tallerfix_budget_fee_rates_v1';
+  const PUBLIC_TRACKING_STEPS = ['Recibido', 'En diagnóstico', 'En reparación', 'Listo para retirar', 'Entregado'];
+
+  const DEFAULT_PAYMENT_CALCULATOR_PRESETS = [
+    { id: 'efectivo_transferencia', label: 'Efectivo / Transferencia', defaultFeePercent: 0, installments: 1 },
+    { id: 'debito_qr', label: 'Débito / QR', defaultFeePercent: 3.5, installments: 1 },
+    { id: 'credito_1', label: 'Mercado Pago / Crédito 1 cuota', defaultFeePercent: 6.5, installments: 1 },
+    { id: 'cuotas_3', label: '3 cuotas', defaultFeePercent: 18, installments: 3 },
+    { id: 'cuotas_6', label: '6 cuotas', defaultFeePercent: 30, installments: 6 },
+    { id: 'cuotas_12', label: '12 cuotas', defaultFeePercent: 48, installments: 12 }
+  ];
+
+  function stripSignatureDataUrlPrefix(raw) {
+    const clean = String(raw || '').trim();
+    if (!clean) return '';
+    return clean.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/i, '').trim();
+  }
+
+  function toSignatureDataUrl(raw) {
+    const clean = String(raw || '').trim();
+    if (!clean) return '';
+    if (/^data:image\//i.test(clean)) return clean;
+    return `data:image/png;base64,${clean}`;
+  }
+
+  function buildTrackingUrl(orderCode) {
+    const cleanCode = String(orderCode || '').trim().toUpperCase();
+    let base = DEFAULT_WEB_TRACKING_BASE_URL;
+    if (typeof window !== 'undefined' && window.location && /^https?:$/i.test(window.location.protocol)) {
+      base = `${window.location.origin}${window.location.pathname}`;
+    }
+    if (!cleanCode) return `${base}#seguimiento`;
+    const sep = base.includes('?') ? '&' : '?';
+    return `${base}${sep}orden=${encodeURIComponent(cleanCode)}`;
+  }
+
+  function buildTrackingLinkWhatsAppMessage(order, trackingUrl, workshopName) {
+    const code = String((order && order.orderCode) || '').trim().toUpperCase();
+    const client = String((order && order.clientName) || '').trim();
+    const device = String((order && order.deviceModel) || '').trim() || 'tu equipo';
+    const greeting = client ? `¡Hola ${client}!` : '¡Hola!';
+    const url = trackingUrl || buildTrackingUrl(code);
+    return [
+      `${greeting} Desde *${workshopName || 'TallerFix'}* te compartimos el link para consultar en vivo el estado de tu *${device}* (Orden *${code}*):`,
+      '',
+      url,
+      '',
+      'Ahí podrás ver el progreso, presupuesto y fecha estimada de entrega.'
+    ].join('\n');
+  }
+
+  function mapStatusToPublicProgressStage(status) {
+    switch (String(status || '').trim()) {
+      case 'RECIBIDO':
+        return 1;
+      case 'EN_DIAGNOSTICO':
+        return 2;
+      case 'ESPERANDO_REPUESTO':
+      case 'EN_REPARACION':
+        return 3;
+      case 'LISTO_PARA_ENTREGAR':
+        return 4;
+      case 'ENTREGADO':
+        return 5;
+      default:
+        return 1;
+    }
+  }
+
+  function filterPublicOrderData(rowOrOrder) {
+    if (!rowOrOrder || typeof rowOrOrder !== 'object') return null;
+    const orderCode = String(rowOrOrder.order_code != null ? rowOrOrder.order_code : rowOrOrder.orderCode || '')
+      .trim()
+      .toUpperCase();
+    if (!orderCode) return null;
+    const deviceModel = String(
+      rowOrOrder.device_model != null ? rowOrOrder.device_model : rowOrOrder.deviceModel || ''
+    ).trim();
+    const statusRaw = String(rowOrOrder.status || 'RECIBIDO').trim();
+    const statusObj = ORDER_STATUSES.find((s) => s.key === statusRaw) || ORDER_STATUSES[0];
+    const reportedIssue = String(
+      rowOrOrder.reported_issue != null ? rowOrOrder.reported_issue : rowOrOrder.reportedIssue || ''
+    ).trim();
+    const estimatedBudget = Math.max(
+      0,
+      Number(rowOrOrder.estimated_budget != null ? rowOrOrder.estimated_budget : rowOrOrder.estimatedBudget) || 0
+    );
+    const paymentStatusRaw = String(
+      rowOrOrder.payment_status != null ? rowOrOrder.payment_status : rowOrOrder.paymentStatus || 'PENDIENTE'
+    ).trim();
+    const payObj = PAYMENT_STATUSES.find((p) => p.key === paymentStatusRaw) || PAYMENT_STATUSES[0];
+    const advancePaymentAmount = Math.max(
+      0,
+      Number(
+        rowOrOrder.advance_payment_amount != null
+          ? rowOrOrder.advance_payment_amount
+          : rowOrOrder.advancePaymentAmount
+      ) || 0
+    );
+    const payMetrics = computePaymentMetrics({
+      estimatedBudget,
+      paymentStatus: payObj.key,
+      advancePaymentAmount
+    });
+    const createdAtMillis =
+      Number(rowOrOrder.created_at_millis != null ? rowOrOrder.created_at_millis : rowOrOrder.createdAtMillis) || null;
+    const estimatedDeliveryMillis =
+      Number(
+        rowOrOrder.estimated_delivery_millis != null
+          ? rowOrOrder.estimated_delivery_millis
+          : rowOrOrder.estimatedDeliveryMillis
+      ) || null;
+
+    return {
+      orderCode,
+      deviceModel,
+      status: statusObj.key,
+      statusLabel: statusObj.label,
+      progressStage: mapStatusToPublicProgressStage(statusObj.key),
+      waitingPartNote: statusObj.key === 'ESPERANDO_REPUESTO' ? 'Esperando repuesto en taller' : '',
+      reportedIssue,
+      estimatedBudget,
+      paymentStatus: payObj.key,
+      paymentLabel: payObj.label,
+      remainingBalance: payMetrics.remaining,
+      createdAtMillis,
+      estimatedDeliveryMillis
+    };
+  }
+
+  function parseInitialTrackingRoute(searchStr, hashStr) {
+    const search = String(searchStr || '');
+    const hash = String(hashStr || '');
+    let orderCode = '';
+    try {
+      const params = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
+      const qOrder = params.get('orden') || params.get('order') || '';
+      if (qOrder) orderCode = String(qOrder).trim().toUpperCase();
+    } catch (_e) {
+      // Ignore malformed query string
+    }
+    const cleanHash = hash.replace(/^#/, '').trim();
+    if (!orderCode && cleanHash.toLowerCase().startsWith('orden=')) {
+      orderCode = decodeURIComponent(cleanHash.slice(6)).trim().toUpperCase();
+    }
+    const isTrackingRoute =
+      Boolean(orderCode) || cleanHash.toLowerCase() === 'seguimiento' || cleanHash.toLowerCase().startsWith('seguimiento?');
+    return {
+      isTrackingRoute,
+      orderCode
+    };
+  }
+
+  function calculateBudgetWithFees(input) {
+    const src = input && typeof input === 'object' ? input : {};
+    const partCost = Math.max(0, Number(src.partCost) || 0);
+    const laborCost = Math.max(0, Number(src.laborCost) || 0);
+    const feePercent = Math.min(95, Math.max(0, Number(src.feePercent) || 0));
+    const installments = Math.max(1, parseInt(src.installments, 10) || 1);
+    const netWorkshopTarget = Math.round((partCost + laborCost) * 100) / 100;
+    const multiplier = 1 - feePercent / 100;
+    const rawTotal = multiplier > 0 ? netWorkshopTarget / multiplier : netWorkshopTarget;
+    const totalToCharge = Math.max(0, Math.round(rawTotal * 100) / 100);
+    const estimatedCommissionFee = Math.max(0, Math.round((totalToCharge - netWorkshopTarget) * 100) / 100);
+    const installmentAmount = Math.max(0, Math.round((totalToCharge / installments) * 100) / 100);
+    return {
+      partCost,
+      laborCost,
+      feePercent,
+      installments,
+      netWorkshopTarget,
+      totalToCharge,
+      installmentAmount,
+      estimatedCommissionFee,
+      cleanNetProfit: laborCost
+    };
+  }
+
+  function buildBudgetQuoteWhatsAppMessage(input) {
+    const src = input && typeof input === 'object' ? input : {};
+    const title = String(src.deviceOrRepairTitle || '').trim() || 'tu reparación';
+    const paymentLabel = String(src.paymentLabel || 'Efectivo / Transferencia').trim();
+    const cur = src.currency || '$';
+    const res = src.result || calculateBudgetWithFees({});
+    const lines = [
+      `¡Hola! Te pasamos el presupuesto estimado para *${title}* en *TallerFix* 📱🔧`,
+      '',
+      `*Forma de pago:* ${paymentLabel}`,
+      `*Total final:* ${formatCurrency(res.totalToCharge, cur)}`
+    ];
+    if (res.installments > 1) {
+      lines.push(`*Cuotas:* ${res.installments} cuotas de ${formatCurrency(res.installmentAmount, cur)}`);
+    }
+    lines.push('');
+    lines.push('¿Confirmamos para avanzar con el trabajo?');
+    return lines.join('\n');
   }
 
   // ==================== Formatters ====================
@@ -1731,6 +1933,7 @@
         : [],
       payment_status: String(order.paymentStatus || 'PENDIENTE'),
       advance_payment_amount: Math.max(0, Number(order.advancePaymentAmount) || 0),
+      firma_base64: stripSignatureDataUrlPrefix(order.clientSignatureBase64 || ''),
       eliminado: Boolean(eliminado)
     };
     const cleanUid = String(userId || '').trim();
@@ -1790,6 +1993,9 @@
       advancePaymentAmount: Math.max(
         0,
         Number(dto.advance_payment_amount != null ? dto.advance_payment_amount : dto.advancePaymentAmount) || 0
+      ),
+      clientSignatureBase64: stripSignatureDataUrlPrefix(
+        dto.firma_base64 != null ? dto.firma_base64 : dto.clientSignatureBase64 || ''
       )
     };
   }
@@ -1881,6 +2087,22 @@
       : `taller_id=eq.${encodeURIComponent(cfg.tallerId)}`;
     return {
       url: `${cfg.supabaseUrl}/rest/v1/${table}?${filterQuery}&select=*`,
+      options: {
+        method: 'GET',
+        headers: {
+          apikey: cfg.supabaseAnonKey,
+          Authorization: `Bearer ${cfg.supabaseAnonKey}`,
+          Accept: 'application/json'
+        }
+      }
+    };
+  }
+
+  function buildSupabasePublicOrderFetchRequest(config, orderCode) {
+    const cfg = normalizeCloudConfig(config);
+    const cleanCode = String(orderCode || '').trim().toUpperCase();
+    return {
+      url: `${cfg.supabaseUrl}/rest/v1/ordenes?order_code=eq.${encodeURIComponent(cleanCode)}&eliminado=eq.false&select=*`,
       options: {
         method: 'GET',
         headers: {
@@ -2325,7 +2547,21 @@
     applyTarifarioPercentage,
     applyBulkTarifarioPercentage,
     tarifarioToRemoteDto,
-    remoteDtoToTarifarioItem
+    remoteDtoToTarifarioItem,
+    DEFAULT_WEB_TRACKING_BASE_URL,
+    CUSTOM_FEE_RATES_STORAGE_KEY,
+    PUBLIC_TRACKING_STEPS,
+    DEFAULT_PAYMENT_CALCULATOR_PRESETS,
+    stripSignatureDataUrlPrefix,
+    toSignatureDataUrl,
+    buildTrackingUrl,
+    buildTrackingLinkWhatsAppMessage,
+    mapStatusToPublicProgressStage,
+    filterPublicOrderData,
+    parseInitialTrackingRoute,
+    buildSupabasePublicOrderFetchRequest,
+    calculateBudgetWithFees,
+    buildBudgetQuoteWhatsAppMessage
   };
 
   if (typeof module !== 'undefined' && module.exports) {
@@ -2411,8 +2647,57 @@
     frpWhatsappPhone: '',
     frpClientName: '',
     frpDeviceModel: '',
-    draftOrder: null
+    draftOrder: null,
+    trackingQuery: '',
+    trackingResult: null,
+    trackingBusy: false,
+    trackingError: '',
+    trackingSearched: false,
+    trackingPublicMode: false
   };
+
+  function loadCustomFeeRates() {
+    const rates = {};
+    DEFAULT_PAYMENT_CALCULATOR_PRESETS.forEach((p) => {
+      rates[p.id] = p.defaultFeePercent;
+    });
+    try {
+      const raw = localStorage.getItem(CUSTOM_FEE_RATES_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          DEFAULT_PAYMENT_CALCULATOR_PRESETS.forEach((p) => {
+            if (parsed[p.id] != null && Number.isFinite(Number(parsed[p.id]))) {
+              rates[p.id] = Math.min(95, Math.max(0, Number(parsed[p.id])));
+            }
+          });
+        }
+      }
+    } catch (_e) {
+      // Ignore storage errors
+    }
+    return rates;
+  }
+
+  function saveCustomFeeRate(presetId, feePercent) {
+    const rates = loadCustomFeeRates();
+    rates[presetId] = Math.min(95, Math.max(0, Number(feePercent) || 0));
+    try {
+      localStorage.setItem(CUSTOM_FEE_RATES_STORAGE_KEY, JSON.stringify(rates));
+    } catch (_e) {
+      // Ignore storage errors
+    }
+    return rates;
+  }
+
+  function resetCustomFeeRates() {
+    try {
+      localStorage.removeItem(CUSTOM_FEE_RATES_STORAGE_KEY);
+    } catch (_e) {
+      // Ignore storage errors
+    }
+    return loadCustomFeeRates();
+  }
 
   function defaultState() {
     return {
@@ -2654,10 +2939,11 @@
     const req = buildSupabaseUpsertRequest(cloudConfig, table, rows);
     try {
       let resp = await fetch(req.url, req.options);
-      if (!resp.ok && resp.status === 400 && rows.some((r) => r && r.user_id)) {
+      if (!resp.ok && resp.status === 400 && rows.some((r) => r && (r.user_id || r.firma_base64 !== undefined))) {
         const sanitizedRows = rows.map((r) => {
           const copy = { ...r };
           delete copy.user_id;
+          delete copy.firma_base64;
           return copy;
         });
         const retryReq = buildSupabaseUpsertRequest(cloudConfig, table, sanitizedRows);
@@ -3389,15 +3675,20 @@
     const bottom = document.getElementById('bottom-nav');
     const showProBadges = !hasProAccess(vipLicense);
 
-    sidebar.innerHTML = NAV_ITEMS.map(
-      (item) => `
+    sidebar.innerHTML =
+      NAV_ITEMS.map(
+        (item) => `
       <button type="button" class="sidebar-nav-btn ${isNavActive(item.id) ? 'active' : ''}" data-nav="${item.id}">
         <span>${item.icon}</span>
         <span>${item.label}</span>
         ${item.pro && showProBadges ? '<span class="nav-pro-tag">PRO</span>' : ''}
       </button>
     `
-    ).join('');
+      ).join('') +
+      `<button type="button" class="sidebar-nav-btn ${ui.activeTab === 'tracking' ? 'active' : ''}" data-nav="tracking">
+         <span>🔍</span>
+         <span>Consultar mi Reparación</span>
+       </button>`;
 
     bottom.innerHTML = NAV_ITEMS.map(
       (item) => `
@@ -3428,6 +3719,7 @@
     const titleEl = document.getElementById('topbar-title');
     const subEl = document.getElementById('topbar-subtitle');
     const accountBtn = document.getElementById('topbar-account-vip-btn');
+    const trackBtn = document.getElementById('topbar-track-order-btn');
     const workshop = state.settings.workshopName || 'TallerFix';
     const vip = hasProAccess(vipLicense);
     const loggedIn = isAuthLoggedIn(authSession);
@@ -3435,6 +3727,9 @@
     if (accountBtn) {
       accountBtn.classList.toggle('is-vip', vip);
       accountBtn.textContent = vip ? '👑 VIP ✓' : loggedIn ? '👤 Cuenta · PRO' : '👤 Mi Cuenta';
+    }
+    if (trackBtn) {
+      trackBtn.classList.toggle('is-active', ui.activeTab === 'tracking' && ui.editingOrderId === null && ui.selectedOrderId === null);
     }
 
     if (ui.editingOrderId !== null) {
@@ -3464,7 +3759,8 @@
         ui.reportsSubTab === 'cash' ? 'Ingresos extra, gastos y saldo real' : 'Facturación, ganancia neta y Top 5'
       ],
       guides: ['Asistente Técnico', '16 guías offline y Tests de Hardware'],
-      settings: ['Ajustes y Respaldo', 'Cuenta, VIP, tutorial y respaldo .json']
+      settings: ['Ajustes y Respaldo', 'Cuenta, VIP, tutorial y respaldo .json'],
+      tracking: ['Consultar mi Reparación', 'Seguimiento público en tiempo real (Modo Mostrador)']
     };
     const [t, s] = titles[ui.activeTab] || [workshop, 'Panel del taller'];
     titleEl.textContent = t;
@@ -3656,6 +3952,23 @@
           </button>
         </div>
 
+        <div class="quick-tools-grid">
+          <button type="button" class="quick-tool-btn" id="dashboard-open-calc-btn">
+            <div>
+              <div style="font-weight:800;font-size:0.9rem;">🧮 Calculadora de Presupuestos</div>
+              <div class="muted" style="font-size:0.76rem;">Mercado Pago, tarjetas y cuotas</div>
+            </div>
+            <span style="font-weight:900;color:var(--primary);">Abrir →</span>
+          </button>
+          <button type="button" class="quick-tool-btn" id="dashboard-open-tracking-btn">
+            <div>
+              <div style="font-weight:800;font-size:0.9rem;">🔍 Consultar mi Reparación</div>
+              <div class="muted" style="font-size:0.76rem;">Modo Mostrador / Seguimiento público</div>
+            </div>
+            <span style="font-weight:900;color:var(--primary);">Ver →</span>
+          </button>
+        </div>
+
         <div class="card stack">
           <input type="search" id="dashboard-search" class="input" placeholder="Buscar por código (ORD-...), cliente, teléfono, modelo o falla..." value="${escapeHtml(ui.dashboardSearch)}" />
           <div class="chip-row">
@@ -3834,10 +4147,20 @@
     if (accStrip) {
       accStrip.addEventListener('click', () => openAccountVipModal(isAuthLoggedIn(authSession) ? 'vip' : 'account'));
     }
+
+    const calcQuickBtn = document.getElementById('dashboard-open-calc-btn');
+    if (calcQuickBtn) {
+      calcQuickBtn.addEventListener('click', () => openBudgetCalculatorModal());
+    }
+
+    const trackQuickBtn = document.getElementById('dashboard-open-tracking-btn');
+    if (trackQuickBtn) {
+      trackQuickBtn.addEventListener('click', () => switchNav('tracking'));
+    }
   }
 
   // ==================== Screen: New / Edit Order Form ====================
-  function startNewOrder(prefillClient) {
+  function startNewOrder(prefillClient, prefillQuote) {
     if (!canCreateNewOrder(state.orders, vipLicense, Date.now(), testerBetaMode)) {
       openAccountVipModal('vip', 'Órdenes ilimitadas (superaste las 15 activas del Plan Gratuito)');
       return;
@@ -3851,10 +4174,16 @@
       clientName: prefillClient ? prefillClient.clientName : '',
       clientPhone: prefillClient ? prefillClient.clientPhone : '',
       deviceModel: '',
-      reportedIssue: '',
+      reportedIssue: prefillQuote && prefillQuote.reportedIssue ? String(prefillQuote.reportedIssue) : '',
       estimatedDeliveryMillis: Date.now() + 86400000,
-      estimatedBudget: '',
-      internalPartCost: '',
+      estimatedBudget:
+        prefillQuote && prefillQuote.estimatedBudget != null && Number(prefillQuote.estimatedBudget) > 0
+          ? String(prefillQuote.estimatedBudget)
+          : '',
+      internalPartCost:
+        prefillQuote && prefillQuote.internalPartCost != null && Number(prefillQuote.internalPartCost) > 0
+          ? String(prefillQuote.internalPartCost)
+          : '',
       usedSparePartId: '',
       paymentStatus: 'PENDIENTE',
       advancePaymentAmount: '',
@@ -3862,8 +4191,9 @@
       unlockPattern: [],
       receptionCheck: defaultReceptionCheck(),
       labels: [],
-      repairNotes: '',
-      ownershipDeclared: true
+      repairNotes: prefillQuote && prefillQuote.repairNotes ? String(prefillQuote.repairNotes) : '',
+      ownershipDeclared: true,
+      clientSignatureBase64: ''
     };
     render();
   }
@@ -3887,7 +4217,8 @@
       receptionCheck: { ...defaultReceptionCheck(), ...(order.receptionCheck || {}) },
       labels: Array.isArray(order.labels) ? order.labels.map((l) => ({ ...l })) : [],
       repairNotes: order.repairNotes || '',
-      ownershipDeclared: order.ownershipDeclared !== false
+      ownershipDeclared: order.ownershipDeclared !== false,
+      clientSignatureBase64: stripSignatureDataUrlPrefix(order.clientSignatureBase64 || '')
     };
     render();
   }
@@ -4061,6 +4392,33 @@
               <div class="muted" style="margin-top:3px;">${escapeHtml(OWNERSHIP_FRP_DISCLAIMER_TEXT)}</div>
             </div>
           </label>
+        </div>
+
+        <div class="card stack">
+          <div class="card-header-row">
+            <div>
+              <h2 class="section-title">5. Firma Digital del Cliente (Conformidad)</h2>
+              <div class="muted" style="font-size:0.8rem;">Se incrustará automáticamente en el comprobante PDF impreso.</div>
+            </div>
+            <span class="badge ${d.clientSignatureBase64 ? 'badge-listo' : 'badge-recibido'}">${d.clientSignatureBase64 ? 'Firmado ✓' : 'Opcional'}</span>
+          </div>
+          <div class="signature-preview-box" id="form-signature-preview">
+            ${
+              d.clientSignatureBase64
+                ? `<img src="${escapeHtml(toSignatureDataUrl(d.clientSignatureBase64))}" alt="Firma digital del cliente" />`
+                : `<span class="muted">Sin firma registrada todavía</span>`
+            }
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-outline-primary" id="form-open-sign-btn" style="flex:1;">
+              ✍️ ${d.clientSignatureBase64 ? 'Volver a firmar' : 'Capturar firma en pantalla'}
+            </button>
+            ${
+              d.clientSignatureBase64
+                ? `<button type="button" class="btn btn-outline-danger btn-compact" id="form-clear-sign-btn">🗑️ Quitar</button>`
+                : ''
+            }
+          </div>
         </div>
 
         <button type="submit" class="btn btn-primary btn-full">${isNew ? 'Guardar Orden de Reparación' : 'Guardar Cambios'}</button>
@@ -4243,6 +4601,23 @@
       }
     );
 
+    const formSignBtn = document.getElementById('form-open-sign-btn');
+    if (formSignBtn) {
+      formSignBtn.addEventListener('click', () => {
+        openSignaturePadModal((base64) => {
+          d.clientSignatureBase64 = stripSignatureDataUrlPrefix(base64);
+          renderOrderForm(container);
+        });
+      });
+    }
+    const formClearSignBtn = document.getElementById('form-clear-sign-btn');
+    if (formClearSignBtn) {
+      formClearSignBtn.addEventListener('click', () => {
+        d.clientSignatureBase64 = '';
+        renderOrderForm(container);
+      });
+    }
+
     refreshSuggestions();
 
     document.getElementById('order-form').addEventListener('submit', (e) => {
@@ -4285,7 +4660,8 @@
           labels: d.labels.map((l) => ({ ...l })),
           paymentStatus: d.paymentStatus,
           advancePaymentAmount: d.paymentStatus === 'SENADO' ? Math.max(0, parseFloat(d.advancePaymentAmount) || 0) : 0,
-          ownershipDeclared: d.ownershipDeclared !== false
+          ownershipDeclared: d.ownershipDeclared !== false,
+          clientSignatureBase64: stripSignatureDataUrlPrefix(d.clientSignatureBase64 || '')
         };
         state.orders.push(newOrder);
         saveState();
@@ -4321,6 +4697,7 @@
           existing.advancePaymentAmount =
             d.paymentStatus === 'SENADO' ? Math.max(0, parseFloat(d.advancePaymentAmount) || 0) : 0;
           existing.ownershipDeclared = d.ownershipDeclared !== false;
+          existing.clientSignatureBase64 = stripSignatureDataUrlPrefix(d.clientSignatureBase64 || '');
           existing.updatedAtMillis = now;
           saveState();
           scheduleOrderSync(existing, false);
@@ -4454,6 +4831,42 @@
           <button type="button" class="btn btn-whatsapp btn-full" id="detail-wa-receipt-btn">
             🧾 Enviar comprobante completo por WhatsApp
           </button>
+
+          <div class="tracking-link-box">
+            <div class="meta-item-label">🔍 Link de seguimiento para el cliente (Modo Mostrador)</div>
+            <div class="mono" style="font-size:0.75rem;word-break:break-all;color:var(--primary-hover);">${escapeHtml(buildTrackingUrl(order.orderCode))}</div>
+            <div class="grid-2">
+              <button type="button" class="btn btn-outline-primary btn-compact" id="detail-copy-track-btn">📋 Copiar link</button>
+              <button type="button" class="btn btn-whatsapp btn-compact" id="detail-wa-track-btn">💬 Enviar link</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card stack">
+          <div class="card-header-row">
+            <div>
+              <h3 class="section-title">Firma Digital del Cliente</h3>
+              <div class="muted" style="font-size:0.8rem;">Se incrusta en el comprobante PDF de conformidad.</div>
+            </div>
+            <span class="badge ${order.clientSignatureBase64 ? 'badge-listo' : 'badge-recibido'}">${order.clientSignatureBase64 ? 'Firmada ✓' : 'Pendiente'}</span>
+          </div>
+          <div class="signature-preview-box">
+            ${
+              order.clientSignatureBase64
+                ? `<img src="${escapeHtml(toSignatureDataUrl(order.clientSignatureBase64))}" alt="Firma del cliente" />`
+                : `<span class="muted">Aún no hay firma registrada en esta orden</span>`
+            }
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-outline-primary" id="detail-sign-btn" style="flex:1;">
+              ✍️ ${order.clientSignatureBase64 ? 'Actualizar firma' : 'Firmar en pantalla'}
+            </button>
+            ${
+              order.clientSignatureBase64
+                ? `<button type="button" class="btn btn-outline-danger btn-compact" id="detail-clear-sign-btn">🗑️ Quitar firma</button>`
+                : ''
+            }
+          </div>
         </div>
 
         <div class="card stack">
@@ -4579,6 +4992,8 @@
 
     document.getElementById('detail-print-label-btn').addEventListener('click', () => {
       const printArea = document.getElementById('print-area');
+      const sigDataUrl = toSignatureDataUrl(order.clientSignatureBase64);
+      const signDateStr = formatDateTime(order.deliveredAtMillis || order.updatedAtMillis || order.createdAtMillis);
       printArea.innerHTML = `
         <div style="border:2px solid #000;padding:16px;max-width:340px;font-family:sans-serif;">
           <h2 style="margin:0 0 6px;">${escapeHtml(state.settings.workshopName)} · ${escapeHtml(order.orderCode)}</h2>
@@ -4590,27 +5005,68 @@
           <p style="margin:4px 0;"><strong>Total:</strong> ${formatCurrency(order.estimatedBudget, cur)} | <strong>Saldo:</strong> ${formatCurrency(payMetrics.remaining, cur)}</p>
           <hr/>
           <small style="display:block;margin-bottom:6px;">${WARRANTY_TEXT}</small>
-          <small style="display:block;">${OWNERSHIP_FRP_DISCLAIMER_TEXT}</small>
+          <small style="display:block;margin-bottom:8px;">${OWNERSHIP_FRP_DISCLAIMER_TEXT}</small>
+          <div style="border-top:1px solid #000;padding-top:8px;margin-top:8px;">
+            <strong style="font-size:11px;display:block;margin-bottom:4px;">CONFORMIDAD Y FIRMA DEL CLIENTE</strong>
+            ${
+              sigDataUrl
+                ? `<div style="border:1px solid #999;padding:6px;text-align:center;background:#fff;">
+                     <img src="${escapeHtml(sigDataUrl)}" alt="Firma del cliente" style="max-width:100%;max-height:74px;object-fit:contain;" />
+                   </div>
+                   <small style="display:block;margin-top:4px;">Firmante: ${escapeHtml(order.clientName)} · ${escapeHtml(signDateStr)}</small>`
+                : `<div style="height:44px;border-bottom:1px solid #000;margin-bottom:4px;"></div>
+                   <small style="display:block;">Firma y aclaración (${escapeHtml(order.clientName)})</small>`
+            }
+          </div>
         </div>
       `;
       window.print();
     });
 
+    function applyOrderStatusChange(nextStatus) {
+      const now = Date.now();
+      order.status = nextStatus;
+      order.updatedAtMillis = now;
+      if (nextStatus === 'ENTREGADO') {
+        if (!order.deliveredAtMillis) order.deliveredAtMillis = now;
+      } else {
+        order.deliveredAtMillis = null;
+      }
+      saveState();
+      scheduleOrderSync(order, false);
+      showToast('Estado actualizado.', 'success');
+      render();
+    }
+
     container.querySelectorAll('[data-change-status]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const nextStatus = btn.getAttribute('data-change-status');
-        const now = Date.now();
-        order.status = nextStatus;
-        order.updatedAtMillis = now;
-        if (nextStatus === 'ENTREGADO') {
-          if (!order.deliveredAtMillis) order.deliveredAtMillis = now;
-        } else {
-          order.deliveredAtMillis = null;
+        if (nextStatus === 'ENTREGADO' && !order.clientSignatureBase64 && order.status !== 'ENTREGADO') {
+          openModal(
+            'Confirmar entrega con firma',
+            `<div class="stack">
+               <p class="muted" style="margin:0;">Esta orden aún no tiene la firma de conformidad del cliente. ¿Quieres capturarla ahora antes de marcar como Entregado?</p>
+               <button type="button" class="btn btn-primary btn-full" id="deliv-sign-now-btn">✍️ Capturar firma y marcar Entregado</button>
+               <button type="button" class="btn btn-outline-primary btn-full" id="deliv-without-sign-btn">Marcar Entregado sin firma</button>
+               <button type="button" class="btn btn-outline btn-full" id="deliv-cancel-btn">Cancelar</button>
+             </div>`,
+            () => {
+              document.getElementById('deliv-sign-now-btn').addEventListener('click', () => {
+                openSignaturePadModal((base64) => {
+                  order.clientSignatureBase64 = stripSignatureDataUrlPrefix(base64);
+                  applyOrderStatusChange('ENTREGADO');
+                });
+              });
+              document.getElementById('deliv-without-sign-btn').addEventListener('click', () => {
+                closeModal();
+                applyOrderStatusChange('ENTREGADO');
+              });
+              document.getElementById('deliv-cancel-btn').addEventListener('click', closeModal);
+            }
+          );
+          return;
         }
-        saveState();
-        scheduleOrderSync(order, false);
-        showToast('Estado actualizado.');
-        render();
+        applyOrderStatusChange(nextStatus);
       });
     });
 
@@ -4620,6 +5076,63 @@
     document.getElementById('detail-wa-receipt-btn').addEventListener('click', () => {
       openWhatsApp(order.clientPhone, buildReceiptWhatsAppMessage(order, state.settings.workshopName, cur));
     });
+
+    const copyTrackBtn = document.getElementById('detail-copy-track-btn');
+    if (copyTrackBtn) {
+      copyTrackBtn.addEventListener('click', async () => {
+        const url = buildTrackingUrl(order.orderCode);
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(url);
+          } else {
+            const ta = document.createElement('textarea');
+            ta.value = url;
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            ta.remove();
+          }
+          showToast('Link de seguimiento copiado ✓', 'success');
+        } catch (_e) {
+          showToast('Copia este link: ' + url);
+        }
+      });
+    }
+
+    const waTrackBtn = document.getElementById('detail-wa-track-btn');
+    if (waTrackBtn) {
+      waTrackBtn.addEventListener('click', () => {
+        const url = buildTrackingUrl(order.orderCode);
+        const msg = buildTrackingLinkWhatsAppMessage(order, url, state.settings.workshopName);
+        openWhatsApp(order.clientPhone, msg);
+      });
+    }
+
+    const detailSignBtn = document.getElementById('detail-sign-btn');
+    if (detailSignBtn) {
+      detailSignBtn.addEventListener('click', () => {
+        openSignaturePadModal((base64) => {
+          order.clientSignatureBase64 = stripSignatureDataUrlPrefix(base64);
+          order.updatedAtMillis = Date.now();
+          saveState();
+          scheduleOrderSync(order, false);
+          showToast('Firma guardada ✓', 'success');
+          render();
+        });
+      });
+    }
+
+    const detailClearSignBtn = document.getElementById('detail-clear-sign-btn');
+    if (detailClearSignBtn) {
+      detailClearSignBtn.addEventListener('click', () => {
+        order.clientSignatureBase64 = '';
+        order.updatedAtMillis = Date.now();
+        saveState();
+        scheduleOrderSync(order, false);
+        showToast('Firma eliminada.');
+        render();
+      });
+    }
 
     container.querySelectorAll('[data-detail-pay]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -5309,6 +5822,14 @@
           }
         </div>
 
+        <button type="button" class="quick-tool-btn" id="reports-open-calc-btn" style="width:100%;">
+          <div>
+            <div style="font-weight:800;font-size:0.94rem;">🧮 Calculadora Rápida de Presupuestos y Cuotas</div>
+            <div class="muted" style="font-size:0.78rem;">Calcula el total a cobrar con comisiones de Mercado Pago / tarjetas y crea la orden directo.</div>
+          </div>
+          <span style="font-weight:900;color:var(--primary);">Abrir →</span>
+        </button>
+
         ${
           !vipActive
             ? `
@@ -5427,6 +5948,11 @@
         render();
       })
     );
+
+    const reportsCalcBtn = document.getElementById('reports-open-calc-btn');
+    if (reportsCalcBtn) {
+      reportsCalcBtn.addEventListener('click', () => openBudgetCalculatorModal());
+    }
 
     const unlockReportsBtn = document.getElementById('reports-unlock-pro-btn');
     if (unlockReportsBtn) {
@@ -6923,6 +7449,462 @@
     });
   }
 
+  // ==================== Signature Pad Modal, Budget Calculator & Public Tracking Screen ====================
+  function openSignaturePadModal(onSave) {
+    openModal(
+      'Firma Digital del Cliente',
+      `<div class="stack">
+         <div class="muted" style="font-size:0.84rem;">Pide al cliente que firme con el dedo o mouse dentro del recuadro blanco.</div>
+         <div class="signature-canvas-wrap">
+           <canvas id="signature-pad-canvas" class="signature-canvas" width="600" height="240"></canvas>
+         </div>
+         <div class="grid-2">
+           <button type="button" class="btn btn-outline" id="sig-clear-btn">🧹 Limpiar</button>
+           <button type="button" class="btn btn-primary" id="sig-save-btn">💾 Guardar firma</button>
+         </div>
+       </div>`,
+      () => {
+        const canvas = document.getElementById('signature-pad-canvas');
+        if (!canvas) return;
+        const ctx = canvas.getContext('2d');
+        let drawing = false;
+        let hasInk = false;
+
+        function resetCanvas() {
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.strokeStyle = '#0F172A';
+          ctx.lineWidth = 3.5;
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          hasInk = false;
+        }
+        resetCanvas();
+
+        function getPoint(e) {
+          const rect = canvas.getBoundingClientRect();
+          const scaleX = canvas.width / Math.max(1, rect.width);
+          const scaleY = canvas.height / Math.max(1, rect.height);
+          return {
+            x: (e.clientX - rect.left) * scaleX,
+            y: (e.clientY - rect.top) * scaleY
+          };
+        }
+
+        canvas.addEventListener('pointerdown', (e) => {
+          e.preventDefault();
+          drawing = true;
+          canvas.setPointerCapture(e.pointerId);
+          const pt = getPoint(e);
+          ctx.beginPath();
+          ctx.moveTo(pt.x, pt.y);
+          ctx.lineTo(pt.x + 0.1, pt.y + 0.1);
+          ctx.stroke();
+          hasInk = true;
+        });
+
+        canvas.addEventListener('pointermove', (e) => {
+          if (!drawing) return;
+          e.preventDefault();
+          const pt = getPoint(e);
+          ctx.lineTo(pt.x, pt.y);
+          ctx.stroke();
+          hasInk = true;
+        });
+
+        const stopDraw = () => {
+          drawing = false;
+        };
+        canvas.addEventListener('pointerup', stopDraw);
+        canvas.addEventListener('pointercancel', stopDraw);
+
+        document.getElementById('sig-clear-btn').addEventListener('click', resetCanvas);
+        document.getElementById('sig-save-btn').addEventListener('click', () => {
+          if (!hasInk) {
+            showToast('Dibuja la firma del cliente antes de guardar.', 'error');
+            return;
+          }
+          const dataUrl = canvas.toDataURL('image/png');
+          const cleanBase64 = stripSignatureDataUrlPrefix(dataUrl);
+          closeModal();
+          if (typeof onSave === 'function') onSave(cleanBase64);
+        });
+      }
+    );
+  }
+
+  function openBudgetCalculatorModal() {
+    const cur = state.settings.currency || '$';
+    let rates = loadCustomFeeRates();
+    let selectedId = DEFAULT_PAYMENT_CALCULATOR_PRESETS[2].id; // Mercado Pago / Crédito 1 cuota default or user switches
+    let partCostStr = '';
+    let laborCostStr = '';
+    let titleStr = '';
+    let phoneStr = '';
+
+    function currentPreset() {
+      return DEFAULT_PAYMENT_CALCULATOR_PRESETS.find((p) => p.id === selectedId) || DEFAULT_PAYMENT_CALCULATOR_PRESETS[0];
+    }
+
+    function computeCurrentResult() {
+      const preset = currentPreset();
+      return calculateBudgetWithFees({
+        partCost: parseFloat(partCostStr) || 0,
+        laborCost: parseFloat(laborCostStr) || 0,
+        feePercent: rates[preset.id] != null ? rates[preset.id] : preset.defaultFeePercent,
+        installments: preset.installments
+      });
+    }
+
+    function renderResultHtml() {
+      const preset = currentPreset();
+      const res = computeCurrentResult();
+      return `
+        <div class="calc-result-card">
+          <div class="card-header-row">
+            <span class="meta-item-label" style="color:#065F46;">TOTAL FINAL A COBRAR</span>
+            <span class="badge badge-listo">${escapeHtml(preset.label)} (${res.feePercent}%)</span>
+          </div>
+          <div class="calc-total-big">${formatCurrency(res.totalToCharge, cur)}</div>
+          <div style="font-size:0.92rem;font-weight:800;color:#064E3B;">
+            ${
+              res.installments > 1
+                ? `${res.installments} cuotas de ${formatCurrency(res.installmentAmount, cur)}`
+                : 'Pago en 1 sola cuota / contado'
+            }
+          </div>
+          <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:0.82rem;border-top:1px solid rgba(6,95,70,0.2);padding-top:8px;">
+            <span>Comisión estimada: <strong class="mono">${formatCurrency(res.estimatedCommissionFee, cur)}</strong></span>
+            <span>Ganancia neta taller: <strong class="mono">${formatCurrency(res.cleanNetProfit, cur)}</strong></span>
+          </div>
+        </div>
+      `;
+    }
+
+    openModal(
+      'Calculadora de Presupuestos y Cuotas',
+      `<div class="stack">
+         <div class="grid-2">
+           <div class="form-group">
+             <label class="form-label" for="calc-part-input">Costo del repuesto (${cur})</label>
+             <input id="calc-part-input" class="input mono" type="number" step="0.01" min="0" placeholder="0.00" />
+           </div>
+           <div class="form-group">
+             <label class="form-label" for="calc-labor-input">Mano de obra deseada (${cur})</label>
+             <input id="calc-labor-input" class="input mono" type="number" step="0.01" min="0" placeholder="0.00" />
+           </div>
+         </div>
+
+         <div class="form-group">
+           <label class="form-label">Medio de pago / Cuotas</label>
+           <div class="chip-row" id="calc-preset-chips">
+             ${DEFAULT_PAYMENT_CALCULATOR_PRESETS.map(
+               (p) =>
+                 `<button type="button" class="filter-chip ${p.id === selectedId ? 'active' : ''}" data-calc-preset="${p.id}">${escapeHtml(p.label)} (${rates[p.id]}%)</button>`
+             ).join('')}
+           </div>
+         </div>
+
+         <div style="display:flex;gap:8px;align-items:flex-end;">
+           <div class="form-group" style="flex:1;">
+             <label class="form-label" for="calc-fee-input">Comisión editable para este medio (%)</label>
+             <input id="calc-fee-input" class="input mono" type="number" step="0.1" min="0" max="95" value="${rates[selectedId]}" />
+           </div>
+           <button type="button" class="btn btn-outline btn-compact" id="calc-reset-fees-btn">Restaurar %</button>
+         </div>
+
+         <div id="calc-live-result">${renderResultHtml()}</div>
+
+         <div class="grid-2">
+           <div class="form-group">
+             <label class="form-label" for="calc-title-input">Equipo / Falla (opcional)</label>
+             <input id="calc-title-input" class="input" placeholder="Ej. Módulo Samsung A54" />
+           </div>
+           <div class="form-group">
+             <label class="form-label" for="calc-phone-input">WhatsApp cliente (opcional)</label>
+             <input id="calc-phone-input" class="input" type="tel" placeholder="Ej. 11 2753-7869" />
+           </div>
+         </div>
+
+         <div class="grid-2">
+           <button type="button" class="btn btn-whatsapp" id="calc-send-wa-btn">💬 Enviar por WhatsApp</button>
+           <button type="button" class="btn btn-primary" id="calc-create-order-btn">📋 Crear Orden con este monto</button>
+         </div>
+       </div>`,
+      () => {
+        const partIn = document.getElementById('calc-part-input');
+        const laborIn = document.getElementById('calc-labor-input');
+        const feeIn = document.getElementById('calc-fee-input');
+        const titleIn = document.getElementById('calc-title-input');
+        const phoneIn = document.getElementById('calc-phone-input');
+        const resultBox = document.getElementById('calc-live-result');
+        const chipsBox = document.getElementById('calc-preset-chips');
+
+        function refreshResultAndChips() {
+          if (resultBox) resultBox.innerHTML = renderResultHtml();
+          if (chipsBox) {
+            chipsBox.querySelectorAll('[data-calc-preset]').forEach((btn) => {
+              const id = btn.getAttribute('data-calc-preset');
+              const p = DEFAULT_PAYMENT_CALCULATOR_PRESETS.find((x) => x.id === id);
+              btn.classList.toggle('active', id === selectedId);
+              if (p) btn.textContent = `${p.label} (${rates[id]}%)`;
+            });
+          }
+        }
+
+        partIn.addEventListener('input', (e) => {
+          partCostStr = e.target.value;
+          refreshResultAndChips();
+        });
+        laborIn.addEventListener('input', (e) => {
+          laborCostStr = e.target.value;
+          refreshResultAndChips();
+        });
+        titleIn.addEventListener('input', (e) => {
+          titleStr = e.target.value;
+        });
+        phoneIn.addEventListener('input', (e) => {
+          phoneStr = e.target.value;
+        });
+        feeIn.addEventListener('input', (e) => {
+          const val = Math.min(95, Math.max(0, parseFloat(e.target.value) || 0));
+          rates = saveCustomFeeRate(selectedId, val);
+          refreshResultAndChips();
+        });
+
+        chipsBox.querySelectorAll('[data-calc-preset]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            selectedId = btn.getAttribute('data-calc-preset');
+            feeIn.value = String(rates[selectedId]);
+            refreshResultAndChips();
+          });
+        });
+
+        document.getElementById('calc-reset-fees-btn').addEventListener('click', () => {
+          rates = resetCustomFeeRates();
+          feeIn.value = String(rates[selectedId]);
+          refreshResultAndChips();
+          showToast('Comisiones restauradas a valores sugeridos.');
+        });
+
+        document.getElementById('calc-send-wa-btn').addEventListener('click', () => {
+          const preset = currentPreset();
+          const res = computeCurrentResult();
+          if (res.totalToCharge <= 0) {
+            showToast('Ingresa el costo del repuesto o mano de obra primero.', 'error');
+            return;
+          }
+          const msg = buildBudgetQuoteWhatsAppMessage({
+            deviceOrRepairTitle: titleStr,
+            paymentLabel: preset.label,
+            result: res,
+            currency: cur
+          });
+          const digits = formatearTelefonoWhatsApp(phoneStr);
+          const url = digits
+            ? `https://api.whatsapp.com/send?phone=${digits}&text=${encodeURIComponent(msg)}`
+            : `https://api.whatsapp.com/send?text=${encodeURIComponent(msg)}`;
+          window.open(url, '_blank', 'noopener,noreferrer');
+        });
+
+        document.getElementById('calc-create-order-btn').addEventListener('click', () => {
+          const preset = currentPreset();
+          const res = computeCurrentResult();
+          const note = `Presupuesto calculado (${preset.label}, ${res.feePercent}%): Total ${formatCurrency(res.totalToCharge, cur)}${
+            res.installments > 1 ? ` (${res.installments} cuotas de ${formatCurrency(res.installmentAmount, cur)})` : ''
+          }`;
+          closeModal();
+          startNewOrder(null, {
+            estimatedBudget: res.totalToCharge,
+            internalPartCost: res.partCost,
+            reportedIssue: titleStr.trim(),
+            repairNotes: note
+          });
+        });
+      }
+    );
+  }
+
+  async function performPublicOrderLookup(rawCode) {
+    const cleanCode = String(rawCode || '').trim().toUpperCase();
+    ui.trackingQuery = cleanCode;
+    ui.trackingSearched = true;
+    ui.trackingError = '';
+    if (!cleanCode) {
+      ui.trackingResult = null;
+      ui.trackingError = 'Ingresa el código de tu orden (ej. ORD-K9P2).';
+      if (ui.activeTab === 'tracking') render();
+      return;
+    }
+
+    ui.trackingBusy = true;
+    if (ui.activeTab === 'tracking') render();
+
+    try {
+      const localMatch = (state.orders || []).find(
+        (o) => String(o.orderCode || '').trim().toUpperCase() === cleanCode
+      );
+      let publicInfo = null;
+      const validationErr = validateCloudConfig(cloudConfig);
+      if (!validationErr && navigator.onLine !== false) {
+        const req = buildSupabasePublicOrderFetchRequest(cloudConfig, cleanCode);
+        try {
+          const resp = await fetch(req.url, req.options);
+          if (resp.ok) {
+            const rows = await resp.json();
+            if (Array.isArray(rows) && rows.length > 0) {
+              publicInfo = filterPublicOrderData(rows[0]);
+            }
+          }
+        } catch (_netErr) {
+          // Fallback to local state if offline or unreachable
+        }
+      }
+      if (!publicInfo && localMatch) {
+        publicInfo = filterPublicOrderData(localMatch);
+      }
+      if (publicInfo) {
+        ui.trackingResult = publicInfo;
+        ui.trackingError = '';
+      } else {
+        ui.trackingResult = null;
+        ui.trackingError = `No encontramos ninguna orden activa con el código "${cleanCode}". Verifica el código en tu comprobante.`;
+      }
+    } finally {
+      ui.trackingBusy = false;
+      if (ui.activeTab === 'tracking') render();
+    }
+  }
+
+  function renderPublicTracking(container) {
+    const cur = state.settings.currency || '$';
+    const res = ui.trackingResult;
+
+    container.innerHTML = `
+      <div class="stack" style="max-width:760px;margin:0 auto;">
+        <div class="card-header-row">
+          <button type="button" class="btn btn-outline btn-compact" id="tracking-back-btn">← Volver al taller</button>
+          <span class="badge badge-diagnostico">Modo Mostrador · Vista Pública</span>
+        </div>
+
+        <div class="tracking-hero-card">
+          <div style="font-size:1.25rem;font-weight:900;">🔍 Consultar mi Reparación</div>
+          <div style="font-size:0.88rem;color:#DBEAFE;">
+            Ingresa el código de tu orden (ej. <strong class="mono">ORD-AB12</strong>) para ver el estado en tiempo real sin necesidad de iniciar sesión.
+          </div>
+          <form id="public-tracking-form" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;">
+            <input
+              id="public-tracking-input"
+              class="input mono"
+              style="flex:1;min-width:190px;text-transform:uppercase;background:#FFFFFF;color:#0F172A;"
+              placeholder="Ej. ORD-K9P2"
+              value="${escapeHtml(ui.trackingQuery)}"
+              required
+            />
+            <button type="submit" class="btn btn-emerald" id="public-tracking-submit" ${ui.trackingBusy ? 'disabled' : ''}>
+              ${ui.trackingBusy ? '⏳ Buscando...' : '🔎 Consultar orden'}
+            </button>
+          </form>
+        </div>
+
+        ${
+          ui.trackingError
+            ? `<div class="sync-feedback sync-feedback-err">${escapeHtml(ui.trackingError)}</div>`
+            : ''
+        }
+
+        ${
+          res
+            ? `
+          <div class="card stack">
+            <div class="card-header-row">
+              <div>
+                <div class="meta-item-label">ORDEN DE REPARACIÓN</div>
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:2px;">
+                  <span class="badge badge-code" style="font-size:0.95rem;">${escapeHtml(res.orderCode)}</span>
+                  <span class="badge badge-diagnostico">${escapeHtml(res.statusLabel)}</span>
+                </div>
+              </div>
+              <div style="text-align:right;">
+                <div class="meta-item-label">Equipo / Modelo</div>
+                <div style="font-weight:800;font-size:1.05rem;">${escapeHtml(res.deviceModel || 'Equipo en taller')}</div>
+              </div>
+            </div>
+
+            ${
+              res.waitingPartNote
+                ? `<div class="trial-expired-banner">📦 ${escapeHtml(res.waitingPartNote)}</div>`
+                : ''
+            }
+
+            <div>
+              <div class="meta-item-label">Progreso de tu reparación</div>
+              <div class="tracking-stepper">
+                ${PUBLIC_TRACKING_STEPS.map((stepLabel, idx) => {
+                  const stepNum = idx + 1;
+                  const stateCls =
+                    res.progressStage > stepNum ? 'is-done' : res.progressStage === stepNum ? 'is-active' : '';
+                  const iconText = res.progressStage > stepNum ? '✓' : String(stepNum);
+                  return `
+                    <div class="tracking-step ${stateCls}">
+                      <span class="tracking-step-dot">${iconText}</span>
+                      <span class="tracking-step-label">${escapeHtml(stepLabel)}</span>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+
+            <div class="card-subtle">
+              <div class="meta-item-label">Falla reportada</div>
+              <div style="font-weight:700;margin-top:3px;">${escapeHtml(res.reportedIssue || 'Revisión técnica general')}</div>
+            </div>
+
+            <div class="grid-3">
+              <div class="card-subtle">
+                <div class="meta-item-label">Presupuesto total</div>
+                <div class="meta-item-value mono">${formatCurrency(res.estimatedBudget, cur)}</div>
+              </div>
+              <div class="card-subtle">
+                <div class="meta-item-label">Estado de pago</div>
+                <div class="meta-item-value">${escapeHtml(res.paymentLabel)} · Saldo: <span class="mono">${formatCurrency(res.remainingBalance, cur)}</span></div>
+              </div>
+              <div class="card-subtle">
+                <div class="meta-item-label">Entrega estimada</div>
+                <div class="meta-item-value">${res.estimatedDeliveryMillis ? formatDate(res.estimatedDeliveryMillis) : 'A confirmar'}</div>
+              </div>
+            </div>
+
+            ${
+              res.createdAtMillis
+                ? `<div class="muted" style="font-size:0.8rem;">Fecha de ingreso: ${formatDateTime(res.createdAtMillis)}</div>`
+                : ''
+            }
+          </div>
+        `
+            : !ui.trackingSearched && !ui.trackingBusy
+              ? `<div class="card" style="text-align:center;padding:24px;">
+                   <div style="font-size:1.8rem;margin-bottom:6px;">📱🔧</div>
+                   <div style="font-weight:800;">Consulta rápida para clientes</div>
+                   <p class="muted" style="margin:6px 0 0;">Solo mostramos datos públicos de la reparación (equipo, progreso, falla y presupuesto), protegiendo datos privados y contraseñas.</p>
+                 </div>`
+              : ''
+        }
+      </div>
+    `;
+
+    document.getElementById('tracking-back-btn').addEventListener('click', () => {
+      ui.trackingPublicMode = false;
+      switchNav('orders');
+    });
+
+    document.getElementById('public-tracking-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const inputEl = document.getElementById('public-tracking-input');
+      performPublicOrderLookup(inputEl ? inputEl.value : '');
+    });
+  }
+
   // ==================== Root Render & Bootstrap ====================
   function render() {
     renderNav();
@@ -6954,6 +7936,9 @@
         break;
       case 'settings':
         renderSettings(container);
+        break;
+      case 'tracking':
+        renderPublicTracking(container);
         break;
       default:
         renderOrdersDashboard(container);
@@ -7423,6 +8408,10 @@
   document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('desktop-new-order-btn').addEventListener('click', () => startNewOrder(null));
     document.getElementById('mobile-new-order-btn').addEventListener('click', () => startNewOrder(null));
+    const topTrackBtn = document.getElementById('topbar-track-order-btn');
+    if (topTrackBtn) {
+      topTrackBtn.addEventListener('click', () => switchNav('tracking'));
+    }
     const topAccBtn = document.getElementById('topbar-account-vip-btn');
     if (topAccBtn) {
       topAccBtn.addEventListener('click', () => openAccountVipModal(isAuthLoggedIn(authSession) ? 'vip' : 'account'));
@@ -7430,6 +8419,27 @@
     document.getElementById('modal-close-btn').addEventListener('click', closeModal);
     document.getElementById('modal-root').addEventListener('click', (e) => {
       if (e.target.id === 'modal-root') closeModal();
+    });
+
+    const initialTrackingRoute = parseInitialTrackingRoute(window.location.search, window.location.hash);
+    if (initialTrackingRoute.isTrackingRoute) {
+      ui.activeTab = 'tracking';
+      ui.trackingPublicMode = true;
+      ui.trackingQuery = initialTrackingRoute.orderCode || '';
+    }
+
+    window.addEventListener('hashchange', () => {
+      const route = parseInitialTrackingRoute(window.location.search, window.location.hash);
+      if (route.isTrackingRoute) {
+        ui.activeTab = 'tracking';
+        ui.selectedOrderId = null;
+        ui.editingOrderId = null;
+        if (route.orderCode) {
+          performPublicOrderLookup(route.orderCode);
+        } else {
+          render();
+        }
+      }
     });
 
     setupOnboardingInteractions();
@@ -7447,6 +8457,10 @@
     registerServiceWorker();
     render();
 
+    if (initialTrackingRoute.isTrackingRoute && initialTrackingRoute.orderCode) {
+      performPublicOrderLookup(initialTrackingRoute.orderCode);
+    }
+
     if (!isVipActive(vipLicense) && !validateCloudConfig(cloudConfig) && navigator.onLine !== false) {
       ensureOrCheckFreeTrial().then(() => {
         render();
@@ -7458,10 +8472,12 @@
       syncWithSupabase({ manual: false });
     }
 
-    if (!isTutorialCompleted()) {
-      openOnboardingTutorial(0);
-    } else if (shouldShowWhatsNewOnStartup(APP_VERSION, getLastSeenVersion(), true)) {
-      openWhatsNewModal();
+    if (!initialTrackingRoute.isTrackingRoute) {
+      if (!isTutorialCompleted()) {
+        openOnboardingTutorial(0);
+      } else if (shouldShowWhatsNewOnStartup(APP_VERSION, getLastSeenVersion(), true)) {
+        openWhatsNewModal();
+      }
     }
   });
 })(typeof window !== 'undefined' ? window : globalThis);

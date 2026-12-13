@@ -36,6 +36,7 @@ import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Assessment
+import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Inventory2
@@ -128,6 +129,7 @@ fun ReportsScreen(
     onDeleteCashMovement: (Long) -> Unit,
     onOpenUpdatesClick: () -> Unit,
     onOpenSettingsClick: () -> Unit,
+    onOpenBudgetCalculatorClick: () -> Unit = {},
     isLoggedIn: Boolean = false,
     isVipActive: Boolean = false,
     onOpenAccountVipClick: (ProLockedFeature?) -> Unit = {},
@@ -237,6 +239,63 @@ fun ReportsScreen(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 96.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
+                // Quick Budget & Installments Calculator (always accessible)
+                item {
+                    Surface(
+                        color = CobaltContainer.copy(alpha = 0.72f),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, CobaltPrimary.copy(alpha = 0.4f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 50.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable(onClick = onOpenBudgetCalculatorClick)
+                            .testTag("reports_open_budget_calculator_button")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Surface(color = CobaltPrimary, shape = RoundedCornerShape(8.dp)) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Calculate,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.padding(6.dp).size(18.dp)
+                                    )
+                                }
+                                Column {
+                                    Text(
+                                        text = "Calculadora de Presupuestos y Cuotas",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = OnCobaltContainer
+                                    )
+                                    Text(
+                                        text = "Calcular recargo MP/tarjetas y enviar por WhatsApp",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = OnCobaltContainer.copy(alpha = 0.85f)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "Abrir",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = CobaltPrimary
+                            )
+                        }
+                    }
+                }
+
                 // Segmented Sub-Tab Selector
                 item {
                     Row(
