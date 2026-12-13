@@ -2,14 +2,14 @@ name: Mantener Supabase Activo
 
 on:
   schedule:
-    - cron: '0 12 */3 * *'
+    - cron: '0 12 */2 * *'
   workflow_dispatch:
 
 jobs:
   ping-supabase:
     runs-on: ubuntu-latest
     steps:
-      - name: Consultar tabla ordenes para mantener actividad
+      - name: Ping a Base de Datos y Auth de TallerFix
         env:
           SUPABASE_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: |
@@ -17,4 +17,7 @@ jobs:
             "https://supabase.co" \
             -H "apikey: $SUPABASE_KEY" \
             -H "Authorization: Bearer $SUPABASE_KEY"
-          echo "Ping exitoso a TallerFix DB."
+          curl -f -s -o /dev/null \
+            "https://supabase.co" \
+            -H "apikey: $SUPABASE_KEY"
+          echo "Supabase TallerFix activo ✓"
