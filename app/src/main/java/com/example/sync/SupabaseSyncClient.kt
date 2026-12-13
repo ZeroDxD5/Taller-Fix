@@ -49,9 +49,20 @@ class SupabaseSyncClient(
         Types.newParameterizedType(List::class.java, RemoteCashMovementDto::class.java)
     ).serializeNulls()
 
+    private val tarifarioListAdapter: JsonAdapter<List<RemoteTarifarioDto>> = moshi.adapter<List<RemoteTarifarioDto>>(
+        Types.newParameterizedType(List::class.java, RemoteTarifarioDto::class.java)
+    ).serializeNulls()
+
     private val licenseListAdapter: JsonAdapter<List<RemoteLicenseDto>> = moshi.adapter<List<RemoteLicenseDto>>(
         Types.newParameterizedType(List::class.java, RemoteLicenseDto::class.java)
     )
+
+    private val vipTrialListAdapter: JsonAdapter<List<RemoteVipTrialDto>> = moshi.adapter<List<RemoteVipTrialDto>>(
+        Types.newParameterizedType(List::class.java, RemoteVipTrialDto::class.java)
+    )
+
+    private val vipTrialInsertAdapter: JsonAdapter<RemoteVipTrialInsertDto> =
+        moshi.adapter(RemoteVipTrialInsertDto::class.java)
 
     private val problemReportInsertAdapter: JsonAdapter<RemoteProblemReportInsertDto> =
         moshi.adapter(RemoteProblemReportInsertDto::class.java)
@@ -423,6 +434,145 @@ class SupabaseSyncClient(
         }
     }
 
+    suspend fun fetchVipTrialByDeviceId(
+        config: CloudSyncConfig,
+        deviceId: String
+    ): SupabaseResult<List<RemoteVipTrialDto>> {
+        validateConfig(config)?.let { return SupabaseResult.Failure(null, it) }
+        val cleanDeviceId = deviceId.trim()
+        if (cleanDeviceId.isBlank()) return SupabaseResult.Success(emptyList())
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val encodedDevice = URLEncoder.encode(cleanDeviceId, StandardCharsets.UTF_8.name())
+                val url = "${config.normalizedUrl}/rest/v1/${CloudSyncDefaults.TABLE_PRUEBAS_VIP}?device_id=eq.$encodedDevice&select=*"
+                val key = config.normalizedKey
+                val request = Request.Builder()
+                    .url(url)
+                    .get()
+                    .header("apikey", key)
+                    .header("Authorization", "Bearer $key")
+                    .header("Accept", "application/json")
+                    .build()
+
+                client.newCall(request).execute().use { response ->
+                    val bodyStr = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        SupabaseResult.Failure(
+                            httpCode = response.code,
+                            message = formatHttpError(response.code, CloudSyncDefaults.TABLE_PRUEBAS_VIP, bodyStr)
+                        )
+                    } else {
+                        val parsed = if (bodyStr.isBlank()) emptyList() else vipTrialListAdapter.fromJson(bodyStr).orEmpty()
+                        SupabaseResult.Success(parsed)
+                    }
+                }
+            }.getOrElse { err ->
+                SupabaseResult.Failure(
+                    httpCode = null,
+                    message = "Sin conexión al consultar prueba gratuita: ${err.localizedMessage ?: "error de red"}"
+                )
+            }
+        }
+    }
+
+    suspend fun fetchVipTrialByUserId(
+        config: CloudSyncConfig,
+        userId: String
+    ): SupabaseResult<List<RemoteVipTrialDto>> {
+        validateConfig(config)?.let { return SupabaseResult.Failure(null, it) }
+        val cleanUserId = userId.trim()
+        if (cleanUserId.isBlank()) return SupabaseResult.Success(emptyList())
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val encodedUid = URLEncoder.encode(cleanUserId, StandardCharsets.UTF_8.name())
+                val url = "${config.normalizedUrl}/rest/v1/${CloudSyncDefaults.TABLE_PRUEBAS_VIP}?user_id=eq.$encodedUid&select=*"
+                val key = config.normalizedKey
+                val request = Request.Builder()
+                    .url(url)
+                    .get()
+                    .header("apikey", key)
+                    .header("Authorization", "Bearer $key")
+                    .header("Accept", "application/json")
+                    .build()
+
+                client.newCall(request).execute().use { response ->
+                    val bodyStr = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        SupabaseResult.Failure(
+                            httpCode = response.code,
+                            message = formatHttpError(response.code, CloudSyncDefaults.TABLE_PRUEBAS_VIP, bodyStr)
+                        )
+                    } else {
+                        val parsed = if (bodyStr.isBlank()) emptyList() else vipTrialListAdapter.fromJson(bodyStr).orEmpty()
+                        SupabaseResult.Success(parsed)
+                    }
+                }
+            }.getOrElse { err ->
+                SupabaseResult.Failure(
+                    httpCode = null,
+                    message = "Sin conexión al consultar prueba gratuita: ${err.localizedMessage ?: "error de red"}"
+                )
+            }
+        }
+    }
+
+    suspend fun createVipTrial(
+        config: CloudSyncConfig,
+        insertDto: RemoteVipTrialInsertDto
+    ): SupabaseResult<RemoteVipTrialDto> {
+        validateConfig(config)?.let { return SupabaseResult.Failure(null, it) }
+        if (insertDto.deviceId.isBlank()) {
+            return SupabaseResult.Failure(null, "Device ID inválido para registrar prueba gratuita.")
+        }
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val url = "${config.normalizedUrl}/rest/v1/${CloudSyncDefaults.TABLE_PRUEBAS_VIP}"
+                val key = config.normalizedKey
+                val sanitizedDto = insertDto.copy(
+                    deviceId = insertDto.deviceId.trim(),
+                    userId = insertDto.userId?.trim()?.ifBlank { null }
+                )
+                val jsonBody = vipTrialInsertAdapter.toJson(sanitizedDto)
+                val request = Request.Builder()
+                    .url(url)
+                    .post(jsonBody.toRequestBody(jsonMediaType))
+                    .header("Prefer", "return=representation")
+                    .header("apikey", key)
+                    .header("Authorization", "Bearer $key")
+                    .header("Content-Type", "application/json")
+                    .header("Accept", "application/json")
+                    .build()
+
+                client.newCall(request).execute().use { response ->
+                    val bodyStr = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        SupabaseResult.Failure(
+                            httpCode = response.code,
+                            message = formatHttpError(response.code, CloudSyncDefaults.TABLE_PRUEBAS_VIP, bodyStr)
+                        )
+                    } else {
+                        val parsed = runCatching {
+                            if (bodyStr.isBlank()) null else vipTrialListAdapter.fromJson(bodyStr)?.firstOrNull()
+                        }.getOrNull()
+                        SupabaseResult.Success(
+                            parsed ?: RemoteVipTrialDto(
+                                deviceId = sanitizedDto.deviceId,
+                                userId = sanitizedDto.userId,
+                                fechaInicio = sanitizedDto.fechaInicio,
+                                fechaFin = sanitizedDto.fechaFin
+                            )
+                        )
+                    }
+                }
+            }.getOrElse { err ->
+                SupabaseResult.Failure(
+                    httpCode = null,
+                    message = "Sin conexión al iniciar prueba gratuita: ${err.localizedMessage ?: "error de red"}"
+                )
+            }
+        }
+    }
+
     suspend fun submitProblemReport(
         config: CloudSyncConfig,
         report: RemoteProblemReportInsertDto
@@ -543,6 +693,18 @@ class SupabaseSyncClient(
         accessToken = accessToken
     )
 
+    suspend fun upsertTarifario(
+        config: CloudSyncConfig,
+        items: List<RemoteTarifarioDto>,
+        accessToken: String? = null
+    ): SupabaseResult<Unit> = upsertJson(
+        config = config,
+        table = CloudSyncDefaults.TABLE_TARIFARIO,
+        jsonBody = tarifarioListAdapter.toJson(items),
+        isEmpty = items.isEmpty(),
+        accessToken = accessToken
+    )
+
     suspend fun fetchOrders(
         config: CloudSyncConfig,
         accessToken: String? = null,
@@ -563,6 +725,13 @@ class SupabaseSyncClient(
         userId: String? = null
     ): SupabaseResult<List<RemoteCashMovementDto>> =
         fetchList(config, CloudSyncDefaults.TABLE_CAJA_MOVIMIENTOS, movementListAdapter, accessToken, userId)
+
+    suspend fun fetchTarifario(
+        config: CloudSyncConfig,
+        accessToken: String? = null,
+        userId: String? = null
+    ): SupabaseResult<List<RemoteTarifarioDto>> =
+        fetchList(config, CloudSyncDefaults.TABLE_TARIFARIO, tarifarioListAdapter, accessToken, userId)
 
     private suspend fun upsertJson(
         config: CloudSyncConfig,

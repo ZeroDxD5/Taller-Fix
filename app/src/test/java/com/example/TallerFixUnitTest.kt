@@ -15,6 +15,7 @@ import com.example.model.CheckStatus
 import com.example.model.ComparatorFilterOption
 import com.example.model.ComparatorSortOption
 import com.example.model.ComparedPartResult
+import com.example.model.DefaultTarifarioItems
 import com.example.model.DiagnosticCategory
 import com.example.model.DiagnosticKnowledgeBase
 import com.example.model.DiagnosticMatcher
@@ -32,6 +33,8 @@ import com.example.model.RepairOrder
 import com.example.model.SparePart
 import com.example.model.SupplierProvider
 import com.example.model.TagColorOption
+import com.example.model.TarifarioCalculator
+import com.example.model.TarifarioItem
 import com.example.model.WARRANTY_CONDITIONS_TEXT
 import com.example.model.WarrantyCalculator
 import com.example.model.WarrantyStatus
@@ -60,12 +63,15 @@ import com.example.sync.RemoteLicenseDto
 import com.example.sync.RemoteOrderDto
 import com.example.sync.RemoteProblemReportInsertDto
 import com.example.sync.RemoteSparePartDto
+import com.example.sync.RemoteTarifarioDto
 import com.example.sync.SupabaseAuthSession
 import com.example.sync.SupabaseResult
 import com.example.sync.SupabaseSyncClient
 import com.example.sync.SupabaseSyncManager
 import com.example.sync.VipLicenseState
 import com.example.sync.VipPurchaseLinkHelper
+import com.example.sync.VipTrialEvaluator
+import com.example.sync.VipTrialState
 import com.example.sync.toDomain
 import com.example.sync.toRemoteDto
 import com.example.ui.OnboardingContent
@@ -1105,6 +1111,7 @@ class TallerFixUnitTest {
         initialConfig: CloudSyncConfig = CloudSyncConfig(),
         initialAuthSession: SupabaseAuthSession = SupabaseAuthSession(),
         initialVipLicense: VipLicenseState = VipLicenseState(),
+        initialTrialState: VipTrialState = VipTrialState(),
         initialDeviceId: String = "device-uuid-test-001",
         initialTesterBeta: Boolean = false,
         initialLastSeenVersion: String = ""
@@ -1112,6 +1119,7 @@ class TallerFixUnitTest {
         private val configState = MutableStateFlow(initialConfig)
         private val authSessionState = MutableStateFlow(initialAuthSession)
         private val vipLicenseState = MutableStateFlow(initialVipLicense)
+        private val trialState = MutableStateFlow(initialTrialState)
         private val deviceIdState = MutableStateFlow(initialDeviceId)
         private val testerBetaState = MutableStateFlow(initialTesterBeta)
         private val lastSeenVersionState = MutableStateFlow(initialLastSeenVersion)
@@ -1120,6 +1128,7 @@ class TallerFixUnitTest {
         override val configFlow: Flow<CloudSyncConfig> = configState
         override val authSessionFlow: Flow<SupabaseAuthSession> = authSessionState
         override val vipLicenseFlow: Flow<VipLicenseState> = vipLicenseState
+        override val trialStateFlow: Flow<VipTrialState> = trialState
         override val deviceIdFlow: Flow<String> = deviceIdState
         override val testerBetaModeFlow: Flow<Boolean> = testerBetaState
         override val lastSeenVersionFlow: Flow<String> = lastSeenVersionState
@@ -1165,6 +1174,12 @@ class TallerFixUnitTest {
             vipLicenseState.value = VipLicenseState()
         }
 
+        override suspend fun getTrialState(): VipTrialState = trialState.value
+
+        override suspend fun saveTrialState(trial: VipTrialState) {
+            trialState.value = trial
+        }
+
         override suspend fun getOrCreateDeviceId(): String {
             val cur = deviceIdState.value.trim()
             if (cur.isNotBlank()) return cur
@@ -1203,6 +1218,10 @@ class TallerFixUnitTest {
             queue = queue.copy(cashMovements = queue.cashMovements + (dto.id to dto))
         }
 
+        override suspend fun enqueueTarifario(dto: RemoteTarifarioDto) {
+            queue = queue.copy(tarifario = queue.tarifario + (dto.id to dto))
+        }
+
         override suspend fun clearAllPending() {
             queue = PendingSyncQueue()
         }
@@ -1212,6 +1231,7 @@ class TallerFixUnitTest {
         val orders = mutableListOf<RepairOrder>()
         val spareParts = mutableListOf<SparePart>()
         val cashMovements = mutableListOf<CashMovement>()
+        val tarifario = mutableListOf<TarifarioItem>()
 
         override suspend fun getOrdersSnapshot(): List<RepairOrder> = orders.toList()
 
@@ -1255,6 +1275,21 @@ class TallerFixUnitTest {
         ) {
             cashMovements.removeAll {
                 it.type == type && it.timestampMillis == timestampMillis && it.amount == amount && it.description.equals(description, ignoreCase = true)
+            }
+        }
+
+        override suspend fun getTarifarioSnapshot(): List<TarifarioItem> = tarifario.toList()
+
+        override suspend fun upsertTarifarioFromSync(item: TarifarioItem) {
+            val idx = tarifario.indexOfFirst {
+                it.name.equals(item.name, ignoreCase = true) && it.category.equals(item.category, ignoreCase = true)
+            }
+            if (idx >= 0) tarifario[idx] = item.copy(id = tarifario[idx].id) else tarifario.add(item.copy(id = (tarifario.size + 1).toLong()))
+        }
+
+        override suspend fun deleteTarifarioByKeyFromSync(name: String, category: String) {
+            tarifario.removeAll {
+                it.name.equals(name, ignoreCase = true) && it.category.equals(category, ignoreCase = true)
             }
         }
     }
@@ -2153,5 +2188,179 @@ class TallerFixUnitTest {
         assertEquals("/rest/v1/reportes_problemas?order=created_at.desc&select=*", getReq.pathWithQuery)
         assertEquals("sb_publishable_test_anon", getReq.apiKey)
         assertEquals("Bearer sb_publishable_test_anon", getReq.auth)
+    }
+
+    @Test
+    fun vipTrialEvaluator_andSupabaseSyncManager_enforce15DayAntiResetTrialWithAnonKey() = runBlocking {
+        val now = 1780000000000L
+        var returnExistingExpiredRow = false
+        val capturedTrialRequests = mutableListOf<Triple<String, String?, String?>>()
+
+        val mockHttp = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val req = chain.request()
+                capturedTrialRequests.add(
+                    Triple(
+                        "${req.method} ${req.url.encodedPath}",
+                        req.header("apikey"),
+                        req.header("Authorization")
+                    )
+                )
+                val (code, respBody) = when {
+                    req.method == "GET" && req.url.encodedPath.endsWith("/pruebas_vip") && !returnExistingExpiredRow ->
+                        200 to "[]"
+                    req.method == "POST" && req.url.encodedPath.endsWith("/pruebas_vip") ->
+                        201 to """
+                            [{
+                              "device_id":"dev-trial-01",
+                              "user_id":"uid-1",
+                              "fecha_inicio":"${VipTrialEvaluator.formatIsoUtc(now)}",
+                              "fecha_fin":"${VipTrialEvaluator.formatIsoUtc(now + VipTrialEvaluator.TRIAL_DURATION_MILLIS)}"
+                            }]
+                        """.trimIndent()
+                    req.method == "GET" && req.url.encodedPath.endsWith("/pruebas_vip") && returnExistingExpiredRow ->
+                        200 to """
+                            [{
+                              "device_id":"dev-trial-01",
+                              "user_id":"uid-1",
+                              "fecha_inicio":"${VipTrialEvaluator.formatIsoUtc(now - 20L * 86400000L)}",
+                              "fecha_fin":"${VipTrialEvaluator.formatIsoUtc(now - 5L * 86400000L)}"
+                            }]
+                        """.trimIndent()
+                    else -> 200 to "[]"
+                }
+                Response.Builder()
+                    .request(req)
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(code)
+                    .message("OK")
+                    .body(respBody.toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        val store = InMemoryCloudSyncStore(
+            initialConfig = CloudSyncConfig(
+                supabaseUrl = CloudSyncDefaults.DEFAULT_SUPABASE_URL,
+                supabaseAnonKey = "sb_publishable_trial_key",
+                tallerId = "taller_trial"
+            ),
+            initialAuthSession = SupabaseAuthSession(
+                accessToken = "expired.session.jwt",
+                userId = "uid-1",
+                email = "nuevo@taller.com"
+            ),
+            initialDeviceId = "dev-trial-01"
+        )
+        val manager = SupabaseSyncManager(
+            store = store,
+            client = SupabaseSyncClient(client = mockHttp),
+            localData = InMemoryLocalSyncDataSource()
+        )
+
+        val createdTrial = manager.ensureOrCheckFreeTrial(nowMillis = now)
+        assertTrue(createdTrial.hasRecord)
+        assertTrue(createdTrial.isCurrentlyActive(now))
+        assertEquals(15, createdTrial.remainingDays(now))
+        assertEquals("Prueba Gratuita VIP Activa: te quedan 15 días", createdTrial.activeBannerText(now))
+        assertTrue(manager.isVipActiveNow(now))
+        assertEquals(3, capturedTrialRequests.size)
+        assertEquals("GET /rest/v1/pruebas_vip", capturedTrialRequests[0].first)
+        assertEquals("GET /rest/v1/pruebas_vip", capturedTrialRequests[1].first)
+        assertEquals("POST /rest/v1/pruebas_vip", capturedTrialRequests[2].first)
+        capturedTrialRequests.forEach { (_, apiKey, auth) ->
+            assertEquals("sb_publishable_trial_key", apiKey)
+            assertEquals("Bearer sb_publishable_trial_key", auth)
+        }
+
+        // Anti-reset check: existing expired row in pruebas_vip must revoke VIP without inserting a new trial
+        returnExistingExpiredRow = true
+        val requestsBeforeSecondCheck = capturedTrialRequests.size
+        val expiredTrial = manager.ensureOrCheckFreeTrial(nowMillis = now)
+        assertTrue(expiredTrial.hasRecord)
+        assertTrue(expiredTrial.isExpired(now))
+        assertFalse(expiredTrial.isCurrentlyActive(now))
+        assertFalse(manager.isVipActiveNow(now))
+        assertEquals(requestsBeforeSecondCheck + 1, capturedTrialRequests.size)
+        assertEquals("GET /rest/v1/pruebas_vip", capturedTrialRequests.last().first)
+    }
+
+    @Test
+    fun tarifarioCalculator_andSyncManager_adjustPricesAndSyncWithAnonKey() = runBlocking {
+        val defaults = DefaultTarifarioItems.entries(nowMillis = 1765000000000L)
+        assertEquals(6, defaults.size)
+        assertEquals(18400.0, TarifarioCalculator.applyPercentageAdjustment(16000.0, 15.0, roundToHundreds = true), 0.001)
+        assertEquals(9500.0, TarifarioCalculator.applyPercentageAdjustment(10000.0, -5.0, roundToHundreds = false), 0.001)
+
+        val bulkUpdated = TarifarioCalculator.applyBulkPercentage(
+            items = defaults,
+            percent = 10.0,
+            roundToHundreds = true,
+            nowMillis = 1766000000000L
+        )
+        assertEquals(49500.0, bulkUpdated.first().price, 0.001)
+
+        val capturedRequests = mutableListOf<Triple<String, String?, String?>>()
+        val mockHttp = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val req = chain.request()
+                capturedRequests.add(
+                    Triple(
+                        "${req.method} ${req.url.encodedPath}",
+                        req.header("apikey"),
+                        req.header("Authorization")
+                    )
+                )
+                val body = when {
+                    req.method == "GET" && req.url.encodedPath.endsWith("/tarifario") -> """
+                        [
+                          {
+                            "id":"taller_tar__cambio de módulo oled__pantallas",
+                            "taller_id":"taller_tar",
+                            "nombre":"Cambio de módulo OLED",
+                            "categoria":"Pantallas",
+                            "precio":52000.0,
+                            "updated_at_millis":1767000000000,
+                            "eliminado":false
+                          }
+                        ]
+                    """.trimIndent()
+                    else -> "[]"
+                }
+                Response.Builder()
+                    .request(req)
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(body.toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        val localData = InMemoryLocalSyncDataSource().apply {
+            tarifario.add(TarifarioItem(id = 1L, name = "Limpieza pin", category = "Energía y Carga", price = 9000.0, updatedAtMillis = 1767000001000L))
+        }
+        val store = InMemoryCloudSyncStore(
+            initialConfig = CloudSyncConfig(
+                supabaseUrl = CloudSyncDefaults.DEFAULT_SUPABASE_URL,
+                supabaseAnonKey = "sb_publishable_tarifario_key",
+                tallerId = "taller_tar"
+            ),
+            initialTesterBeta = true
+        )
+        val manager = SupabaseSyncManager(
+            store = store,
+            client = SupabaseSyncClient(client = mockHttp),
+            localData = localData
+        )
+
+        val syncRes = manager.syncAll(requireVipForSync = true)
+        assertTrue(syncRes is CloudSyncUiState.Success)
+        assertTrue(localData.tarifario.any { it.name == "Cambio de módulo OLED" && it.price == 52000.0 })
+        assertTrue(capturedRequests.any { it.first == "POST /rest/v1/tarifario" })
+        capturedRequests.forEach { (endpoint, apiKey, auth) ->
+            assertEquals("Expected fixed apikey on $endpoint", "sb_publishable_tarifario_key", apiKey)
+            assertEquals("Expected fixed Bearer Anon Key on $endpoint", "Bearer sb_publishable_tarifario_key", auth)
+        }
     }
 }

@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.PriceChange
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material.icons.filled.Warning
@@ -40,6 +41,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -47,6 +50,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,6 +63,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.SparePart
+import com.example.model.TarifarioItem
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.AmberWarningContainer
 import com.example.ui.theme.CobaltContainer
@@ -79,6 +84,12 @@ import com.example.ui.theme.SlateNeutralContainer
 import com.example.ui.theme.WorkshopBackground
 import com.example.ui.theme.WorkshopSurface
 import com.example.util.Formatters
+import kotlinx.coroutines.launch
+
+enum class InventorySubTab {
+    STOCK,
+    TARIFARIO
+}
 
 @Composable
 fun InventoryScreen(
@@ -87,6 +98,10 @@ fun InventoryScreen(
     onSaveSparePart: (id: Long, name: String, model: String, stock: Int, unitCost: Double) -> Unit,
     onAdjustStock: (partId: Long, delta: Int) -> Unit,
     onDeleteSparePart: (partId: Long) -> Unit,
+    tarifarioItems: List<TarifarioItem> = emptyList(),
+    onSaveTarifarioItem: (id: Long, name: String, category: String, price: Double) -> Unit = { _, _, _, _ -> },
+    onDeleteTarifarioItem: (itemId: Long) -> Unit = {},
+    onApplyTarifarioBulkPercent: (percent: Double, roundToHundreds: Boolean, onDone: (Int) -> Unit) -> Unit = { _, _, _ -> },
     onOpenUpdatesClick: () -> Unit,
     onOpenSettingsClick: () -> Unit,
     isLoggedIn: Boolean = false,
@@ -94,8 +109,17 @@ fun InventoryScreen(
     onOpenAccountVipClick: (() -> Unit)? = null,
     bottomBar: @Composable () -> Unit
 ) {
+    val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
+
+    var selectedSubTab by remember { mutableStateOf(InventorySubTab.STOCK) }
     var editingPart by remember { mutableStateOf<SparePart?>(null) }
     var showAddDialog by remember { mutableStateOf(false) }
+
+    var tarifarioSearchQuery by remember { mutableStateOf("") }
+    var editingTarifarioItem by remember { mutableStateOf<TarifarioItem?>(null) }
+    var showAddTarifarioDialog by remember { mutableStateOf(false) }
+    var showBulkPercentDialog by remember { mutableStateOf(false) }
 
     if (showAddDialog || editingPart != null) {
         SparePartFormDialog(
@@ -112,14 +136,57 @@ fun InventoryScreen(
         )
     }
 
+    if (showAddTarifarioDialog || editingTarifarioItem != null) {
+        TarifarioItemFormDialog(
+            initialItem = editingTarifarioItem,
+            onDismiss = {
+                showAddTarifarioDialog = false
+                editingTarifarioItem = null
+            },
+            onSave = { name, category, price ->
+                onSaveTarifarioItem(editingTarifarioItem?.id ?: 0L, name, category, price)
+                showAddTarifarioDialog = false
+                editingTarifarioItem = null
+            }
+        )
+    }
+
+    if (showBulkPercentDialog) {
+        TarifarioBulkPercentDialog(
+            itemsCount = tarifarioItems.size,
+            sampleItem = tarifarioItems.firstOrNull(),
+            onDismiss = { showBulkPercentDialog = false },
+            onApply = { percent, roundToHundreds ->
+                showBulkPercentDialog = false
+                onApplyTarifarioBulkPercent(percent, roundToHundreds) { count ->
+                    coroutineScope.launch {
+                        snackbarHostState.showSnackbar("Precios actualizados en $count servicios ✓")
+                    }
+                }
+            }
+        )
+    }
+
+    val filteredTarifario = remember(tarifarioItems, tarifarioSearchQuery) {
+        val q = tarifarioSearchQuery.trim().lowercase()
+        if (q.isEmpty()) tarifarioItems else tarifarioItems.filter {
+            it.name.lowercase().contains(q) || it.category.lowercase().contains(q)
+        }
+    }
+
     Scaffold(
         containerColor = WorkshopBackground,
         contentWindowInsets = WindowInsets.safeDrawing,
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             TallerFixSectionTopBar(
-                title = "Inventario",
-                subtitle = "${uiState.totalPartsCount} repuestos • ${uiState.lowStockCount} stock bajo",
-                icon = Icons.Filled.Inventory2,
+                title = if (selectedSubTab == InventorySubTab.STOCK) "Inventario" else "Tarifario de Precios",
+                subtitle = if (selectedSubTab == InventorySubTab.STOCK) {
+                    "${uiState.totalPartsCount} repuestos • ${uiState.lowStockCount} stock bajo"
+                } else {
+                    "${tarifarioItems.size} servicios configurados"
+                },
+                icon = if (selectedSubTab == InventorySubTab.STOCK) Icons.Filled.Inventory2 else Icons.Filled.PriceChange,
                 onOpenUpdatesClick = onOpenUpdatesClick,
                 onOpenSettingsClick = onOpenSettingsClick,
                 onOpenAccountVipClick = onOpenAccountVipClick,
@@ -130,7 +197,13 @@ fun InventoryScreen(
         bottomBar = bottomBar,
         floatingActionButton = {
             ExtendedFloatingActionButton(
-                onClick = { showAddDialog = true },
+                onClick = {
+                    if (selectedSubTab == InventorySubTab.STOCK) {
+                        showAddDialog = true
+                    } else {
+                        showAddTarifarioDialog = true
+                    }
+                },
                 containerColor = EmeraldGreen,
                 contentColor = Color.White,
                 shape = RoundedCornerShape(16.dp),
@@ -143,12 +216,22 @@ fun InventoryScreen(
                 },
                 text = {
                     Text(
-                        text = "Agregar repuesto",
+                        text = if (selectedSubTab == InventorySubTab.STOCK) {
+                            "Agregar repuesto"
+                        } else {
+                            "Agregar servicio"
+                        },
                         fontWeight = FontWeight.Bold,
                         color = Color.White
                     )
                 },
-                modifier = Modifier.testTag("add_spare_part_button")
+                modifier = Modifier.testTag(
+                    if (selectedSubTab == InventorySubTab.STOCK) {
+                        "add_spare_part_button"
+                    } else {
+                        "add_tarifario_service_button"
+                    }
+                )
             )
         }
     ) { innerPadding ->
@@ -166,73 +249,176 @@ fun InventoryScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item {
-                    WorkshopSearchBar(
-                        query = uiState.searchQuery,
-                        onQueryChange = onSearchQueryChange,
-                        placeholder = "Buscar repuesto o modelo compatible...",
-                        searchContentDescription = "Buscar repuesto",
-                        modifier = Modifier.testTag("inventory_search_input")
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        InventorySubTabChip(
+                            label = "Stock Local (${uiState.totalPartsCount})",
+                            selected = selectedSubTab == InventorySubTab.STOCK,
+                            onClick = { selectedSubTab = InventorySubTab.STOCK },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("inventory_subtab_stock")
+                        )
+                        InventorySubTabChip(
+                            label = "Tarifario (${tarifarioItems.size})",
+                            selected = selectedSubTab == InventorySubTab.TARIFARIO,
+                            onClick = { selectedSubTab = InventorySubTab.TARIFARIO },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("inventory_subtab_tarifario")
+                        )
+                    }
                 }
 
-                if (uiState.lowStockCount > 0) {
+                if (selectedSubTab == InventorySubTab.STOCK) {
                     item {
-                        Surface(
-                            color = AmberWarningContainer,
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, AmberWarning.copy(alpha = 0.5f)),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        WorkshopSearchBar(
+                            query = uiState.searchQuery,
+                            onQueryChange = onSearchQueryChange,
+                            placeholder = "Buscar repuesto o modelo compatible...",
+                            searchContentDescription = "Buscar repuesto",
+                            modifier = Modifier.testTag("inventory_search_input")
+                        )
+                    }
+
+                    if (uiState.lowStockCount > 0) {
+                        item {
+                            Surface(
+                                color = AmberWarningContainer,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, AmberWarning.copy(alpha = 0.5f)),
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Warning,
-                                    contentDescription = "Stock bajo",
-                                    tint = OnAmberContainer
-                                )
-                                Text(
-                                    text = "${uiState.lowStockCount} repuesto(s) con stock crítico (0 o 1 unidad).",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = OnAmberContainer
-                                )
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Warning,
+                                        contentDescription = "Stock bajo",
+                                        tint = OnAmberContainer
+                                    )
+                                    Text(
+                                        text = "${uiState.lowStockCount} repuesto(s) con stock crítico (0 o 1 unidad).",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = OnAmberContainer
+                                    )
+                                }
                             }
                         }
                     }
-                }
 
-                if (uiState.parts.isEmpty()) {
-                    item {
-                        WorkshopEmptyStateCard(
-                            icon = Icons.Filled.Inventory2,
-                            title = if (uiState.totalPartsCount > 0) {
-                                "Sin coincidencias en inventario"
-                            } else {
-                                "Tu inventario está vacío"
-                            },
-                            description = if (uiState.totalPartsCount > 0) {
-                                "Prueba con otro nombre de repuesto o modelo compatible."
-                            } else {
-                                "Agrega pantallas, baterías o pines de carga para descontarlos automáticamente en tus órdenes."
-                            },
-                            actionLabel = if (uiState.totalPartsCount == 0) "+ Agregar repuesto" else null,
-                            onActionClick = if (uiState.totalPartsCount == 0) ({ showAddDialog = true }) else null
-                        )
+                    if (uiState.parts.isEmpty()) {
+                        item {
+                            WorkshopEmptyStateCard(
+                                icon = Icons.Filled.Inventory2,
+                                title = if (uiState.totalPartsCount > 0) {
+                                    "Sin coincidencias en inventario"
+                                } else {
+                                    "Tu inventario está vacío"
+                                },
+                                description = if (uiState.totalPartsCount > 0) {
+                                    "Prueba con otro nombre de repuesto o modelo compatible."
+                                } else {
+                                    "Agrega pantallas, baterías o pines de carga para descontarlos automáticamente en tus órdenes."
+                                },
+                                actionLabel = if (uiState.totalPartsCount == 0) "+ Agregar repuesto" else null,
+                                onActionClick = if (uiState.totalPartsCount == 0) ({ showAddDialog = true }) else null
+                            )
+                        }
+                    } else {
+                        items(uiState.parts, key = { it.id }) { part ->
+                            SparePartCard(
+                                part = part,
+                                onAdjustStock = { delta -> onAdjustStock(part.id, delta) },
+                                onEditClick = { editingPart = part },
+                                onDeleteClick = { onDeleteSparePart(part.id) }
+                            )
+                        }
                     }
                 } else {
-                    items(uiState.parts, key = { it.id }) { part ->
-                        SparePartCard(
-                            part = part,
-                            onAdjustStock = { delta -> onAdjustStock(part.id, delta) },
-                            onEditClick = { editingPart = part },
-                            onDeleteClick = { onDeleteSparePart(part.id) }
+                    item {
+                        TarifarioHeaderControls(
+                            itemsCount = tarifarioItems.size,
+                            onOpenBulkAdjust = { showBulkPercentDialog = true }
                         )
+                    }
+
+                    item {
+                        WorkshopSearchBar(
+                            query = tarifarioSearchQuery,
+                            onQueryChange = { tarifarioSearchQuery = it },
+                            placeholder = "Buscar servicio o categoría en el tarifario...",
+                            searchContentDescription = "Buscar servicio en tarifario",
+                            modifier = Modifier.testTag("tarifario_search_input")
+                        )
+                    }
+
+                    if (filteredTarifario.isEmpty()) {
+                        item {
+                            WorkshopEmptyStateCard(
+                                icon = Icons.Filled.PriceChange,
+                                title = if (tarifarioItems.isNotEmpty()) {
+                                    "Sin coincidencias en el tarifario"
+                                } else {
+                                    "Tu tarifario está vacío"
+                                },
+                                description = if (tarifarioItems.isNotEmpty()) {
+                                    "Prueba con otro nombre o categoría de reparación."
+                                } else {
+                                    "Agrega tus precios estándar para presupuestar en segundos desde cualquier orden."
+                                },
+                                actionLabel = if (tarifarioItems.isEmpty()) "+ Agregar servicio" else null,
+                                onActionClick = if (tarifarioItems.isEmpty()) ({ showAddTarifarioDialog = true }) else null
+                            )
+                        }
+                    } else {
+                        items(filteredTarifario, key = { it.id }) { item ->
+                            TarifarioServiceCard(
+                                item = item,
+                                onEditClick = { editingTarifarioItem = item },
+                                onDeleteClick = { onDeleteTarifarioItem(item.id) }
+                            )
+                        }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun InventorySubTabChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = if (selected) CobaltPrimary else WorkshopSurface,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, if (selected) CobaltPrimary else InkOutline),
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = if (selected) Color.White else InkPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

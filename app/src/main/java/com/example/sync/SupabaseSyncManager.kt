@@ -3,10 +3,12 @@ package com.example.sync
 import com.example.data.CashMovementRepository
 import com.example.data.RepairOrderRepository
 import com.example.data.SparePartRepository
+import com.example.data.TarifarioRepository
 import com.example.model.CashMovement
 import com.example.model.CashMovementType
 import com.example.model.RepairOrder
 import com.example.model.SparePart
+import com.example.model.TarifarioItem
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -29,12 +31,17 @@ interface LocalSyncDataSource {
         amount: Double,
         description: String
     )
+
+    suspend fun getTarifarioSnapshot(): List<TarifarioItem>
+    suspend fun upsertTarifarioFromSync(item: TarifarioItem)
+    suspend fun deleteTarifarioByKeyFromSync(name: String, category: String)
 }
 
 class RepositoryLocalSyncDataSource(
     private val orderRepository: RepairOrderRepository,
     private val sparePartRepository: SparePartRepository,
-    private val cashMovementRepository: CashMovementRepository?
+    private val cashMovementRepository: CashMovementRepository?,
+    private val tarifarioRepository: TarifarioRepository? = null
 ) : LocalSyncDataSource {
     override suspend fun getOrdersSnapshot(): List<RepairOrder> =
         orderRepository.getAllOrdersSnapshot()
@@ -69,6 +76,17 @@ class RepositoryLocalSyncDataSource(
     ) {
         cashMovementRepository?.deleteMovementBySyncKeyFromSync(type, timestampMillis, amount, description)
     }
+
+    override suspend fun getTarifarioSnapshot(): List<TarifarioItem> =
+        tarifarioRepository?.getAllSnapshot().orEmpty()
+
+    override suspend fun upsertTarifarioFromSync(item: TarifarioItem) {
+        tarifarioRepository?.upsertFromSync(item)
+    }
+
+    override suspend fun deleteTarifarioByKeyFromSync(name: String, category: String) {
+        tarifarioRepository?.deleteBySyncKeyFromSync(name, category)
+    }
 }
 
 class SupabaseSyncManager(
@@ -77,10 +95,12 @@ class SupabaseSyncManager(
     private val localData: LocalSyncDataSource
 ) {
     private val syncMutex = Mutex()
+    private val trialMutex = Mutex()
 
     val configFlow: Flow<CloudSyncConfig> = store.configFlow
     val authSessionFlow: Flow<SupabaseAuthSession> = store.authSessionFlow
     val vipLicenseFlow: Flow<VipLicenseState> = store.vipLicenseFlow
+    val trialStateFlow: Flow<VipTrialState> = store.trialStateFlow
     val deviceIdFlow: Flow<String> = store.deviceIdFlow
     val testerBetaModeFlow: Flow<Boolean> = store.testerBetaModeFlow
     val lastSeenVersionFlow: Flow<String> = store.lastSeenVersionFlow
@@ -90,6 +110,8 @@ class SupabaseSyncManager(
     suspend fun getAuthSession(): SupabaseAuthSession = store.getAuthSession()
 
     suspend fun getVipLicense(): VipLicenseState = store.getVipLicense()
+
+    suspend fun getTrialState(): VipTrialState = store.getTrialState()
 
     suspend fun ensureDeviceIdInitialized(): String = store.getOrCreateDeviceId()
 
@@ -106,7 +128,72 @@ class SupabaseSyncManager(
     }
 
     suspend fun isVipActiveNow(nowMillis: Long = System.currentTimeMillis()): Boolean =
-        store.isTesterBetaMode() || store.getVipLicense().isCurrentlyActive(nowMillis)
+        store.isTesterBetaMode() ||
+            store.getVipLicense().isCurrentlyActive(nowMillis) ||
+            store.getTrialState().isCurrentlyActive(nowMillis)
+
+    suspend fun ensureOrCheckFreeTrial(nowMillis: Long = System.currentTimeMillis()): VipTrialState =
+        trialMutex.withLock {
+            val config = store.getConfig()
+            if (!config.hasValidKey) {
+                return@withLock store.getTrialState()
+            }
+            if (store.getVipLicense().isCurrentlyActive(nowMillis)) {
+                return@withLock store.getTrialState()
+            }
+            val deviceId = store.getOrCreateDeviceId()
+            val session = store.getAuthSession()
+            val userId = session.userId.trim()
+
+            val byDeviceRes = client.fetchVipTrialByDeviceId(config, deviceId)
+            if (byDeviceRes is SupabaseResult.Failure) {
+                return@withLock store.getTrialState()
+            }
+            var existingRows = (byDeviceRes as SupabaseResult.Success).data
+            if (existingRows.isEmpty() && userId.isNotBlank()) {
+                val byUserRes = client.fetchVipTrialByUserId(config, userId)
+                if (byUserRes is SupabaseResult.Failure) {
+                    return@withLock store.getTrialState()
+                }
+                existingRows = (byUserRes as SupabaseResult.Success).data
+            }
+
+            if (existingRows.isNotEmpty()) {
+                val latest = existingRows.maxByOrNull {
+                    LicenseValidator.parseExpiryMillis(it.fechaFin) ?: 0L
+                } ?: existingRows.first()
+                val updated = VipTrialEvaluator.fromRemoteDto(latest, nowMillis)
+                store.saveTrialState(updated)
+                return@withLock updated
+            }
+
+            val insertDto = VipTrialEvaluator.buildNewTrialInsert(
+                deviceId = deviceId,
+                userId = userId.ifBlank { null },
+                nowMillis = nowMillis
+            )
+            return@withLock when (val createRes = client.createVipTrial(config, insertDto)) {
+                is SupabaseResult.Success -> {
+                    val createdState = VipTrialEvaluator.fromRemoteDto(createRes.data, nowMillis)
+                    store.saveTrialState(createdState)
+                    createdState
+                }
+                is SupabaseResult.Failure -> {
+                    if (createRes.httpCode == 409) {
+                        val retryFetch = client.fetchVipTrialByDeviceId(config, deviceId)
+                        if (retryFetch is SupabaseResult.Success && retryFetch.data.isNotEmpty()) {
+                            val existing = VipTrialEvaluator.fromRemoteDto(retryFetch.data.first(), nowMillis)
+                            store.saveTrialState(existing)
+                            existing
+                        } else {
+                            store.getTrialState()
+                        }
+                    } else {
+                        store.getTrialState()
+                    }
+                }
+            }
+        }
 
     suspend fun saveConfig(supabaseUrl: String, supabaseAnonKey: String, tallerId: String) {
         store.saveConfig(supabaseUrl, supabaseAnonKey, tallerId)
@@ -397,10 +484,20 @@ class SupabaseSyncManager(
                     }
                     if (hasDeviceLockedRow) {
                         vipNote = "• Esta licencia ya está vinculada a otro dispositivo."
+                    } else {
+                        val trialState = ensureOrCheckFreeTrial(nowMillis)
+                        if (trialState.isCurrentlyActive(nowMillis)) {
+                            vipNote = "• ${trialState.activeBannerText(nowMillis)}."
+                        }
                     }
                 }
             }
-            is SupabaseResult.Failure -> Unit
+            is SupabaseResult.Failure -> {
+                val trialState = ensureOrCheckFreeTrial(nowMillis)
+                if (trialState.isCurrentlyActive(nowMillis)) {
+                    vipNote = "• ${trialState.activeBannerText(nowMillis)}."
+                }
+            }
         }
 
         return when (val syncRes = syncAll(nowMillis = nowMillis, requireVipForSync = false)) {
@@ -503,6 +600,53 @@ class SupabaseSyncManager(
         }
     }
 
+    suspend fun pushTarifarioUpsert(item: TarifarioItem) {
+        val config = store.getConfig()
+        if (!config.hasValidKey || !isVipActiveNow()) return
+        val session = store.getAuthSession()
+        val uid = session.userId.takeIf { it.isNotBlank() }
+        val dto = item.toRemoteDto(tallerId = config.normalizedTallerId, eliminado = false, userId = uid)
+        store.enqueueTarifario(dto)
+        val result = client.upsertTarifario(config, listOf(dto))
+        if (result is SupabaseResult.Success) {
+            removePendingTarifario(dto.id)
+        }
+    }
+
+    suspend fun pushTarifarioBatchUpsert(items: List<TarifarioItem>) {
+        if (items.isEmpty()) return
+        val config = store.getConfig()
+        if (!config.hasValidKey || !isVipActiveNow()) return
+        val session = store.getAuthSession()
+        val uid = session.userId.takeIf { it.isNotBlank() }
+        val dtos = items.map { it.toRemoteDto(tallerId = config.normalizedTallerId, eliminado = false, userId = uid) }
+        dtos.forEach { store.enqueueTarifario(it) }
+        val result = client.upsertTarifario(config, dtos)
+        if (result is SupabaseResult.Success) {
+            val ids = dtos.map { it.id }.toSet()
+            val current = store.getPendingQueue()
+            store.savePendingQueue(current.copy(tarifario = current.tarifario - ids))
+        }
+    }
+
+    suspend fun pushTarifarioDelete(item: TarifarioItem) {
+        val config = store.getConfig()
+        if (!config.hasValidKey || !isVipActiveNow()) return
+        val session = store.getAuthSession()
+        val uid = session.userId.takeIf { it.isNotBlank() }
+        val dto = item.toRemoteDto(
+            tallerId = config.normalizedTallerId,
+            eliminado = true,
+            overrideUpdatedAt = System.currentTimeMillis(),
+            userId = uid
+        )
+        store.enqueueTarifario(dto)
+        val result = client.upsertTarifario(config, listOf(dto))
+        if (result is SupabaseResult.Success) {
+            removePendingTarifario(dto.id)
+        }
+    }
+
     suspend fun syncAll(
         nowMillis: Long = System.currentTimeMillis(),
         requireVipForSync: Boolean = false
@@ -558,6 +702,21 @@ class SupabaseSyncManager(
                 }
                 is SupabaseResult.Success -> {
                     remainingPending = remainingPending.copy(cashMovements = emptyMap())
+                    store.savePendingQueue(remainingPending)
+                }
+            }
+        }
+
+        if (pending.tarifario.isNotEmpty()) {
+            when (val res = client.upsertTarifario(config, pending.tarifario.values.toList())) {
+                is SupabaseResult.Failure -> {
+                    if (res.httpCode != 404) {
+                        store.updateLastSyncStatus(0L, res.message)
+                        return@withLock CloudSyncUiState.Error(res.message)
+                    }
+                }
+                is SupabaseResult.Success -> {
+                    remainingPending = remainingPending.copy(tarifario = emptyMap())
                     store.savePendingQueue(remainingPending)
                 }
             }
@@ -704,6 +863,59 @@ class SupabaseSyncManager(
             }
         }
 
+        // 6. Merge Tarifario (gracefully skipped if table is not yet provisioned)
+        when (val remoteTarifarioRes = client.fetchTarifario(config, userId = userId)) {
+            is SupabaseResult.Failure -> {
+                if (remoteTarifarioRes.httpCode != 404) {
+                    store.updateLastSyncStatus(0L, remoteTarifarioRes.message)
+                    return@withLock CloudSyncUiState.Error(remoteTarifarioRes.message)
+                }
+            }
+            is SupabaseResult.Success -> {
+                val remoteTarifario = remoteTarifarioRes.data
+                val localTarifario = localData.getTarifarioSnapshot()
+                val localTarifarioByKey = localTarifario.associateBy {
+                    SyncKeyHelper.tarifarioKey(it.name, it.category)
+                }
+                val remoteTarifarioByKey = remoteTarifario.associateBy {
+                    SyncKeyHelper.tarifarioKey(it.nombre, it.categoria)
+                }
+
+                for ((_, remoteDto) in remoteTarifarioByKey) {
+                    if (remoteDto.nombre.isBlank()) continue
+                    val key = SyncKeyHelper.tarifarioKey(remoteDto.nombre, remoteDto.categoria)
+                    val local = localTarifarioByKey[key]
+                    if (remoteDto.eliminado) {
+                        if (local != null && remoteDto.updatedAtMillis >= local.updatedAtMillis) {
+                            localData.deleteTarifarioByKeyFromSync(remoteDto.nombre, remoteDto.categoria)
+                        }
+                    } else {
+                        if (local == null) {
+                            localData.upsertTarifarioFromSync(remoteDto.toDomain(0L))
+                        } else if (remoteDto.updatedAtMillis > local.updatedAtMillis) {
+                            localData.upsertTarifarioFromSync(remoteDto.toDomain(local.id))
+                        }
+                    }
+                }
+
+                val tarifarioToPushUp = localTarifario.filter { local ->
+                    val key = SyncKeyHelper.tarifarioKey(local.name, local.category)
+                    val remote = remoteTarifarioByKey[key]
+                    remote == null ||
+                        (remote.eliminado && local.updatedAtMillis > remote.updatedAtMillis) ||
+                        (!remote.eliminado && local.updatedAtMillis > remote.updatedAtMillis)
+                }.map { it.toRemoteDto(tallerId = tallerId, eliminado = false, userId = userId) }
+
+                if (tarifarioToPushUp.isNotEmpty()) {
+                    val pushRes = client.upsertTarifario(config, tarifarioToPushUp)
+                    if (pushRes is SupabaseResult.Failure && pushRes.httpCode != 404) {
+                        store.updateLastSyncStatus(0L, pushRes.message)
+                        return@withLock CloudSyncUiState.Error(pushRes.message)
+                    }
+                }
+            }
+        }
+
         val successMessage = "Conectado y sincronizado ✓"
         store.updateLastSyncStatus(nowMillis, successMessage)
         CloudSyncUiState.Success(message = successMessage, syncedAtMillis = nowMillis)
@@ -727,6 +939,13 @@ class SupabaseSyncManager(
         val current = store.getPendingQueue()
         if (id in current.cashMovements) {
             store.savePendingQueue(current.copy(cashMovements = current.cashMovements - id))
+        }
+    }
+
+    private suspend fun removePendingTarifario(id: String) {
+        val current = store.getPendingQueue()
+        if (id in current.tarifario) {
+            store.savePendingQueue(current.copy(tarifario = current.tarifario - id))
         }
     }
 }

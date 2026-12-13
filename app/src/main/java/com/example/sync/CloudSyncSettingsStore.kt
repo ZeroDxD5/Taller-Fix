@@ -26,6 +26,7 @@ interface CloudSyncStore {
     val configFlow: Flow<CloudSyncConfig>
     val authSessionFlow: Flow<SupabaseAuthSession>
     val vipLicenseFlow: Flow<VipLicenseState>
+    val trialStateFlow: Flow<VipTrialState>
     val deviceIdFlow: Flow<String>
     val testerBetaModeFlow: Flow<Boolean>
     val lastSeenVersionFlow: Flow<String>
@@ -39,6 +40,8 @@ interface CloudSyncStore {
     suspend fun getVipLicense(): VipLicenseState
     suspend fun saveVipLicense(license: VipLicenseState)
     suspend fun clearVipLicense()
+    suspend fun getTrialState(): VipTrialState
+    suspend fun saveTrialState(trial: VipTrialState)
     suspend fun getOrCreateDeviceId(): String
     suspend fun isTesterBetaMode(): Boolean
     suspend fun setTesterBetaMode(enabled: Boolean)
@@ -49,6 +52,7 @@ interface CloudSyncStore {
     suspend fun enqueueOrder(dto: RemoteOrderDto)
     suspend fun enqueueSparePart(dto: RemoteSparePartDto)
     suspend fun enqueueCashMovement(dto: RemoteCashMovementDto)
+    suspend fun enqueueTarifario(dto: RemoteTarifarioDto)
     suspend fun clearAllPending()
 }
 
@@ -67,6 +71,7 @@ class DataStoreCloudSyncStore(
         val PENDING_ORDERS_JSON = stringPreferencesKey("pending_orders_json")
         val PENDING_PARTS_JSON = stringPreferencesKey("pending_parts_json")
         val PENDING_MOVEMENTS_JSON = stringPreferencesKey("pending_movements_json")
+        val PENDING_TARIFARIO_JSON = stringPreferencesKey("pending_tarifario_json")
         val AUTH_ACCESS_TOKEN = stringPreferencesKey("auth_access_token")
         val AUTH_REFRESH_TOKEN = stringPreferencesKey("auth_refresh_token")
         val AUTH_USER_ID = stringPreferencesKey("auth_user_id")
@@ -82,6 +87,12 @@ class DataStoreCloudSyncStore(
         val DEVICE_ID = stringPreferencesKey("device_id")
         val TESTER_BETA_MODE = booleanPreferencesKey("tester_beta_mode")
         val LAST_SEEN_VERSION = stringPreferencesKey("last_seen_version")
+        val TRIAL_HAS_RECORD = booleanPreferencesKey("trial_has_record")
+        val TRIAL_DEVICE_ID = stringPreferencesKey("trial_device_id")
+        val TRIAL_USER_ID = stringPreferencesKey("trial_user_id")
+        val TRIAL_STARTED_AT = longPreferencesKey("trial_started_at")
+        val TRIAL_ENDS_AT = longPreferencesKey("trial_ends_at")
+        val TRIAL_LAST_CHECKED_AT = longPreferencesKey("trial_last_checked_at")
     }
 
     private val orderListAdapter = moshi.adapter<List<RemoteOrderDto>>(
@@ -94,6 +105,10 @@ class DataStoreCloudSyncStore(
 
     private val movementListAdapter = moshi.adapter<List<RemoteCashMovementDto>>(
         Types.newParameterizedType(List::class.java, RemoteCashMovementDto::class.java)
+    ).serializeNulls()
+
+    private val tarifarioListAdapter = moshi.adapter<List<RemoteTarifarioDto>>(
+        Types.newParameterizedType(List::class.java, RemoteTarifarioDto::class.java)
     ).serializeNulls()
 
     private val safePreferences: Flow<Preferences> = context.cloudSyncDataStore.data
@@ -115,6 +130,10 @@ class DataStoreCloudSyncStore(
 
     override val vipLicenseFlow: Flow<VipLicenseState> = safePreferences.map { prefs ->
         mapPrefsToVipLicense(prefs)
+    }
+
+    override val trialStateFlow: Flow<VipTrialState> = safePreferences.map { prefs ->
+        mapPrefsToTrialState(prefs)
     }
 
     override val deviceIdFlow: Flow<String> = safePreferences.map { prefs ->
@@ -209,6 +228,20 @@ class DataStoreCloudSyncStore(
         }
     }
 
+    override suspend fun getTrialState(): VipTrialState =
+        mapPrefsToTrialState(safePreferences.first())
+
+    override suspend fun saveTrialState(trial: VipTrialState) {
+        context.cloudSyncDataStore.edit { prefs ->
+            prefs[Keys.TRIAL_HAS_RECORD] = trial.hasRecord
+            prefs[Keys.TRIAL_DEVICE_ID] = trial.deviceId.trim()
+            prefs[Keys.TRIAL_USER_ID] = trial.userId.trim()
+            prefs[Keys.TRIAL_STARTED_AT] = trial.startedAtMillis
+            prefs[Keys.TRIAL_ENDS_AT] = trial.endsAtMillis
+            prefs[Keys.TRIAL_LAST_CHECKED_AT] = trial.lastCheckedAtMillis
+        }
+    }
+
     override suspend fun getOrCreateDeviceId(): String {
         val current = safePreferences.first()[Keys.DEVICE_ID]?.trim().orEmpty()
         if (current.isNotBlank()) return current
@@ -244,10 +277,12 @@ class DataStoreCloudSyncStore(
         val orders = parseOrderList(prefs[Keys.PENDING_ORDERS_JSON]).associateBy { it.id }
         val parts = parsePartList(prefs[Keys.PENDING_PARTS_JSON]).associateBy { it.id }
         val movements = parseMovementList(prefs[Keys.PENDING_MOVEMENTS_JSON]).associateBy { it.id }
+        val tarifario = parseTarifarioList(prefs[Keys.PENDING_TARIFARIO_JSON]).associateBy { it.id }
         return PendingSyncQueue(
             orders = orders,
             spareParts = parts,
-            cashMovements = movements
+            cashMovements = movements,
+            tarifario = tarifario
         )
     }
 
@@ -256,6 +291,7 @@ class DataStoreCloudSyncStore(
             prefs[Keys.PENDING_ORDERS_JSON] = orderListAdapter.toJson(queue.orders.values.toList())
             prefs[Keys.PENDING_PARTS_JSON] = partListAdapter.toJson(queue.spareParts.values.toList())
             prefs[Keys.PENDING_MOVEMENTS_JSON] = movementListAdapter.toJson(queue.cashMovements.values.toList())
+            prefs[Keys.PENDING_TARIFARIO_JSON] = tarifarioListAdapter.toJson(queue.tarifario.values.toList())
         }
     }
 
@@ -283,11 +319,20 @@ class DataStoreCloudSyncStore(
         }
     }
 
+    override suspend fun enqueueTarifario(dto: RemoteTarifarioDto) {
+        context.cloudSyncDataStore.edit { prefs ->
+            val map = parseTarifarioList(prefs[Keys.PENDING_TARIFARIO_JSON]).associateBy { it.id }.toMutableMap()
+            map[dto.id] = dto
+            prefs[Keys.PENDING_TARIFARIO_JSON] = tarifarioListAdapter.toJson(map.values.toList())
+        }
+    }
+
     override suspend fun clearAllPending() {
         context.cloudSyncDataStore.edit { prefs ->
             prefs.remove(Keys.PENDING_ORDERS_JSON)
             prefs.remove(Keys.PENDING_PARTS_JSON)
             prefs.remove(Keys.PENDING_MOVEMENTS_JSON)
+            prefs.remove(Keys.PENDING_TARIFARIO_JSON)
         }
     }
 
@@ -330,6 +375,16 @@ class DataStoreCloudSyncStore(
             validatedAtMillis = prefs[Keys.VIP_VALIDATED_AT] ?: 0L
         )
 
+    private fun mapPrefsToTrialState(prefs: Preferences): VipTrialState =
+        VipTrialState(
+            hasRecord = prefs[Keys.TRIAL_HAS_RECORD] ?: false,
+            deviceId = prefs[Keys.TRIAL_DEVICE_ID] ?: "",
+            userId = prefs[Keys.TRIAL_USER_ID] ?: "",
+            startedAtMillis = prefs[Keys.TRIAL_STARTED_AT] ?: 0L,
+            endsAtMillis = prefs[Keys.TRIAL_ENDS_AT] ?: 0L,
+            lastCheckedAtMillis = prefs[Keys.TRIAL_LAST_CHECKED_AT] ?: 0L
+        )
+
     private fun parseOrderList(raw: String?): List<RemoteOrderDto> {
         if (raw.isNullOrBlank()) return emptyList()
         return runCatching { orderListAdapter.fromJson(raw).orEmpty() }.getOrDefault(emptyList())
@@ -343,5 +398,10 @@ class DataStoreCloudSyncStore(
     private fun parseMovementList(raw: String?): List<RemoteCashMovementDto> {
         if (raw.isNullOrBlank()) return emptyList()
         return runCatching { movementListAdapter.fromJson(raw).orEmpty() }.getOrDefault(emptyList())
+    }
+
+    private fun parseTarifarioList(raw: String?): List<RemoteTarifarioDto> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching { tarifarioListAdapter.fromJson(raw).orEmpty() }.getOrDefault(emptyList())
     }
 }

@@ -94,8 +94,12 @@ import com.example.model.PaymentStatus
 import com.example.model.PrefilledComparatorPart
 import com.example.model.SparePart
 import com.example.model.TagColorOption
+import com.example.model.TarifarioCalculator
+import com.example.model.TarifarioItem
 import com.example.model.WorkshopTag
 import com.example.model.defaultReceptionCheck
+import androidx.compose.material.icons.filled.PriceChange
+import androidx.compose.material3.OutlinedButton
 import java.util.Locale
 import com.example.ui.theme.CobaltContainer
 import com.example.ui.theme.CobaltPrimary
@@ -123,6 +127,7 @@ import java.io.File
 @Composable
 fun NewOrderScreen(
     spareParts: List<SparePart>,
+    tarifarioItems: List<TarifarioItem> = emptyList(),
     frequentClients: List<FrequentClient> = emptyList(),
     workshopTags: List<WorkshopTag> = emptyList(),
     onCreateTag: (String, TagColorOption) -> Unit = { _, _ -> },
@@ -188,6 +193,7 @@ fun NewOrderScreen(
     var comparatorPartNote by remember { mutableStateOf(prefilledPart?.description.orEmpty()) }
     var selectedSparePart by remember { mutableStateOf<SparePart?>(null) }
     var showSparePartPicker by remember { mutableStateOf(false) }
+    var showTarifarioPicker by remember { mutableStateOf(false) }
 
     LaunchedEffect(prefilledPart) {
         if (prefilledPart != null) {
@@ -283,6 +289,17 @@ fun NewOrderScreen(
                 }
             },
             onDismiss = { showSparePartPicker = false }
+        )
+    }
+
+    if (showTarifarioPicker) {
+        TarifarioPickerDialog(
+            items = tarifarioItems,
+            onSelectItem = { item ->
+                reportedIssue = item.name
+                budgetText = TarifarioCalculator.formatEditablePrice(item.price)
+            },
+            onDismiss = { showTarifarioPicker = false }
         )
     }
 
@@ -658,6 +675,29 @@ fun NewOrderScreen(
                             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                             modifier = Modifier.testTag("reported_issue_input")
                         )
+
+                        OutlinedButton(
+                            onClick = { showTarifarioPicker = true },
+                            border = BorderStroke(1.dp, CobaltPrimary),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("new_order_choose_tarifario_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.PriceChange,
+                                contentDescription = null,
+                                tint = CobaltPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Elegir del Tarifario (${tarifarioItems.size})",
+                                fontWeight = FontWeight.Bold,
+                                color = CobaltPrimary
+                            )
+                        }
 
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(

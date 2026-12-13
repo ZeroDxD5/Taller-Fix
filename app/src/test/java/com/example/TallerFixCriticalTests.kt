@@ -7,6 +7,7 @@ import com.example.model.OrderStatus
 import com.example.model.PaymentStatus
 import com.example.model.RepairOrder
 import com.example.model.SparePart
+import com.example.model.TarifarioItem
 import com.example.model.WarrantyCalculator
 import com.example.model.WarrantyStatus
 import com.example.sync.AdminLicenseGenUiState
@@ -23,11 +24,13 @@ import com.example.sync.RemoteCashMovementDto
 import com.example.sync.RemoteLicenseDto
 import com.example.sync.RemoteOrderDto
 import com.example.sync.RemoteSparePartDto
+import com.example.sync.RemoteTarifarioDto
 import com.example.sync.SupabaseAuthSession
 import com.example.sync.SupabaseResult
 import com.example.sync.SupabaseSyncClient
 import com.example.sync.SupabaseSyncManager
 import com.example.sync.VipLicenseState
+import com.example.sync.VipTrialState
 import com.example.util.formatearTelefonoWhatsApp
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -280,6 +283,7 @@ class TallerFixCriticalTests {
         private val cfg = MutableStateFlow(initialConfig)
         private val auth = MutableStateFlow(SupabaseAuthSession())
         private val lic = MutableStateFlow(VipLicenseState())
+        private val trial = MutableStateFlow(VipTrialState())
         private val dev = MutableStateFlow("test-device")
         private val beta = MutableStateFlow(false)
         private val lastSeen = MutableStateFlow("")
@@ -288,6 +292,7 @@ class TallerFixCriticalTests {
         override val configFlow: Flow<CloudSyncConfig> = cfg
         override val authSessionFlow: Flow<SupabaseAuthSession> = auth
         override val vipLicenseFlow: Flow<VipLicenseState> = lic
+        override val trialStateFlow: Flow<VipTrialState> = trial
         override val deviceIdFlow: Flow<String> = dev
         override val testerBetaModeFlow: Flow<Boolean> = beta
         override val lastSeenVersionFlow: Flow<String> = lastSeen
@@ -304,6 +309,8 @@ class TallerFixCriticalTests {
         override suspend fun getVipLicense(): VipLicenseState = lic.value
         override suspend fun saveVipLicense(license: VipLicenseState) { lic.value = license }
         override suspend fun clearVipLicense() { lic.value = VipLicenseState() }
+        override suspend fun getTrialState(): VipTrialState = trial.value
+        override suspend fun saveTrialState(trial: VipTrialState) { this.trial.value = trial }
         override suspend fun getOrCreateDeviceId(): String = dev.value
         override suspend fun isTesterBetaMode(): Boolean = beta.value
         override suspend fun setTesterBetaMode(enabled: Boolean) { beta.value = enabled }
@@ -314,6 +321,7 @@ class TallerFixCriticalTests {
         override suspend fun enqueueOrder(dto: RemoteOrderDto) {}
         override suspend fun enqueueSparePart(dto: RemoteSparePartDto) {}
         override suspend fun enqueueCashMovement(dto: RemoteCashMovementDto) {}
+        override suspend fun enqueueTarifario(dto: RemoteTarifarioDto) {}
         override suspend fun clearAllPending() { queue = PendingSyncQueue() }
     }
 
@@ -332,5 +340,8 @@ class TallerFixCriticalTests {
             amount: Double,
             description: String
         ) {}
+        override suspend fun getTarifarioSnapshot(): List<TarifarioItem> = emptyList()
+        override suspend fun upsertTarifarioFromSync(item: TarifarioItem) {}
+        override suspend fun deleteTarifarioByKeyFromSync(name: String, category: String) {}
     }
 }

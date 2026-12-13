@@ -78,6 +78,8 @@ import com.example.sync.ProLockedFeature
 import com.example.sync.SupabaseAuthSession
 import com.example.sync.VipLicenseState
 import com.example.sync.VipPurchaseLinkHelper
+import com.example.sync.VipTrialState
+import com.example.util.Formatters
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.AmberWarningContainer
 import com.example.ui.theme.CobaltContainer
@@ -286,6 +288,7 @@ fun AccountAndVipDialog(
     cloudSyncConfig: CloudSyncConfig,
     authSession: SupabaseAuthSession,
     vipLicense: VipLicenseState,
+    vipTrial: VipTrialState = VipTrialState(),
     isTesterBetaMode: Boolean = false,
     authUiState: AuthUiState,
     licenseUiState: LicenseUiState,
@@ -307,7 +310,8 @@ fun AccountAndVipDialog(
     var licenseCodeInput by remember(vipLicense.codigo) { mutableStateOf(vipLicense.codigo) }
 
     val hasValidLicense = vipLicense.isCurrentlyActive()
-    val isVipActive = hasValidLicense || isTesterBetaMode
+    val hasActiveTrial = !hasValidLicense && vipTrial.isCurrentlyActive()
+    val isVipActive = hasValidLicense || hasActiveTrial || isTesterBetaMode
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = CobaltPrimary,
         unfocusedBorderColor = InkOutline,
@@ -683,23 +687,44 @@ fun AccountAndVipDialog(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = if (isVipActive) "TallerFix VIP Activo ✓" else vipLicense.statusHeadline(),
+                                    text = when {
+                                        hasValidLicense || isTesterBetaMode -> "TallerFix VIP Activo ✓"
+                                        hasActiveTrial -> "Prueba Gratuita VIP Activa ✓"
+                                        else -> vipLicense.statusHeadline()
+                                    },
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = if (isVipActive) OnEmeraldContainer else InkPrimary
                                 )
-                                ProBadgePill(label = if (isVipActive) "VIP" else "GRATIS")
+                                ProBadgePill(
+                                    label = when {
+                                        hasValidLicense || isTesterBetaMode -> "VIP"
+                                        hasActiveTrial -> "PRUEBA VIP"
+                                        else -> "GRATIS"
+                                    }
+                                )
                             }
                             Text(
                                 text = when {
                                     hasValidLicense -> vipLicense.statusDetail()
                                     isTesterBetaMode -> "Modo Tester Beta activo"
+                                    hasActiveTrial -> vipTrial.activeBannerText()
+                                    vipTrial.isExpired() ->
+                                        "Tu prueba gratuita de 15 días venció el ${Formatters.formatDate(vipTrial.endsAtMillis)} • Órdenes activas: $activeOrdersCount / ${PlanLimits.FREE_ACTIVE_ORDERS_LIMIT} gratis"
                                     else -> "Órdenes activas: $activeOrdersCount / ${PlanLimits.FREE_ACTIVE_ORDERS_LIMIT} gratis"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (isVipActive) OnEmeraldContainer else InkSecondary
+                                color = if (isVipActive) OnEmeraldContainer else InkSecondary,
+                                modifier = Modifier.testTag("vip_status_detail_text")
                             )
+                            if (hasActiveTrial && vipTrial.endsAtMillis > 0L) {
+                                Text(
+                                    text = "Acceso VIP completo hasta el ${Formatters.formatDate(vipTrial.endsAtMillis)}. Activa un código Mensual o Vitalicio cuando quieras.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = OnEmeraldContainer.copy(alpha = 0.9f)
+                                )
+                            }
                             if (hasValidLicense && vipLicense.codigo.isNotBlank()) {
                                 Text(
                                     text = "Código: ${vipLicense.codigo}",

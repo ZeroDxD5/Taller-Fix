@@ -127,6 +127,7 @@ import com.example.sync.CloudSyncUiState
 import com.example.sync.ProLockedFeature
 import com.example.sync.SupabaseAuthSession
 import com.example.sync.VipLicenseState
+import com.example.sync.VipTrialState
 import com.example.updater.ReleaseInfo
 import com.example.updater.UpdateState
 import com.example.util.Formatters
@@ -427,6 +428,7 @@ fun SettingsDialog(
     cloudSyncState: CloudSyncUiState = CloudSyncUiState.Idle,
     authSession: SupabaseAuthSession = SupabaseAuthSession(),
     vipLicense: VipLicenseState = VipLicenseState(),
+    vipTrial: VipTrialState = VipTrialState(),
     isTesterBetaMode: Boolean = false,
     deviceId: String = "",
     adminLicenseGenState: AdminLicenseGenUiState = AdminLicenseGenUiState.Idle,
@@ -475,7 +477,8 @@ fun SettingsDialog(
         mutableStateOf(cloudSyncConfig.vipPurchaseUrl)
     }
     val hasValidLicense = vipLicense.isCurrentlyActive()
-    val isVipActive = hasValidLicense || isTesterBetaMode
+    val hasActiveTrial = !hasValidLicense && vipTrial.isCurrentlyActive()
+    val isVipActive = hasValidLicense || hasActiveTrial || isTesterBetaMode
 
     androidx.compose.runtime.LaunchedEffect(reportSubmitState) {
         if (reportSubmitState is ReportSubmitUiState.Success) {
@@ -685,10 +688,16 @@ fun SettingsDialog(
                             ProBadgePill(label = if (isVipActive) "VIP ✓" else "PRO")
                         }
 
-                        val statusHeadline = if (isVipActive) "TallerFix VIP Activo ✓" else vipLicense.statusHeadline()
+                        val statusHeadline = when {
+                            hasValidLicense || isTesterBetaMode -> "TallerFix VIP Activo ✓"
+                            hasActiveTrial -> "Prueba Gratuita VIP Activa ✓"
+                            else -> vipLicense.statusHeadline()
+                        }
                         val statusDetail = when {
                             hasValidLicense -> vipLicense.statusDetail()
                             isTesterBetaMode -> "Modo Tester Beta activo"
+                            hasActiveTrial -> vipTrial.activeBannerText()
+                            vipTrial.isExpired() -> "Prueba gratuita vencida el ${Formatters.formatDate(vipTrial.endsAtMillis)}"
                             else -> vipLicense.statusDetail()
                         }
                         Text(

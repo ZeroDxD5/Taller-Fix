@@ -15,6 +15,7 @@ import com.example.data.RestoreMode
 import com.example.data.RestoreSummary
 import com.example.data.SparePartRepository
 import com.example.data.SupplierRepository
+import com.example.data.TarifarioRepository
 import com.example.data.WorkshopTagRepository
 import com.example.model.CashBalanceSummary
 import com.example.model.CashFilterMode
@@ -41,6 +42,7 @@ import com.example.model.SparePart
 import com.example.model.SupplierProvider
 import com.example.model.SupplierSearchStatus
 import com.example.model.TagColorOption
+import com.example.model.TarifarioItem
 import com.example.model.TechnicianTip
 import com.example.model.UrgentReportWhatsAppHelper
 import com.example.model.WhatsNewVersionNotes
@@ -67,6 +69,7 @@ import com.example.sync.SupabaseSyncClient
 import com.example.sync.SupabaseSyncManager
 import com.example.sync.SyncKeyHelper
 import com.example.sync.VipLicenseState
+import com.example.sync.VipTrialState
 import com.example.updater.GitHubUpdater
 import com.example.updater.ReleaseInfo
 import com.example.updater.UpdateState
@@ -186,6 +189,7 @@ class TallerFixViewModel(
     private val diagnosticRepository: DiagnosticRepository? = null,
     private val workshopTagRepository: WorkshopTagRepository? = null,
     private val cashMovementRepository: CashMovementRepository? = null,
+    private val tarifarioRepository: TarifarioRepository? = null,
     private val searchEngine: SupplierSearchEngine = SupplierSearchEngine(),
     private val updater: GitHubUpdater = GitHubUpdater(),
     private val syncManager: SupabaseSyncManager? = null
@@ -195,9 +199,13 @@ class TallerFixViewModel(
         viewModelScope.launch {
             supplierRepository?.ensureDefaultsSeeded()
             workshopTagRepository?.ensureDefaultsSeeded()
+            tarifarioRepository?.ensureDefaultsSeeded()
             syncManager?.ensureDeviceIdInitialized()
-            if (syncManager != null && syncManager.getConfig().hasValidKey && syncManager.isVipActiveNow()) {
-                runQuietStartupSync()
+            if (syncManager != null && syncManager.getConfig().hasValidKey) {
+                syncManager.ensureOrCheckFreeTrial()
+                if (syncManager.isVipActiveNow()) {
+                    runQuietStartupSync()
+                }
             }
         }
     }
@@ -272,6 +280,13 @@ class TallerFixViewModel(
         )
 
     val allSpareParts: StateFlow<List<SparePart>> = sparePartRepository.allSpareParts
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList()
+        )
+
+    val tarifarioItems: StateFlow<List<TarifarioItem>> = (tarifarioRepository?.allItems ?: flowOf(emptyList()))
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
@@ -388,6 +403,13 @@ class TallerFixViewModel(
             initialValue = VipLicenseState()
         )
 
+    val vipTrial: StateFlow<VipTrialState> = (syncManager?.trialStateFlow ?: flowOf(VipTrialState()))
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = VipTrialState()
+        )
+
     val deviceId: StateFlow<String> = (syncManager?.deviceIdFlow ?: flowOf(""))
         .stateIn(
             scope = viewModelScope,
@@ -402,8 +424,8 @@ class TallerFixViewModel(
             initialValue = false
         )
 
-    val isVipActive: StateFlow<Boolean> = combine(vipLicense, isTesterBetaMode) { license, beta ->
-        beta || license.isCurrentlyActive()
+    val isVipActive: StateFlow<Boolean> = combine(vipLicense, vipTrial, isTesterBetaMode) { license, trial, beta ->
+        beta || license.isCurrentlyActive() || trial.isCurrentlyActive()
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -446,6 +468,9 @@ class TallerFixViewModel(
     fun saveCloudSyncConfig(supabaseUrl: String, supabaseAnonKey: String, tallerId: String) {
         viewModelScope.launch {
             syncManager?.saveConfig(supabaseUrl, supabaseAnonKey, tallerId)
+            if (syncManager != null && syncManager.getConfig().hasValidKey) {
+                syncManager.ensureOrCheckFreeTrial()
+            }
         }
     }
 
@@ -1181,6 +1206,62 @@ class TallerFixViewModel(
         }
     }
 
+    fun saveTarifarioItem(
+        id: Long = 0L,
+        name: String,
+        category: String,
+        price: Double,
+        onComplete: () -> Unit = {}
+    ) {
+        if (name.isBlank() || price < 0.0) return
+        viewModelScope.launch {
+            val repo = tarifarioRepository ?: return@launch
+            val previous = if (id != 0L) repo.getById(id) else null
+            val savedId = repo.saveItem(
+                TarifarioItem(
+                    id = id,
+                    name = name.trim(),
+                    category = category.trim().ifBlank { "General" },
+                    price = price.coerceAtLeast(0.0)
+                )
+            )
+            if (previous != null &&
+                SyncKeyHelper.tarifarioKey(previous.name, previous.category) !=
+                SyncKeyHelper.tarifarioKey(name, category)
+            ) {
+                syncManager?.pushTarifarioDelete(previous)
+            }
+            repo.getById(savedId)?.let { saved ->
+                syncManager?.pushTarifarioUpsert(saved)
+            }
+            onComplete()
+        }
+    }
+
+    fun deleteTarifarioItem(itemId: Long) {
+        viewModelScope.launch {
+            val repo = tarifarioRepository ?: return@launch
+            val existing = repo.getById(itemId)
+            repo.deleteItem(itemId)
+            if (existing != null) {
+                syncManager?.pushTarifarioDelete(existing)
+            }
+        }
+    }
+
+    fun applyTarifarioBulkPercentage(
+        percent: Double,
+        roundToHundreds: Boolean,
+        onComplete: (Int) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val repo = tarifarioRepository ?: return@launch
+            val updated = repo.applyBulkPercentage(percent, roundToHundreds)
+            syncManager?.pushTarifarioBatchUpsert(updated)
+            onComplete(updated.size)
+        }
+    }
+
     fun exportBackupToUri(context: Context, uri: Uri) {
         viewModelScope.launch {
             _backupState.value = BackupUiState.Processing("Generando archivo de respaldo...")
@@ -1351,6 +1432,7 @@ class TallerFixViewModel(
         private val diagnosticRepository: DiagnosticRepository? = null,
         private val workshopTagRepository: WorkshopTagRepository? = null,
         private val cashMovementRepository: CashMovementRepository? = null,
+        private val tarifarioRepository: TarifarioRepository? = null,
         private val cloudSyncStore: CloudSyncStore? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
@@ -1363,7 +1445,8 @@ class TallerFixViewModel(
                         localData = RepositoryLocalSyncDataSource(
                             orderRepository = repository,
                             sparePartRepository = sparePartRepository,
-                            cashMovementRepository = cashMovementRepository
+                            cashMovementRepository = cashMovementRepository,
+                            tarifarioRepository = tarifarioRepository
                         )
                     )
                 }
@@ -1374,6 +1457,7 @@ class TallerFixViewModel(
                     diagnosticRepository = diagnosticRepository,
                     workshopTagRepository = workshopTagRepository,
                     cashMovementRepository = cashMovementRepository,
+                    tarifarioRepository = tarifarioRepository,
                     syncManager = manager
                 ) as T
             }

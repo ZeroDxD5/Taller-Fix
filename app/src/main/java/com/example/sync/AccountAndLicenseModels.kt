@@ -108,6 +108,30 @@ data class VipLicenseState(
     }
 }
 
+data class VipTrialState(
+    val hasRecord: Boolean = false,
+    val deviceId: String = "",
+    val userId: String = "",
+    val startedAtMillis: Long = 0L,
+    val endsAtMillis: Long = 0L,
+    val lastCheckedAtMillis: Long = 0L
+) {
+    fun isCurrentlyActive(nowMillis: Long = System.currentTimeMillis()): Boolean =
+        hasRecord && endsAtMillis > nowMillis
+
+    fun isExpired(nowMillis: Long = System.currentTimeMillis()): Boolean =
+        hasRecord && endsAtMillis in 1L..nowMillis
+
+    fun remainingDays(nowMillis: Long = System.currentTimeMillis()): Int =
+        VipTrialEvaluator.remainingDays(endsAtMillis, nowMillis)
+
+    fun activeBannerText(nowMillis: Long = System.currentTimeMillis()): String {
+        val days = remainingDays(nowMillis)
+        val unit = if (days == 1) "día" else "días"
+        return "Prueba Gratuita VIP Activa: te quedan $days $unit"
+    }
+}
+
 sealed interface AuthUiState {
     data object Idle : AuthUiState
     data object Loading : AuthUiState
@@ -146,6 +170,75 @@ data class RemoteLicenseDto(
     @Json(name = "device_id") val deviceId: String? = null,
     @Json(name = "fecha_vencimiento") val fechaVencimiento: String? = null
 )
+
+@JsonClass(generateAdapter = true)
+data class RemoteVipTrialDto(
+    val id: String? = null,
+    @Json(name = "device_id") val deviceId: String = "",
+    @Json(name = "user_id") val userId: String? = null,
+    @Json(name = "fecha_inicio") val fechaInicio: String? = null,
+    @Json(name = "fecha_fin") val fechaFin: String? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class RemoteVipTrialInsertDto(
+    @Json(name = "device_id") val deviceId: String,
+    @Json(name = "user_id") val userId: String? = null,
+    @Json(name = "fecha_inicio") val fechaInicio: String,
+    @Json(name = "fecha_fin") val fechaFin: String
+)
+
+object VipTrialEvaluator {
+    const val TRIAL_DURATION_DAYS = 15
+    private const val DAY_MILLIS = 24L * 60L * 60L * 1000L
+    const val TRIAL_DURATION_MILLIS = TRIAL_DURATION_DAYS * DAY_MILLIS
+
+    fun formatIsoUtc(millis: Long): String {
+        val sdf = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+        }
+        return sdf.format(java.util.Date(millis))
+    }
+
+    fun buildNewTrialInsert(
+        deviceId: String,
+        userId: String?,
+        nowMillis: Long = System.currentTimeMillis()
+    ): RemoteVipTrialInsertDto {
+        val endMillis = nowMillis + TRIAL_DURATION_MILLIS
+        return RemoteVipTrialInsertDto(
+            deviceId = deviceId.trim(),
+            userId = userId?.trim()?.ifBlank { null },
+            fechaInicio = formatIsoUtc(nowMillis),
+            fechaFin = formatIsoUtc(endMillis)
+        )
+    }
+
+    fun fromRemoteDto(
+        dto: RemoteVipTrialDto,
+        nowMillis: Long = System.currentTimeMillis()
+    ): VipTrialState {
+        val startMillis = LicenseValidator.parseExpiryMillis(dto.fechaInicio) ?: nowMillis
+        val endMillis = LicenseValidator.parseExpiryMillis(dto.fechaFin) ?: 0L
+        return VipTrialState(
+            hasRecord = true,
+            deviceId = dto.deviceId.trim(),
+            userId = dto.userId?.trim().orEmpty(),
+            startedAtMillis = startMillis,
+            endsAtMillis = endMillis,
+            lastCheckedAtMillis = nowMillis
+        )
+    }
+
+    fun remainingDays(
+        endsAtMillis: Long,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Int {
+        val diff = endsAtMillis - nowMillis
+        if (diff <= 0L) return 0
+        return ((diff + DAY_MILLIS - 1L) / DAY_MILLIS).toInt().coerceAtLeast(1)
+    }
+}
 
 sealed interface LicenseValidationResult {
     data class Valid(val license: VipLicenseState) : LicenseValidationResult

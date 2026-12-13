@@ -60,6 +60,7 @@ import com.example.data.RepairOrderRepository
 import com.example.data.SparePartRepository
 import com.example.data.SupplierRepository
 import com.example.data.TallerFixDatabase
+import com.example.data.TarifarioRepository
 import com.example.data.WorkshopTagRepository
 import com.example.model.FrequentClient
 import com.example.model.PrefilledComparatorPart
@@ -138,6 +139,7 @@ class MainActivity : ComponentActivity() {
         val diagnosticRepository = DiagnosticRepository(database.diagnosticDao())
         val workshopTagRepository = WorkshopTagRepository(database.workshopTagDao())
         val cashMovementRepository = CashMovementRepository(database.cashMovementDao())
+        val tarifarioRepository = TarifarioRepository(database.tarifarioDao())
         val repository = RepairOrderRepository(
             dao = database.repairOrderDao(),
             sparePartDao = database.sparePartDao(),
@@ -151,6 +153,7 @@ class MainActivity : ComponentActivity() {
             diagnosticRepository = diagnosticRepository,
             workshopTagRepository = workshopTagRepository,
             cashMovementRepository = cashMovementRepository,
+            tarifarioRepository = tarifarioRepository,
             cloudSyncStore = DataStoreCloudSyncStore(applicationContext)
         )
         val updater = GitHubUpdater()
@@ -167,6 +170,7 @@ class MainActivity : ComponentActivity() {
                 val diagnosticState by viewModel.diagnosticUiState.collectAsStateWithLifecycle()
                 val reportsState by viewModel.reportsUiState.collectAsStateWithLifecycle()
                 val allSpareParts by viewModel.allSpareParts.collectAsStateWithLifecycle()
+                val tarifarioItems by viewModel.tarifarioItems.collectAsStateWithLifecycle()
                 val frequentClients by viewModel.frequentClients.collectAsStateWithLifecycle()
                 val workshopTags by viewModel.workshopTags.collectAsStateWithLifecycle()
                 val updateState by viewModel.updateState.collectAsStateWithLifecycle()
@@ -178,6 +182,7 @@ class MainActivity : ComponentActivity() {
                 val activeOrdersCount by viewModel.activeOrdersCount.collectAsStateWithLifecycle()
                 val authSession by viewModel.authSession.collectAsStateWithLifecycle()
                 val vipLicense by viewModel.vipLicense.collectAsStateWithLifecycle()
+                val vipTrial by viewModel.vipTrial.collectAsStateWithLifecycle()
                 val deviceId by viewModel.deviceId.collectAsStateWithLifecycle()
                 val isTesterBetaMode by viewModel.isTesterBetaMode.collectAsStateWithLifecycle()
                 val isVipActive by viewModel.isVipActive.collectAsStateWithLifecycle()
@@ -368,6 +373,7 @@ class MainActivity : ComponentActivity() {
                         cloudSyncState = cloudSyncState,
                         authSession = authSession,
                         vipLicense = vipLicense,
+                        vipTrial = vipTrial,
                         isTesterBetaMode = isTesterBetaMode,
                         deviceId = deviceId,
                         adminLicenseGenState = adminLicenseGenState,
@@ -482,6 +488,7 @@ class MainActivity : ComponentActivity() {
                         cloudSyncConfig = cloudSyncConfig,
                         authSession = authSession,
                         vipLicense = vipLicense,
+                        vipTrial = vipTrial,
                         isTesterBetaMode = isTesterBetaMode,
                         authUiState = authUiState,
                         licenseUiState = licenseUiState,
@@ -674,6 +681,23 @@ class MainActivity : ComponentActivity() {
                             },
                             onAdjustStock = viewModel::adjustSparePartStock,
                             onDeleteSparePart = viewModel::deleteSparePart,
+                            tarifarioItems = tarifarioItems,
+                            onSaveTarifarioItem = { id, name, category, price ->
+                                viewModel.saveTarifarioItem(
+                                    id = id,
+                                    name = name,
+                                    category = category,
+                                    price = price
+                                )
+                            },
+                            onDeleteTarifarioItem = viewModel::deleteTarifarioItem,
+                            onApplyTarifarioBulkPercent = { percent, roundToHundreds, onDone ->
+                                viewModel.applyTarifarioBulkPercentage(
+                                    percent = percent,
+                                    roundToHundreds = roundToHundreds,
+                                    onComplete = onDone
+                                )
+                            },
                             onOpenUpdatesClick = {
                                 showUpdateDialog = true
                                 viewModel.checkForUpdates()
@@ -876,6 +900,7 @@ class MainActivity : ComponentActivity() {
                     composable(ROUTE_NEW_ORDER) {
                         NewOrderScreen(
                             spareParts = allSpareParts,
+                            tarifarioItems = tarifarioItems,
                             frequentClients = frequentClients,
                             workshopTags = workshopTags,
                             onCreateTag = viewModel::createWorkshopTag,
@@ -930,6 +955,7 @@ class MainActivity : ComponentActivity() {
                         OrderDetailScreen(
                             order = order,
                             spareParts = allSpareParts,
+                            tarifarioItems = tarifarioItems,
                             workshopTags = workshopTags,
                             initialSavedMessage = recentlySavedOrderCode?.let { code ->
                                 "Boleta $code guardada correctamente"

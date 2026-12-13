@@ -91,9 +91,12 @@ import com.example.model.PaymentStatus
 import com.example.model.RepairOrder
 import com.example.model.SparePart
 import com.example.model.TagColorOption
+import com.example.model.TarifarioCalculator
+import com.example.model.TarifarioItem
 import com.example.model.WarrantyCalculator
 import com.example.model.WarrantyStatus
 import com.example.model.WorkshopTag
+import androidx.compose.material.icons.filled.PriceChange
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.AmberWarningContainer
 import com.example.ui.theme.CobaltContainer
@@ -128,6 +131,7 @@ import kotlinx.coroutines.launch
 fun OrderDetailScreen(
     order: RepairOrder?,
     spareParts: List<SparePart>,
+    tarifarioItems: List<TarifarioItem> = emptyList(),
     workshopTags: List<WorkshopTag> = emptyList(),
     initialSavedMessage: String?,
     onSaveTechnicalDetails: (
@@ -165,6 +169,7 @@ fun OrderDetailScreen(
     var advancePaymentText by remember { mutableStateOf("") }
     var selectedSparePart by remember { mutableStateOf<SparePart?>(null) }
     var showSparePartPicker by remember { mutableStateOf(false) }
+    var showTarifarioPicker by remember { mutableStateOf(false) }
     var showManageTagsDialog by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showWorkshopLabelDialog by remember { mutableStateOf(false) }
@@ -218,6 +223,18 @@ fun OrderDetailScreen(
                 }
             },
             onDismiss = { showSparePartPicker = false }
+        )
+    }
+
+    if (showTarifarioPicker) {
+        TarifarioPickerDialog(
+            items = tarifarioItems,
+            onSelectItem = { item ->
+                techModeEnabled = true
+                repairNotes = item.name
+                clientPriceText = TarifarioCalculator.formatEditablePrice(item.price)
+            },
+            onDismiss = { showTarifarioPicker = false }
         )
     }
 
@@ -905,6 +922,29 @@ fun OrderDetailScreen(
                                 .fillMaxWidth()
                                 .testTag("repair_notes_input")
                         )
+
+                        OutlinedButton(
+                            onClick = { showTarifarioPicker = true },
+                            border = BorderStroke(1.dp, CobaltPrimary),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("detail_choose_tarifario_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.PriceChange,
+                                contentDescription = null,
+                                tint = CobaltPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Elegir del Tarifario (${tarifarioItems.size})",
+                                fontWeight = FontWeight.Bold,
+                                color = CobaltPrimary
+                            )
+                        }
 
                         // Optional inventory spare part selector in Detail
                         if (order.usedSparePartName.isNotBlank() || techModeEnabled) {

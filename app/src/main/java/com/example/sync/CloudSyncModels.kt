@@ -10,6 +10,7 @@ import com.example.model.PaymentStatus
 import com.example.model.RepairOrder
 import com.example.model.SparePart
 import com.example.model.TagColorOption
+import com.example.model.TarifarioItem
 import com.example.model.defaultReceptionCheck
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
@@ -24,6 +25,8 @@ object CloudSyncDefaults {
     const val TABLE_CAJA_MOVIMIENTOS = "caja_movimientos"
     const val TABLE_LICENCIAS = "licencias"
     const val TABLE_REPORTES_PROBLEMAS = "reportes_problemas"
+    const val TABLE_PRUEBAS_VIP = "pruebas_vip"
+    const val TABLE_TARIFARIO = "tarifario"
 }
 
 data class CloudSyncConfig(
@@ -160,13 +163,26 @@ data class RemoteCashMovementDto(
     @Json(name = "user_id") val userId: String? = null
 )
 
+@JsonClass(generateAdapter = true)
+data class RemoteTarifarioDto(
+    val id: String = "",
+    @Json(name = "taller_id") val tallerId: String = "",
+    val nombre: String = "",
+    val categoria: String = "",
+    val precio: Double = 0.0,
+    @Json(name = "updated_at_millis") val updatedAtMillis: Long = 0L,
+    val eliminado: Boolean = false,
+    @Json(name = "user_id") val userId: String? = null
+)
+
 data class PendingSyncQueue(
     val orders: Map<String, RemoteOrderDto> = emptyMap(),
     val spareParts: Map<String, RemoteSparePartDto> = emptyMap(),
-    val cashMovements: Map<String, RemoteCashMovementDto> = emptyMap()
+    val cashMovements: Map<String, RemoteCashMovementDto> = emptyMap(),
+    val tarifario: Map<String, RemoteTarifarioDto> = emptyMap()
 ) {
     val isEmpty: Boolean
-        get() = orders.isEmpty() && spareParts.isEmpty() && cashMovements.isEmpty()
+        get() = orders.isEmpty() && spareParts.isEmpty() && cashMovements.isEmpty() && tarifario.isEmpty()
 }
 
 object SyncKeyHelper {
@@ -183,6 +199,12 @@ object SyncKeyHelper {
 
     fun sparePartSyncId(tallerId: String, name: String, compatibleModel: String): String =
         "${tallerId.trim()}__${slug(name)}__${slug(compatibleModel)}"
+
+    fun tarifarioKey(name: String, category: String): String =
+        "${slug(name)}|${slug(category)}"
+
+    fun tarifarioSyncId(tallerId: String, name: String, category: String): String =
+        "${tallerId.trim()}__${slug(name)}__${slug(category)}"
 
     fun cashMovementKey(type: CashMovementType, timestampMillis: Long, amount: Double, description: String): String {
         val cents = (amount * 100.0).roundToLong()
@@ -353,3 +375,30 @@ fun RemoteCashMovementDto.toDomain(existingLocalId: Long = 0L): CashMovement {
         timestampMillis = if (timestampMillis > 0L) timestampMillis else System.currentTimeMillis()
     )
 }
+
+fun TarifarioItem.toRemoteDto(
+    tallerId: String,
+    eliminado: Boolean = false,
+    overrideUpdatedAt: Long? = null,
+    userId: String? = null
+): RemoteTarifarioDto {
+    val cleanTaller = tallerId.trim().ifBlank { CloudSyncDefaults.DEFAULT_TALLER_ID }
+    return RemoteTarifarioDto(
+        id = SyncKeyHelper.tarifarioSyncId(cleanTaller, name, category),
+        tallerId = cleanTaller,
+        nombre = name.trim(),
+        categoria = category.trim().ifBlank { "General" },
+        precio = price.coerceAtLeast(0.0),
+        updatedAtMillis = overrideUpdatedAt ?: updatedAtMillis,
+        eliminado = eliminado,
+        userId = userId?.trim()?.ifBlank { null }
+    )
+}
+
+fun RemoteTarifarioDto.toDomain(existingLocalId: Long = 0L): TarifarioItem = TarifarioItem(
+    id = existingLocalId,
+    name = nombre.trim(),
+    category = categoria.trim().ifBlank { "General" },
+    price = precio.coerceAtLeast(0.0),
+    updatedAtMillis = if (updatedAtMillis > 0L) updatedAtMillis else System.currentTimeMillis()
+)

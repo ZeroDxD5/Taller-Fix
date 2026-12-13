@@ -600,6 +600,12 @@
         description: m.description || '',
         amount: Math.max(0, Number(m.amount) || 0),
         timestampMillis: m.timestampMillis || now
+      })),
+      tarifario: (Array.isArray(stateData.tarifario) ? stateData.tarifario : []).map((t) => ({
+        name: t.name || '',
+        category: t.category || 'General',
+        price: Math.max(0, Number(t.price) || 0),
+        updatedAtMillis: t.updatedAtMillis || now
       }))
     };
   }
@@ -706,7 +712,19 @@
         timestampMillis: Number(dto.timestampMillis) || now
       }));
 
-    return { orders, spareParts, workshopTags, cashMovements };
+    const tarifario = Array.isArray(parsed.tarifario)
+      ? parsed.tarifario
+          .filter((dto) => dto && String(dto.name || '').trim())
+          .map((dto, idx) => ({
+            id: now + 40000 + idx,
+            name: String(dto.name).trim(),
+            category: String(dto.category || 'General').trim() || 'General',
+            price: Math.max(0, Number(dto.price) || 0),
+            updatedAtMillis: Number(dto.updatedAtMillis) || now
+          }))
+      : null;
+
+    return { orders, spareParts, workshopTags, cashMovements, tarifario };
   }
 
   // ==================== WhatsApp Message Builders ====================
@@ -842,12 +860,33 @@
   const CLOUD_SYNC_STORAGE_KEY = 'tallerfix_cloud_sync_v1';
   const AUTH_SESSION_STORAGE_KEY = 'tallerfix_auth_session_v1';
   const VIP_LICENSE_STORAGE_KEY = 'tallerfix_vip_license_v1';
+  const VIP_TRIAL_STORAGE_KEY = 'tallerfix_vip_trial_v1';
+  const VIP_TRIAL_DURATION_DAYS = 15;
+  const VIP_TRIAL_DURATION_MILLIS = VIP_TRIAL_DURATION_DAYS * 86400000;
   const DEVICE_ID_STORAGE_KEY = 'tallerfix_device_id_v1';
   const TESTER_BETA_STORAGE_KEY = 'tallerfix_tester_beta_v1';
   const ADMIN_MASTER_PIN = ['2026', '99'].join('');
   const DEFAULT_SUPABASE_URL = 'https://cbhvchqjtqrlmvbcfbmh.supabase.co';
   const DEFAULT_TALLER_ID = 'mi_taller';
   const FREE_ACTIVE_ORDERS_LIMIT = 15;
+  const TARIFARIO_CATEGORIES = [
+    'Pantallas',
+    'Energía y Carga',
+    'Limpieza',
+    'Software',
+    'Diagnóstico',
+    'Microsoldadura',
+    'Audio y Cámaras',
+    'General'
+  ];
+  const DEFAULT_TARIFARIO_ITEMS = [
+    { name: 'Cambio de módulo / pantalla', category: 'Pantallas', price: 45000 },
+    { name: 'Cambio de pin de carga', category: 'Energía y Carga', price: 18000 },
+    { name: 'Cambio de batería', category: 'Energía y Carga', price: 25000 },
+    { name: 'Limpieza por humedad / ultrasonido', category: 'Limpieza', price: 15000 },
+    { name: 'Flasheo / Reinstalación de software', category: 'Software', price: 12000 },
+    { name: 'Diagnóstico general', category: 'Diagnóstico', price: 5000 }
+  ];
   const DEFAULT_VIP_WHATSAPP_NUMBER = '5491154703299';
   const DEFAULT_VIP_REQUEST_MESSAGE = 'Hola! Quiero solicitar un código de activación para TallerFix PRO / VIP.';
   const DEFAULT_WEB_SUPPLIERS = [
@@ -1149,7 +1188,8 @@
       pending: {
         ordenes: {},
         repuestos: {},
-        caja_movimientos: {}
+        caja_movimientos: {},
+        tarifario: {}
       }
     };
   }
@@ -1174,7 +1214,8 @@
       pending: {
         ordenes: p.ordenes && typeof p.ordenes === 'object' ? { ...p.ordenes } : {},
         repuestos: p.repuestos && typeof p.repuestos === 'object' ? { ...p.repuestos } : {},
-        caja_movimientos: p.caja_movimientos && typeof p.caja_movimientos === 'object' ? { ...p.caja_movimientos } : {}
+        caja_movimientos: p.caja_movimientos && typeof p.caja_movimientos === 'object' ? { ...p.caja_movimientos } : {},
+        tarifario: p.tarifario && typeof p.tarifario === 'object' ? { ...p.tarifario } : {}
       }
     };
   }
@@ -1224,18 +1265,123 @@
   }
 
   let testerBetaMode = false;
+  let vipTrial = null;
 
-  function hasProAccess(vipLicense, betaEnabled, nowMillis) {
-    const tester = betaEnabled !== undefined ? Boolean(betaEnabled) : Boolean(testerBetaMode);
-    return tester || isVipActive(vipLicense, nowMillis);
+  function parseTrialState(row, nowMillis) {
+    if (!row || typeof row !== 'object') return null;
+    const now = nowMillis != null ? Number(nowMillis) : Date.now();
+    const startMs = parseLicenseExpiryMillis(
+      row.fecha_inicio != null ? row.fecha_inicio : row.startedAtMillis
+    ) || now;
+    const endMs = parseLicenseExpiryMillis(
+      row.fecha_fin != null ? row.fecha_fin : row.endsAtMillis
+    ) || 0;
+    return {
+      hasRecord: true,
+      deviceId: String(row.device_id != null ? row.device_id : row.deviceId || '').trim(),
+      userId: String(row.user_id != null ? row.user_id : row.userId || '').trim(),
+      startedAtMillis: startMs,
+      endsAtMillis: endMs,
+      lastCheckedAtMillis: now
+    };
   }
 
-  function getVipStatusSummary(vipLicense, activeOrdersCount, nowMillis, betaEnabled) {
+  function isVipTrialActive(trialState, nowMillis) {
     const now = nowMillis != null ? Number(nowMillis) : Date.now();
+    return Boolean(trialState && trialState.hasRecord && Number(trialState.endsAtMillis) > now);
+  }
+
+  function getTrialRemainingDays(trialState, nowMillis) {
+    const now = nowMillis != null ? Number(nowMillis) : Date.now();
+    if (!trialState || !trialState.hasRecord) return 0;
+    const diff = Number(trialState.endsAtMillis) - now;
+    if (diff <= 0) return 0;
+    return Math.max(1, Math.ceil(diff / 86400000));
+  }
+
+  function getTrialBannerText(trialState, nowMillis) {
+    const days = getTrialRemainingDays(trialState, nowMillis);
+    const unit = days === 1 ? 'día' : 'días';
+    return `Prueba Gratuita VIP Activa: te quedan ${days} ${unit}`;
+  }
+
+  function buildVipTrialInsertPayload(devId, uid, nowMillis) {
+    const now = nowMillis != null ? Number(nowMillis) : Date.now();
+    const end = now + VIP_TRIAL_DURATION_MILLIS;
+    const cleanUid = String(uid || '').trim();
+    const payload = {
+      device_id: String(devId || '').trim(),
+      fecha_inicio: new Date(now).toISOString(),
+      fecha_fin: new Date(end).toISOString()
+    };
+    if (cleanUid) {
+      payload.user_id = cleanUid;
+    }
+    return payload;
+  }
+
+  function buildSupabaseTrialFetchByDeviceRequest(config, devId) {
+    const cfg = normalizeCloudConfig(config);
+    return {
+      url: `${cfg.supabaseUrl}/rest/v1/pruebas_vip?device_id=eq.${encodeURIComponent(String(devId || '').trim())}&select=*`,
+      options: {
+        method: 'GET',
+        headers: {
+          apikey: cfg.supabaseAnonKey,
+          Authorization: `Bearer ${cfg.supabaseAnonKey}`,
+          Accept: 'application/json'
+        }
+      }
+    };
+  }
+
+  function buildSupabaseTrialFetchByUserRequest(config, uid) {
+    const cfg = normalizeCloudConfig(config);
+    return {
+      url: `${cfg.supabaseUrl}/rest/v1/pruebas_vip?user_id=eq.${encodeURIComponent(String(uid || '').trim())}&select=*`,
+      options: {
+        method: 'GET',
+        headers: {
+          apikey: cfg.supabaseAnonKey,
+          Authorization: `Bearer ${cfg.supabaseAnonKey}`,
+          Accept: 'application/json'
+        }
+      }
+    };
+  }
+
+  function buildSupabaseTrialCreateRequest(config, payload) {
+    const cfg = normalizeCloudConfig(config);
+    return {
+      url: `${cfg.supabaseUrl}/rest/v1/pruebas_vip`,
+      options: {
+        method: 'POST',
+        headers: {
+          Prefer: 'return=representation',
+          apikey: cfg.supabaseAnonKey,
+          Authorization: `Bearer ${cfg.supabaseAnonKey}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json'
+        },
+        body: JSON.stringify(payload)
+      }
+    };
+  }
+
+  function hasProAccess(vipLicense, betaEnabled, nowMillis, trialOverride) {
+    const tester = betaEnabled !== undefined ? Boolean(betaEnabled) : Boolean(testerBetaMode);
+    const trial = trialOverride !== undefined ? trialOverride : vipTrial;
+    return tester || isVipActive(vipLicense, nowMillis) || isVipTrialActive(trial, nowMillis);
+  }
+
+  function getVipStatusSummary(vipLicense, activeOrdersCount, nowMillis, betaEnabled, trialOverride) {
+    const now = nowMillis != null ? Number(nowMillis) : Date.now();
+    const trial = trialOverride !== undefined ? trialOverride : vipTrial;
     if (isVipActive(vipLicense, now)) {
       const lifetime = isLifetimeLicenseType(vipLicense.tipo);
       return {
         isVip: true,
+        isTrial: false,
         headline: 'TallerFix VIP Activo ✓',
         detail: lifetime
           ? 'Licencia De Por Vida'
@@ -1245,8 +1391,17 @@
     if (betaEnabled) {
       return {
         isVip: true,
+        isTrial: false,
         headline: 'TallerFix VIP Activo ✓',
         detail: 'Modo Tester Beta activo'
+      };
+    }
+    if (isVipTrialActive(trial, now)) {
+      return {
+        isVip: true,
+        isTrial: true,
+        headline: 'Prueba Gratuita VIP Activa ✓',
+        detail: getTrialBannerText(trial, now)
       };
     }
     const isExpiredMonthly =
@@ -1255,17 +1410,21 @@
       !isLifetimeLicenseType(vipLicense.tipo) &&
       vipLicense.fechaVencimientoMillis != null &&
       Number(vipLicense.fechaVencimientoMillis) <= now;
+    const isExpiredTrial = trial && trial.hasRecord && Number(trial.endsAtMillis) <= now;
     return {
       isVip: false,
+      isTrial: false,
       headline: 'Plan Gratuito',
       detail: isExpiredMonthly
         ? `Licencia mensual vencida el ${formatDate(vipLicense.fechaVencimientoMillis)}`
-        : `${Math.min(activeOrdersCount || 0, FREE_ACTIVE_ORDERS_LIMIT)}/${FREE_ACTIVE_ORDERS_LIMIT} órdenes activas gratis`
+        : isExpiredTrial
+          ? `Prueba gratuita de 15 días vencida · ${Math.min(activeOrdersCount || 0, FREE_ACTIVE_ORDERS_LIMIT)}/${FREE_ACTIVE_ORDERS_LIMIT} órdenes activas gratis`
+          : `${Math.min(activeOrdersCount || 0, FREE_ACTIVE_ORDERS_LIMIT)}/${FREE_ACTIVE_ORDERS_LIMIT} órdenes activas gratis`
     };
   }
 
-  function canCreateNewOrder(orders, vipLicense, nowMillis, betaEnabled) {
-    if (hasProAccess(vipLicense, betaEnabled, nowMillis)) return true;
+  function canCreateNewOrder(orders, vipLicense, nowMillis, betaEnabled, trialOverride) {
+    if (hasProAccess(vipLicense, betaEnabled, nowMillis, trialOverride)) return true;
     return countActiveOrders(orders) < FREE_ACTIVE_ORDERS_LIMIT;
   }
 
@@ -1480,6 +1639,61 @@
   function cashMovementSyncId(tallerId, type, timestampMillis, amount, description) {
     const cents = Math.round((Number(amount) || 0) * 100);
     return `${String(tallerId || DEFAULT_TALLER_ID).trim()}__${String(type || 'INGRESO_EXTRA').trim()}__${Number(timestampMillis) || 0}__${cents}__${syncSlug(description)}`;
+  }
+
+  function tarifarioSyncKey(name, category) {
+    return `${syncSlug(name)}|${syncSlug(category)}`;
+  }
+
+  function tarifarioSyncId(tallerId, name, category) {
+    return `${String(tallerId || DEFAULT_TALLER_ID).trim()}__${syncSlug(name)}__${syncSlug(category)}`;
+  }
+
+  function applyTarifarioPercentage(price, percent, roundToHundreds) {
+    const safeBase = Math.max(0, Number(price) || 0);
+    const pct = Number(percent) || 0;
+    const raw = Math.max(0, safeBase * (1 + pct / 100));
+    if (roundToHundreds) {
+      return Math.round(raw / 100) * 100;
+    }
+    return Math.round(raw * 100) / 100;
+  }
+
+  function applyBulkTarifarioPercentage(items, percent, roundToHundreds, nowMillis) {
+    const now = nowMillis != null ? Number(nowMillis) : Date.now();
+    return (Array.isArray(items) ? items : []).map((item) => ({
+      ...item,
+      price: applyTarifarioPercentage(item.price, percent, roundToHundreds),
+      updatedAtMillis: now
+    }));
+  }
+
+  function tarifarioToRemoteDto(item, tallerId, eliminado, overrideUpdatedAt, userId) {
+    const cleanTaller = String(tallerId || DEFAULT_TALLER_ID).trim() || DEFAULT_TALLER_ID;
+    const name = String(item.name || '').trim();
+    const category = String(item.category || 'General').trim() || 'General';
+    const dto = {
+      id: tarifarioSyncId(cleanTaller, name, category),
+      taller_id: cleanTaller,
+      nombre: name,
+      categoria: category,
+      precio: Math.max(0, Number(item.price) || 0),
+      updated_at_millis: overrideUpdatedAt != null ? Number(overrideUpdatedAt) : Number(item.updatedAtMillis) || Date.now(),
+      eliminado: Boolean(eliminado)
+    };
+    const cleanUid = String(userId || '').trim();
+    if (cleanUid) dto.user_id = cleanUid;
+    return dto;
+  }
+
+  function remoteDtoToTarifarioItem(dto, existingLocalId) {
+    return {
+      id: existingLocalId || Date.now() + Math.floor(Math.random() * 10000),
+      name: String(dto.nombre != null ? dto.nombre : dto.name || '').trim(),
+      category: String(dto.categoria != null ? dto.categoria : dto.category || 'General').trim() || 'General',
+      price: Math.max(0, Number(dto.precio != null ? dto.precio : dto.price) || 0),
+      updatedAtMillis: Number(dto.updated_at_millis != null ? dto.updated_at_millis : dto.updatedAtMillis) || Date.now()
+    };
   }
 
   function orderToRemoteDto(order, tallerId, eliminado, overrideUpdatedAt, userId) {
@@ -1955,14 +2169,58 @@
       }
     });
 
+    // 4. Merge Tarifario items
+    const remoteTarifario = Array.isArray(remoteSnapshot && remoteSnapshot.tarifario) ? remoteSnapshot.tarifario : [];
+    const localTarifario = Array.isArray(localState && localState.tarifario) ? localState.tarifario.map((t) => ({ ...t })) : [];
+    const tarifarioMap = new Map();
+    localTarifario.forEach((t) => {
+      const key = tarifarioSyncKey(t.name, t.category);
+      if (t.name) tarifarioMap.set(key, t);
+    });
+    const remoteTarifarioByKey = new Map();
+    remoteTarifario.forEach((dto) => {
+      const name = String(dto.nombre != null ? dto.nombre : dto.name || '').trim();
+      const cat = String(dto.categoria != null ? dto.categoria : dto.category || 'General').trim() || 'General';
+      if (name) remoteTarifarioByKey.set(tarifarioSyncKey(name, cat), dto);
+    });
+
+    remoteTarifarioByKey.forEach((remoteDto, key) => {
+      const local = tarifarioMap.get(key);
+      const remoteUpdated = Number(remoteDto.updated_at_millis != null ? remoteDto.updated_at_millis : remoteDto.updatedAtMillis) || 0;
+      const isDeleted = Boolean(remoteDto.eliminado || remoteDto.deleted);
+      if (isDeleted) {
+        if (local && remoteUpdated >= (Number(local.updatedAtMillis) || 0)) {
+          tarifarioMap.delete(key);
+        }
+      } else if (!local) {
+        tarifarioMap.set(key, remoteDtoToTarifarioItem(remoteDto));
+      } else if (remoteUpdated > (Number(local.updatedAtMillis) || 0)) {
+        tarifarioMap.set(key, remoteDtoToTarifarioItem(remoteDto, local.id));
+      }
+    });
+
+    const tarifarioToPushUp = [];
+    localTarifario.forEach((local) => {
+      if (!local.name) return;
+      const key = tarifarioSyncKey(local.name, local.category);
+      const remote = remoteTarifarioByKey.get(key);
+      const remoteUpdated = remote ? Number(remote.updated_at_millis || remote.updatedAtMillis) || 0 : 0;
+      const isDeleted = remote ? Boolean(remote.eliminado || remote.deleted) : false;
+      if (!remote || (isDeleted && (Number(local.updatedAtMillis) || 0) > remoteUpdated) || (!isDeleted && (Number(local.updatedAtMillis) || 0) > remoteUpdated)) {
+        tarifarioToPushUp.push(tarifarioToRemoteDto(local, cleanTaller, false, null, localState && localState.userId));
+      }
+    });
+
     return {
       orders: Array.from(orderMap.values()),
       spareParts: Array.from(partMap.values()),
       cashMovements: Array.from(movMap.values()),
+      tarifario: Array.from(tarifarioMap.values()),
       toPushUp: {
         ordenes: ordersToPushUp,
         repuestos: partsToPushUp,
-        caja_movimientos: movementsToPushUp
+        caja_movimientos: movementsToPushUp,
+        tarifario: tarifarioToPushUp
       }
     };
   }
@@ -2049,7 +2307,25 @@
     buildSupabaseReportsFetchRequest,
     buildUrgentReportWhatsAppUrl,
     TUTORIAL_STEPS,
-    WORKSHOP_TIPS
+    WORKSHOP_TIPS,
+    VIP_TRIAL_DURATION_DAYS,
+    VIP_TRIAL_DURATION_MILLIS,
+    TARIFARIO_CATEGORIES,
+    DEFAULT_TARIFARIO_ITEMS,
+    parseTrialState,
+    isVipTrialActive,
+    getTrialRemainingDays,
+    getTrialBannerText,
+    buildVipTrialInsertPayload,
+    buildSupabaseTrialFetchByDeviceRequest,
+    buildSupabaseTrialFetchByUserRequest,
+    buildSupabaseTrialCreateRequest,
+    tarifarioSyncKey,
+    tarifarioSyncId,
+    applyTarifarioPercentage,
+    applyBulkTarifarioPercentage,
+    tarifarioToRemoteDto,
+    remoteDtoToTarifarioItem
   };
 
   if (typeof module !== 'undefined' && module.exports) {
@@ -2078,6 +2354,7 @@
   let vipLicense = loadVipLicense();
   let deviceId = getOrCreateDeviceId();
   testerBetaMode = loadTesterBetaMode();
+  vipTrial = loadVipTrial();
   const cloudSyncRuntime = {
     isSyncing: false,
     statusType: 'idle', // 'idle' | 'syncing' | 'success' | 'error'
@@ -2116,8 +2393,9 @@
     dashboardSearch: '',
     tipIndex: dayOfYear % WORKSHOP_TIPS.length,
     tipCollapsed: tipCollapsedPref,
-    inventorySubTab: 'stock', // 'stock' | 'comparator'
+    inventorySubTab: 'stock', // 'stock' | 'tarifario' | 'comparator'
     inventorySearch: '',
+    tarifarioSearch: '',
     comparatorQuery: '',
     reportsSubTab: 'monthly', // 'monthly' | 'cash'
     reportYear: nowDate.getFullYear(),
@@ -2144,6 +2422,7 @@
       },
       orders: [],
       spareParts: [],
+      tarifario: DEFAULT_TARIFARIO_ITEMS.map((t) => ({ ...t })),
       workshopTags: DEFAULT_TAGS.map((t) => ({ ...t })),
       cashMovements: [],
       guideProgress: {}
@@ -2162,6 +2441,9 @@
         },
         orders: Array.isArray(parsed.orders) ? parsed.orders : [],
         spareParts: Array.isArray(parsed.spareParts) ? parsed.spareParts : [],
+        tarifario: Array.isArray(parsed.tarifario)
+          ? parsed.tarifario
+          : DEFAULT_TARIFARIO_ITEMS.map((t) => ({ ...t })),
         workshopTags:
           Array.isArray(parsed.workshopTags) && parsed.workshopTags.length > 0
             ? parsed.workshopTags
@@ -2259,6 +2541,85 @@
     }
   }
 
+  function loadVipTrial() {
+    try {
+      const raw = localStorage.getItem(VIP_TRIAL_STORAGE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return parsed && parsed.hasRecord ? parsed : null;
+    } catch (_e) {
+      return null;
+    }
+  }
+
+  function saveVipTrial(trialState) {
+    vipTrial = trialState && trialState.hasRecord ? { ...trialState } : null;
+    try {
+      if (vipTrial) localStorage.setItem(VIP_TRIAL_STORAGE_KEY, JSON.stringify(vipTrial));
+      else localStorage.removeItem(VIP_TRIAL_STORAGE_KEY);
+    } catch (_e) {
+      // Ignore storage errors
+    }
+  }
+
+  async function ensureOrCheckFreeTrial() {
+    if (isVipActive(vipLicense)) return vipTrial;
+    if (validateCloudConfig(cloudConfig)) return vipTrial;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return vipTrial;
+
+    deviceId = getOrCreateDeviceId();
+    const uid = isAuthLoggedIn(authSession) ? authSession.userId : '';
+
+    try {
+      const byDeviceReq = buildSupabaseTrialFetchByDeviceRequest(cloudConfig, deviceId);
+      const byDeviceResp = await fetch(byDeviceReq.url, byDeviceReq.options);
+      if (!byDeviceResp.ok) {
+        return vipTrial;
+      }
+      let rows = await byDeviceResp.json();
+      let existingRow = Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
+
+      if (!existingRow && uid) {
+        const byUserReq = buildSupabaseTrialFetchByUserRequest(cloudConfig, uid);
+        const byUserResp = await fetch(byUserReq.url, byUserReq.options);
+        if (byUserResp.ok) {
+          const userRows = await byUserResp.json();
+          if (Array.isArray(userRows) && userRows.length > 0) {
+            existingRow = userRows[0];
+          }
+        }
+      }
+
+      if (existingRow) {
+        const parsed = parseTrialState(existingRow, Date.now());
+        if (parsed) saveVipTrial(parsed);
+        return vipTrial;
+      }
+
+      const payload = buildVipTrialInsertPayload(deviceId, uid, Date.now());
+      const createReq = buildSupabaseTrialCreateRequest(cloudConfig, payload);
+      const createResp = await fetch(createReq.url, createReq.options);
+      if (createResp.ok) {
+        const createdRows = await createResp.json().catch(() => []);
+        const row = Array.isArray(createdRows) && createdRows.length > 0 ? createdRows[0] : payload;
+        const parsed = parseTrialState(row, Date.now());
+        if (parsed) saveVipTrial(parsed);
+      } else if (createResp.status === 409) {
+        const reFetch = await fetch(byDeviceReq.url, byDeviceReq.options);
+        if (reFetch.ok) {
+          const retryRows = await reFetch.json();
+          if (Array.isArray(retryRows) && retryRows.length > 0) {
+            const parsed = parseTrialState(retryRows[0], Date.now());
+            if (parsed) saveVipTrial(parsed);
+          }
+        }
+      }
+    } catch (_e) {
+      // Preserve local vipTrial offline without resetting
+    }
+    return vipTrial;
+  }
+
   async function parseSupabaseErrorResponse(resp, table) {
     let detail = '';
     try {
@@ -2336,7 +2697,7 @@
     if (!hasProAccess(vipLicense)) return;
     if (validateCloudConfig(cloudConfig)) return;
     if (!cloudConfig.pending || typeof cloudConfig.pending !== 'object') {
-      cloudConfig.pending = { ordenes: {}, repuestos: {}, caja_movimientos: {} };
+      cloudConfig.pending = { ordenes: {}, repuestos: {}, caja_movimientos: {}, tarifario: {} };
     }
     if (!cloudConfig.pending[table]) cloudConfig.pending[table] = {};
     cloudConfig.pending[table][dto.id] = dto;
@@ -2387,6 +2748,19 @@
       uid
     );
     enqueueAndPushSync('caja_movimientos', dto);
+  }
+
+  function scheduleTarifarioSync(item, eliminado) {
+    if (!item || !item.name) return;
+    const uid = isAuthLoggedIn(authSession) ? authSession.userId : '';
+    const dto = tarifarioToRemoteDto(
+      item,
+      cloudConfig.tallerId,
+      Boolean(eliminado),
+      eliminado ? Date.now() : item.updatedAtMillis,
+      uid
+    );
+    enqueueAndPushSync('tarifario', dto);
   }
 
   async function restoreVipFromSupabaseForSession(session) {
@@ -2448,8 +2822,8 @@
     if (manual && ui.activeTab === 'settings') render();
 
     try {
-      const tables = ['ordenes', 'repuestos', 'caja_movimientos'];
-      for (const table of tables) {
+      const coreTables = ['ordenes', 'repuestos', 'caja_movimientos'];
+      for (const table of coreTables) {
         const queuedObj = (cloudConfig.pending && cloudConfig.pending[table]) || {};
         const rows = Object.values(queuedObj);
         if (rows.length > 0) {
@@ -2461,23 +2835,34 @@
           saveCloudConfig();
         }
       }
+      const queuedTarifario = Object.values((cloudConfig.pending && cloudConfig.pending.tarifario) || {});
+      if (queuedTarifario.length > 0) {
+        const pushTarRes = await upsertRowsToSupabase('tarifario', queuedTarifario);
+        if (pushTarRes.ok) {
+          cloudConfig.pending.tarifario = {};
+          saveCloudConfig();
+        }
+      }
 
-      const [ordersRes, partsRes, movsRes] = await Promise.all([
+      const [ordersRes, partsRes, movsRes, tarifarioRes] = await Promise.all([
         fetchRowsFromSupabase('ordenes'),
         fetchRowsFromSupabase('repuestos'),
-        fetchRowsFromSupabase('caja_movimientos')
+        fetchRowsFromSupabase('caja_movimientos'),
+        fetchRowsFromSupabase('tarifario')
       ]);
       if (!ordersRes.ok) throw new Error(ordersRes.error);
       if (!partsRes.ok) throw new Error(partsRes.error);
       if (!movsRes.ok) throw new Error(movsRes.error);
 
+      const tarifarioAvailable = tarifarioRes.ok;
       const currentUid = isAuthLoggedIn(authSession) ? authSession.userId : '';
       const merged = mergeRemoteDataIntoLocalState(
         { ...state, userId: currentUid },
         {
           ordenes: ordersRes.data,
           repuestos: partsRes.data,
-          caja_movimientos: movsRes.data
+          caja_movimientos: movsRes.data,
+          tarifario: tarifarioAvailable ? tarifarioRes.data : []
         },
         cloudConfig.tallerId
       );
@@ -2485,14 +2870,20 @@
       state.orders = merged.orders;
       state.spareParts = merged.spareParts;
       state.cashMovements = merged.cashMovements;
+      if (tarifarioAvailable) {
+        state.tarifario = merged.tarifario;
+      }
       saveState();
 
-      for (const table of tables) {
+      for (const table of coreTables) {
         const upRows = merged.toPushUp[table] || [];
         if (upRows.length > 0) {
           const resUp = await upsertRowsToSupabase(table, upRows);
           if (!resUp.ok) throw new Error(resUp.error);
         }
+      }
+      if (tarifarioAvailable && merged.toPushUp.tarifario && merged.toPushUp.tarifario.length > 0) {
+        await upsertRowsToSupabase('tarifario', merged.toPushUp.tarifario);
       }
 
       const now = Date.now();
@@ -2558,10 +2949,17 @@
       };
       saveAuthSession(nextSession);
 
-      // Restore linked VIP license + recover orders/parts/cashflow from cloud
+      // Restore linked VIP license, check anti-reset 15d trial if unpaid, and recover cloud data
       const restoredVip = await restoreVipFromSupabaseForSession(nextSession);
+      if (!restoredVip) {
+        await ensureOrCheckFreeTrial();
+      }
       const synced = await syncWithSupabase({ manual: false, requireVip: false });
-      const vipLabel = restoredVip ? ' · Licencia VIP restaurada ✓' : '';
+      const vipLabel = restoredVip
+        ? ' · Licencia VIP restaurada ✓'
+        : isVipTrialActive(vipTrial)
+          ? ` · ${getTrialBannerText(vipTrial)}`
+          : '';
       const syncLabel = synced ? ' · Datos recuperados ✓' : '';
       return {
         ok: true,
@@ -2674,12 +3072,24 @@
               ${vipActive && vipLicense && vipLicense.codigo ? `<div class="muted mono">Código: ${escapeHtml(vipLicense.codigo)}</div>` : ''}
             </div>
 
+            ${
+              !isVipActive(vipLicense) && isVipTrialActive(vipTrial)
+                ? `<div class="trial-active-banner" id="vip-modal-trial-banner">
+                     🎁 <span>${escapeHtml(getTrialBannerText(vipTrial))}</span>
+                   </div>`
+                : !isVipActive(vipLicense) && vipTrial && vipTrial.hasRecord
+                  ? `<div class="trial-expired-banner" id="vip-modal-trial-expired-banner">
+                       ⏳ <span>Tu prueba gratuita de 15 días finalizó. Activa una licencia para mantener TallerFix PRO.</span>
+                     </div>`
+                  : ''
+            }
+
             <div class="card-subtle stack" style="gap:6px;text-align:left;">
               <div class="form-label">¿Qué desbloquea TallerFix PRO / VIP?</div>
               <div style="font-size:0.86rem;">✓ Órdenes activas ilimitadas (Plan Gratuito: hasta 15)</div>
               <div style="font-size:0.86rem;">✓ Reportes Mensuales, Rankings y exportación PDF</div>
               <div style="font-size:0.86rem;">✓ Control de Caja, Ingresos Extra y Gastos</div>
-              <div style="font-size:0.86rem;">✓ Comparador Web de Repuestos multi-proveedor</div>
+              <div style="font-size:0.86rem;">✓ Comparador Web de Repuestos y Tarifario en la Nube</div>
               <div style="font-size:0.86rem;">✓ Sincronización automática multi-dispositivo en Supabase</div>
             </div>
 
@@ -2895,7 +3305,25 @@
     }, 3200);
   }
 
+  let modalCleanupFn = null;
+
+  function setModalCleanup(fn) {
+    modalCleanupFn = typeof fn === 'function' ? fn : null;
+  }
+
+  function runModalCleanup() {
+    if (typeof modalCleanupFn === 'function') {
+      try {
+        modalCleanupFn();
+      } catch (_e) {
+        // Ignore cleanup errors
+      }
+    }
+    modalCleanupFn = null;
+  }
+
   function openModal(title, htmlContent, onMount) {
+    runModalCleanup();
     const backdrop = document.getElementById('modal-root');
     document.getElementById('modal-title').textContent = title;
     const body = document.getElementById('modal-body');
@@ -2905,6 +3333,7 @@
   }
 
   function closeModal() {
+    runModalCleanup();
     const backdrop = document.getElementById('modal-root');
     backdrop.classList.add('hidden');
     document.getElementById('modal-body').innerHTML = '';
@@ -3022,12 +3451,19 @@
 
     const titles = {
       orders: [workshop, 'Órdenes de reparación y entregas'],
-      inventory: ['Inventario', ui.inventorySubTab === 'comparator' ? 'Comparador web de repuestos' : 'Stock de repuestos y costo unitario'],
+      inventory: [
+        'Inventario y Precios',
+        ui.inventorySubTab === 'tarifario'
+          ? 'Tarifario / Lista de precios de reparaciones'
+          : ui.inventorySubTab === 'comparator'
+            ? 'Comparador web de repuestos'
+            : 'Stock de repuestos y costo unitario'
+      ],
       reports: [
         ui.reportsSubTab === 'cash' ? 'Caja y Gastos' : 'Reportes Mensuales',
         ui.reportsSubTab === 'cash' ? 'Ingresos extra, gastos y saldo real' : 'Facturación, ganancia neta y Top 5'
       ],
-      guides: ['Asistente Técnico', '16 guías de diagnóstico 100% offline'],
+      guides: ['Asistente Técnico', '16 guías offline y Tests de Hardware'],
       settings: ['Ajustes y Respaldo', 'Cuenta, VIP, tutorial y respaldo .json']
     };
     const [t, s] = titles[ui.activeTab] || [workshop, 'Panel del taller'];
@@ -3516,7 +3952,10 @@
         </div>
 
         <div class="card stack">
-          <h2 class="section-title">2. Presupuesto, Repuesto y Pago</h2>
+          <div class="card-header-row">
+            <h2 class="section-title">2. Presupuesto, Repuesto y Pago</h2>
+            <button type="button" class="btn btn-outline-primary btn-compact" id="form-pick-tarifario-btn">📋 Elegir del Tarifario</button>
+          </div>
           <div class="form-group">
             <label class="form-label" for="f-spare-part">Usar repuesto del inventario (opcional)</label>
             <select id="f-spare-part" class="select">
@@ -3710,6 +4149,28 @@
     if (ownershipCb) {
       ownershipCb.addEventListener('change', (e) => {
         d.ownershipDeclared = Boolean(e.target.checked);
+      });
+    }
+
+    const pickTarifarioBtn = document.getElementById('form-pick-tarifario-btn');
+    if (pickTarifarioBtn) {
+      pickTarifarioBtn.addEventListener('click', () => {
+        openTarifarioPickerModal((item) => {
+          d.estimatedBudget = String(item.price);
+          const budgetInput = document.getElementById('f-budget');
+          if (budgetInput) budgetInput.value = d.estimatedBudget;
+
+          const curIssue = String(d.reportedIssue || '').trim();
+          if (!curIssue) {
+            d.reportedIssue = item.name;
+          } else if (!curIssue.toLowerCase().includes(item.name.toLowerCase())) {
+            d.reportedIssue = `${curIssue} · ${item.name}`;
+          }
+          const issueInput = document.getElementById('f-reported-issue');
+          if (issueInput) issueInput.value = d.reportedIssue;
+          refreshMoneySummary();
+          showToast(`Servicio aplicado: ${item.name}`, 'success');
+        });
       });
     }
 
@@ -3967,9 +4428,10 @@
           }
 
           <div class="grid-2">
-            <button type="button" class="btn btn-outline-primary" id="detail-new-for-client-btn">👤 Nueva orden ${canCreateNewOrder(state.orders, vipLicense, Date.now(), testerBetaMode) ? '' : '<span class="badge-pro" style="margin-left:4px;">PRO</span>'}</button>
+            <button type="button" class="btn btn-outline-primary" id="detail-pick-tarifario-btn">📋 Elegir del Tarifario</button>
             <button type="button" class="btn btn-outline" id="detail-print-label-btn">🏷️ Etiqueta / Imprimir</button>
           </div>
+          <button type="button" class="btn btn-outline-primary btn-full" id="detail-new-for-client-btn">👤 Nueva orden para este cliente ${canCreateNewOrder(state.orders, vipLicense, Date.now(), testerBetaMode) ? '' : '<span class="badge-pro" style="margin-left:4px;">PRO</span>'}</button>
         </div>
 
         <div class="card stack">
@@ -4091,6 +4553,27 @@
       ui.selectedOrderId = null;
       render();
     });
+
+    const detailPickTarifarioBtn = document.getElementById('detail-pick-tarifario-btn');
+    if (detailPickTarifarioBtn) {
+      detailPickTarifarioBtn.addEventListener('click', () => {
+        openTarifarioPickerModal((item) => {
+          order.estimatedBudget = Math.max(0, Number(item.price) || 0);
+          const noteLine = `Servicio tarifado: ${item.name} (${formatCurrency(order.estimatedBudget, cur)})`;
+          const curNotes = String(order.repairNotes || '').trim();
+          if (!curNotes) {
+            order.repairNotes = noteLine;
+          } else if (!curNotes.toLowerCase().includes(item.name.toLowerCase())) {
+            order.repairNotes = `${curNotes}\n${noteLine}`;
+          }
+          order.updatedAtMillis = Date.now();
+          saveState();
+          scheduleOrderSync(order, false);
+          showToast(`Presupuesto actualizado: ${item.name}`, 'success');
+          render();
+        });
+      });
+    }
 
     document.getElementById('detail-new-for-client-btn').addEventListener('click', () => startNewOrder(order));
 
@@ -4223,7 +4706,74 @@
     });
   }
 
-  // ==================== Screen: Inventory & Web Comparator ====================
+  // ==================== Tarifario Picker & Screen: Inventory / Tarifario / Web Comparator ====================
+  function openTarifarioPickerModal(onPick) {
+    const cur = state.settings.currency;
+    let pickerSearch = '';
+
+    function renderPickerBody(bodyEl) {
+      const q = pickerSearch.trim().toLowerCase();
+      const items = (state.tarifario || []).filter(
+        (it) => !q || it.name.toLowerCase().includes(q) || it.category.toLowerCase().includes(q)
+      );
+      bodyEl.innerHTML = `
+        <div class="stack">
+          <input type="search" id="tarifario-picker-search" class="input" placeholder="Buscar servicio (ej. pin, módulo, batería...)" value="${escapeHtml(pickerSearch)}" />
+          ${
+            items.length === 0
+              ? '<div class="muted" style="text-align:center;padding:18px 0;">No hay servicios que coincidan con tu búsqueda.</div>'
+              : `<div class="stack" style="gap:8px;max-height:360px;overflow-y:auto;">
+                   ${items
+                     .map(
+                       (it) => `
+                     <button type="button" class="autocomplete-item" data-pick-tarifario-id="${it.id}">
+                       <div style="text-align:left;">
+                         <div style="font-weight:800;color:var(--ink);">${escapeHtml(it.name)}</div>
+                         <div class="muted" style="font-size:0.78rem;">${escapeHtml(it.category)}</div>
+                       </div>
+                       <strong class="tarifario-price mono">${formatCurrency(it.price, cur)}</strong>
+                     </button>
+                   `
+                     )
+                     .join('')}
+                 </div>`
+          }
+          <button type="button" class="btn btn-outline" id="tarifario-picker-close">Cerrar</button>
+        </div>
+      `;
+
+      const searchEl = document.getElementById('tarifario-picker-search');
+      if (searchEl) {
+        searchEl.addEventListener('input', (e) => {
+          pickerSearch = e.target.value;
+          const pos = e.target.selectionStart;
+          renderPickerBody(bodyEl);
+          const ref = document.getElementById('tarifario-picker-search');
+          if (ref) {
+            ref.focus();
+            if (pos != null) ref.setSelectionRange(pos, pos);
+          }
+        });
+      }
+
+      const closeBtn = document.getElementById('tarifario-picker-close');
+      if (closeBtn) closeBtn.addEventListener('click', closeModal);
+
+      bodyEl.querySelectorAll('[data-pick-tarifario-id]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const id = Number(btn.getAttribute('data-pick-tarifario-id'));
+          const picked = (state.tarifario || []).find((x) => x.id === id);
+          closeModal();
+          if (picked && typeof onPick === 'function') onPick(picked);
+        });
+      });
+    }
+
+    openModal('Elegir servicio del Tarifario', '<div id="tarifario-picker-shell"></div>', (bodyEl) => {
+      renderPickerBody(bodyEl);
+    });
+  }
+
   function renderInventory(container) {
     const q = ui.inventorySearch.trim().toLowerCase();
     const cur = state.settings.currency;
@@ -4232,13 +4782,20 @@
       .filter((p) => !q || p.name.toLowerCase().includes(q) || p.compatibleModel.toLowerCase().includes(q))
       .sort((a, b) => a.stockQuantity - b.stockQuantity || a.name.localeCompare(b.name));
 
+    const tq = ui.tarifarioSearch.trim().toLowerCase();
+    const tarifarioList = Array.isArray(state.tarifario) ? state.tarifario : [];
+    const filteredTarifario = [...tarifarioList]
+      .filter((t) => !tq || t.name.toLowerCase().includes(tq) || t.category.toLowerCase().includes(tq))
+      .sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name));
+
     const lowCount = state.spareParts.filter((p) => p.stockQuantity <= 1).length;
     const compQuery = ui.comparatorQuery.trim();
 
     container.innerHTML = `
       <div class="stack">
-        <div class="segmented" style="width:100%;display:grid;grid-template-columns:1fr 1fr;">
-          <button type="button" class="segmented-btn ${ui.inventorySubTab !== 'comparator' ? 'active' : ''}" data-inv-tab="stock">📦 Stock Local (${state.spareParts.length})</button>
+        <div class="segmented" style="width:100%;display:grid;grid-template-columns:1fr 1fr 1fr;">
+          <button type="button" class="segmented-btn ${ui.inventorySubTab === 'stock' ? 'active' : ''}" data-inv-tab="stock">📦 Stock Local (${state.spareParts.length})</button>
+          <button type="button" class="segmented-btn ${ui.inventorySubTab === 'tarifario' ? 'active' : ''}" data-inv-tab="tarifario">💲 Tarifario (${tarifarioList.length})</button>
           <button type="button" class="segmented-btn ${ui.inventorySubTab === 'comparator' ? 'active' : ''}" data-inv-tab="comparator" style="display:inline-flex;align-items:center;justify-content:center;gap:6px;">
             🔎 Comparador Web ${!vipActive ? '<span class="badge-pro">PRO</span>' : ''}
           </button>
@@ -4288,7 +4845,52 @@
               ).join('')}
             </div>
           `
-            : `
+            : ui.inventorySubTab === 'tarifario'
+              ? `
+            <div class="card stack">
+              <div class="card-header-row">
+                <div>
+                  <div class="section-title">Tarifario / Lista de Precios (${tarifarioList.length})</div>
+                  <div class="muted">Precios de referencia modificables para mano de obra y reparaciones.</div>
+                </div>
+                ${vipActive ? '<span class="badge badge-listo">Sync VIP</span>' : '<span class="badge badge-recibido">Local</span>'}
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-primary" id="tarifario-add-btn" style="flex:1;">+ Nuevo servicio</button>
+                <button type="button" class="btn btn-outline-primary" id="tarifario-bulk-btn" style="flex:1;">📈 Ajustar %</button>
+              </div>
+            </div>
+
+            <input type="search" id="tarifario-search" class="input" placeholder="Buscar servicio o categoría (ej. Pantalla, Carga, Software...)" value="${escapeHtml(ui.tarifarioSearch)}" />
+
+            ${
+              filteredTarifario.length === 0
+                ? `<div class="card" style="text-align:center;padding:28px;">
+                     <div class="section-title">Sin servicios en el tarifario</div>
+                     <p class="muted">Agrega tus precios de reparación para seleccionarlos directo al crear órdenes.</p>
+                   </div>`
+                : filteredTarifario
+                    .map(
+                      (item) => `
+                    <div class="card">
+                      <div class="card-header-row">
+                        <div>
+                          <div style="font-weight:800;font-size:1rem;">${escapeHtml(item.name)}</div>
+                          <span class="tarifario-cat-badge">${escapeHtml(item.category)}</span>
+                        </div>
+                        <div class="tarifario-price mono">${formatCurrency(item.price, cur)}</div>
+                      </div>
+                      <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;">
+                        <button type="button" class="btn btn-outline-primary btn-compact" data-tarifario-edit="${item.id}">✏️ Editar</button>
+                        <button type="button" class="btn btn-outline-danger btn-compact" data-tarifario-del="${item.id}">🗑️ Eliminar</button>
+                      </div>
+                    </div>
+                  `
+                    )
+                    .join('')
+            }
+          `
+              : `
         <div class="card card-header-row">
           <div>
             <div class="section-title">Stock de Repuestos (${state.spareParts.length})</div>
@@ -4371,6 +4973,156 @@
           window.open(target, '_blank', 'noopener,noreferrer');
         });
       }
+      return;
+    }
+
+    if (ui.inventorySubTab === 'tarifario') {
+      const tarSearch = document.getElementById('tarifario-search');
+      if (tarSearch) {
+        tarSearch.addEventListener('input', (e) => {
+          ui.tarifarioSearch = e.target.value;
+          const pos = e.target.selectionStart;
+          renderInventory(container);
+          const ref = document.getElementById('tarifario-search');
+          if (ref) {
+            ref.focus();
+            if (pos != null) ref.setSelectionRange(pos, pos);
+          }
+        });
+      }
+
+      function openTarifarioItemModal(existing) {
+        openModal(
+          existing ? 'Editar servicio del tarifario' : 'Nuevo servicio en tarifario',
+          `<form id="tarifario-item-form" class="stack">
+            <div class="form-group">
+              <label class="form-label" for="ti-name">Nombre del servicio *</label>
+              <input id="ti-name" class="input" required placeholder="Ej. Cambio de módulo OLED" value="${escapeHtml(existing ? existing.name : '')}" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="ti-category">Categoría</label>
+              <select id="ti-category" class="select">
+                ${TARIFARIO_CATEGORIES.map(
+                  (c) => `<option value="${escapeHtml(c)}" ${(existing ? existing.category : 'General') === c ? 'selected' : ''}>${escapeHtml(c)}</option>`
+                ).join('')}
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="ti-price">Precio sugerido (${cur}) *</label>
+              <input id="ti-price" class="input" type="number" step="0.01" min="0" required placeholder="0.00" value="${existing ? existing.price : ''}" />
+            </div>
+            <button type="submit" class="btn btn-primary btn-full">Guardar servicio</button>
+          </form>`,
+          () => {
+            document.getElementById('tarifario-item-form').addEventListener('submit', (e) => {
+              e.preventDefault();
+              const name = document.getElementById('ti-name').value.trim();
+              const category = document.getElementById('ti-category').value || 'General';
+              const price = Math.max(0, parseFloat(document.getElementById('ti-price').value) || 0);
+              if (!name) return;
+              const now = Date.now();
+              if (!Array.isArray(state.tarifario)) state.tarifario = [];
+              if (existing) {
+                const prevSnapshot = { ...existing };
+                const keyChanged =
+                  tarifarioSyncKey(existing.name, existing.category) !== tarifarioSyncKey(name, category);
+                existing.name = name;
+                existing.category = category;
+                existing.price = price;
+                existing.updatedAtMillis = now;
+                saveState();
+                if (keyChanged) scheduleTarifarioSync(prevSnapshot, true);
+                scheduleTarifarioSync(existing, false);
+              } else {
+                const newItem = { id: now, name, category, price, updatedAtMillis: now };
+                state.tarifario.push(newItem);
+                saveState();
+                scheduleTarifarioSync(newItem, false);
+              }
+              closeModal();
+              showToast('Servicio guardado en tarifario.', 'success');
+              render();
+            });
+          }
+        );
+      }
+
+      function openTarifarioBulkPercentModal() {
+        const sampleBase = tarifarioList.length > 0 ? tarifarioList[0].price : 15000;
+        openModal(
+          'Ajustar precios por porcentaje',
+          `<form id="tarifario-bulk-form" class="stack">
+            <p class="muted" style="margin:0;">
+              Aplica un aumento (+) o descuento (-) porcentual a todos los servicios del tarifario (${tarifarioList.length}).
+            </p>
+            <div class="form-group">
+              <label class="form-label" for="tb-percent">Porcentaje (+X o -X)</label>
+              <input id="tb-percent" class="input mono" type="number" step="0.1" value="15" required placeholder="Ej. 15 o -10" />
+            </div>
+            <label class="admin-toggle-row" for="tb-round-hundreds">
+              <div>
+                <div style="font-weight:800;font-size:0.9rem;">Redondear a centenas</div>
+                <div class="muted" style="font-size:0.78rem;">Ej. ${formatCurrency(18430, cur)} → ${formatCurrency(18400, cur)}</div>
+              </div>
+              <input type="checkbox" id="tb-round-hundreds" checked />
+            </label>
+            <div class="card-subtle muted" id="tb-preview-box">
+              Ejemplo (${formatCurrency(sampleBase, cur)}): <strong class="mono">${formatCurrency(applyTarifarioPercentage(sampleBase, 15, true), cur)}</strong>
+            </div>
+            <button type="submit" class="btn btn-primary btn-full">Aplicar ajuste a todo el tarifario</button>
+          </form>`,
+          () => {
+            const pctIn = document.getElementById('tb-percent');
+            const roundCb = document.getElementById('tb-round-hundreds');
+            const prevBox = document.getElementById('tb-preview-box');
+            const updatePreview = () => {
+              const pct = parseFloat(pctIn ? pctIn.value : 0) || 0;
+              const round = Boolean(roundCb && roundCb.checked);
+              if (prevBox) {
+                prevBox.innerHTML = `Ejemplo (${formatCurrency(sampleBase, cur)}): <strong class="mono">${formatCurrency(applyTarifarioPercentage(sampleBase, pct, round), cur)}</strong>`;
+              }
+            };
+            if (pctIn) pctIn.addEventListener('input', updatePreview);
+            if (roundCb) roundCb.addEventListener('change', updatePreview);
+
+            document.getElementById('tarifario-bulk-form').addEventListener('submit', (e) => {
+              e.preventDefault();
+              const pct = parseFloat(pctIn ? pctIn.value : 0) || 0;
+              const round = Boolean(roundCb && roundCb.checked);
+              const now = Date.now();
+              state.tarifario = applyBulkTarifarioPercentage(state.tarifario, pct, round, now);
+              saveState();
+              state.tarifario.forEach((item) => scheduleTarifarioSync(item, false));
+              closeModal();
+              showToast(`Tarifario ajustado (${pct >= 0 ? '+' : ''}${pct}%).`, 'success');
+              render();
+            });
+          }
+        );
+      }
+
+      const addTarBtn = document.getElementById('tarifario-add-btn');
+      if (addTarBtn) addTarBtn.addEventListener('click', () => openTarifarioItemModal(null));
+      const bulkBtn = document.getElementById('tarifario-bulk-btn');
+      if (bulkBtn) bulkBtn.addEventListener('click', openTarifarioBulkPercentModal);
+
+      container.querySelectorAll('[data-tarifario-edit]').forEach((b) =>
+        b.addEventListener('click', () => {
+          const item = (state.tarifario || []).find((x) => x.id === Number(b.getAttribute('data-tarifario-edit')));
+          if (item) openTarifarioItemModal(item);
+        })
+      );
+      container.querySelectorAll('[data-tarifario-del]').forEach((b) =>
+        b.addEventListener('click', () => {
+          const id = Number(b.getAttribute('data-tarifario-del'));
+          const deletedItem = (state.tarifario || []).find((x) => x.id === id);
+          state.tarifario = (state.tarifario || []).filter((x) => x.id !== id);
+          saveState();
+          if (deletedItem) scheduleTarifarioSync(deletedItem, true);
+          showToast('Servicio eliminado del tarifario.');
+          renderInventory(container);
+        })
+      );
       return;
     }
 
@@ -4930,6 +5682,290 @@
     `;
   }
 
+  function launchPixelHardwareTestOverlay() {
+    const colors = [
+      { label: 'Rojo', hex: '#EF4444', darkText: false },
+      { label: 'Verde', hex: '#22C55E', darkText: true },
+      { label: 'Azul', hex: '#3B82F6', darkText: false },
+      { label: 'Blanco', hex: '#FFFFFF', darkText: true },
+      { label: 'Negro', hex: '#0F172A', darkText: false }
+    ];
+    let idx = 0;
+    const overlay = document.createElement('div');
+    overlay.className = 'hw-fullscreen-overlay';
+    overlay.setAttribute('id', 'hw-pixel-overlay');
+
+    function draw() {
+      const c = colors[idx % colors.length];
+      overlay.style.backgroundColor = c.hex;
+      overlay.innerHTML = `
+        <div class="hw-pixel-topbar">
+          <span>Color ${idx + 1}/${colors.length}: <strong>${c.label}</strong> · Toca la pantalla para cambiar</span>
+          <button type="button" class="btn btn-outline btn-compact" id="hw-pixel-exit-btn" style="background:rgba(255,255,255,0.92);color:#0F172A;">Salir ✕</button>
+        </div>
+      `;
+      const exitBtn = document.getElementById('hw-pixel-exit-btn');
+      if (exitBtn) {
+        exitBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          overlay.remove();
+        });
+      }
+    }
+
+    overlay.addEventListener('click', () => {
+      idx = (idx + 1) % colors.length;
+      draw();
+    });
+
+    document.body.appendChild(overlay);
+    draw();
+  }
+
+  function launchTouchGridHardwareTestOverlay() {
+    const totalCells = 60;
+    const touched = new Set();
+    const overlay = document.createElement('div');
+    overlay.className = 'hw-fullscreen-overlay';
+    overlay.style.backgroundColor = '#0F172A';
+    overlay.innerHTML = `
+      <div class="hw-touch-hud">
+        <span id="hw-touch-counter">Táctil: 0 / ${totalCells} zonas</span>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="btn btn-outline btn-compact" id="hw-touch-clear-btn" style="background:rgba(255,255,255,0.92);color:#0F172A;">Limpiar</button>
+          <button type="button" class="btn btn-danger btn-compact" id="hw-touch-exit-btn">Salir ✕</button>
+        </div>
+      </div>
+      <div class="hw-touch-grid" id="hw-touch-grid">
+        ${Array.from({ length: totalCells }, (_, i) => `<div class="hw-touch-cell" data-cell="${i}"></div>`).join('')}
+      </div>
+    `;
+    document.body.appendChild(overlay);
+
+    const grid = document.getElementById('hw-touch-grid');
+    const counter = document.getElementById('hw-touch-counter');
+    let pointerDown = false;
+
+    function markCellAt(clientX, clientY) {
+      const el = document.elementFromPoint(clientX, clientY);
+      if (!el || !el.classList || !el.classList.contains('hw-touch-cell')) return;
+      const cellIdx = el.getAttribute('data-cell');
+      if (!touched.has(cellIdx)) {
+        touched.add(cellIdx);
+        el.classList.add('is-touched');
+        if (counter) {
+          counter.textContent = touched.size === totalCells
+            ? `✓ ¡Táctil completo (${totalCells}/${totalCells})!`
+            : `Táctil: ${touched.size} / ${totalCells} zonas`;
+        }
+      }
+    }
+
+    grid.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      pointerDown = true;
+      markCellAt(e.clientX, e.clientY);
+    });
+    grid.addEventListener('pointermove', (e) => {
+      if (!pointerDown) return;
+      markCellAt(e.clientX, e.clientY);
+    });
+    window.addEventListener('pointerup', () => { pointerDown = false; });
+    grid.addEventListener('touchmove', (e) => {
+      e.preventDefault();
+      if (e.touches && e.touches[0]) {
+        markCellAt(e.touches[0].clientX, e.touches[0].clientY);
+      }
+    }, { passive: false });
+
+    document.getElementById('hw-touch-clear-btn').addEventListener('click', () => {
+      touched.clear();
+      grid.querySelectorAll('.hw-touch-cell').forEach((c) => c.classList.remove('is-touched'));
+      if (counter) counter.textContent = `Táctil: 0 / ${totalCells} zonas`;
+    });
+    document.getElementById('hw-touch-exit-btn').addEventListener('click', () => {
+      overlay.remove();
+    });
+  }
+
+  function openHardwareTestHubModal() {
+    let toneCtx = null;
+    let toneOsc = null;
+    let micCtx = null;
+    let micStream = null;
+    let micRaf = 0;
+
+    function stopTone() {
+      if (toneOsc) {
+        try { toneOsc.stop(); } catch (_e) {}
+        try { toneOsc.disconnect(); } catch (_e) {}
+        toneOsc = null;
+      }
+      if (toneCtx) {
+        try { toneCtx.close(); } catch (_e) {}
+        toneCtx = null;
+      }
+      const btn = document.getElementById('hw-speaker-btn');
+      if (btn) btn.textContent = '🔊 Probar Parlante (1 kHz)';
+    }
+
+    function stopMic() {
+      if (micRaf) {
+        cancelAnimationFrame(micRaf);
+        micRaf = 0;
+      }
+      if (micStream) {
+        try { micStream.getTracks().forEach((t) => t.stop()); } catch (_e) {}
+        micStream = null;
+      }
+      if (micCtx) {
+        try { micCtx.close(); } catch (_e) {}
+        micCtx = null;
+      }
+      const btn = document.getElementById('hw-mic-btn');
+      if (btn) btn.textContent = '🎙️ Iniciar medidor en vivo';
+      const fill = document.getElementById('hw-mic-fill');
+      if (fill) fill.style.width = '0%';
+    }
+
+    openModal(
+      'Test de Hardware del Equipo',
+      `<div class="stack">
+        <p class="muted" style="margin:0;">Prueba pantalla, táctil, vibración, parlante y micrófono antes de entregar o recibir un equipo.</p>
+
+        <div class="card-subtle stack" style="gap:8px;">
+          <div style="font-weight:800;">1. Pantalla y Píxeles</div>
+          <div class="muted" style="font-size:0.82rem;">Alterna Rojo, Verde, Azul, Blanco y Negro en pantalla completa para detectar manchas o píxeles muertos.</div>
+          <button type="button" class="btn btn-primary" id="hw-open-pixel-btn">🎨 Abrir Test de Pantalla</button>
+        </div>
+
+        <div class="card-subtle stack" style="gap:8px;">
+          <div style="font-weight:800;">2. Táctil (Cuadrícula 6×10)</div>
+          <div class="muted" style="font-size:0.82rem;">Desliza el dedo por toda la cuadrícula para comprobar zonas muertas del touch.</div>
+          <button type="button" class="btn btn-primary" id="hw-open-touch-btn">👆 Abrir Test Táctil</button>
+        </div>
+
+        <div class="card-subtle stack" style="gap:8px;">
+          <div style="font-weight:800;">3. Vibración y Parlante</div>
+          <div class="grid-2">
+            <button type="button" class="btn btn-outline-primary" id="hw-vibrate-btn">📳 Vibrar</button>
+            <button type="button" class="btn btn-outline-primary" id="hw-speaker-btn">🔊 Probar Parlante (1 kHz)</button>
+          </div>
+        </div>
+
+        <div class="card-subtle stack" style="gap:8px;">
+          <div style="font-weight:800;">4. Micrófono (Medidor en vivo)</div>
+          <div class="muted" style="font-size:0.82rem;">Solo mide el nivel de entrada sin grabar ni guardar audio.</div>
+          <div class="hw-mic-meter-track">
+            <div class="hw-mic-meter-fill" id="hw-mic-fill"></div>
+          </div>
+          <div class="muted mono" id="hw-mic-status" style="font-size:0.8rem;">En espera</div>
+          <button type="button" class="btn btn-outline-primary" id="hw-mic-btn">🎙️ Iniciar medidor en vivo</button>
+        </div>
+      </div>`,
+      () => {
+        setModalCleanup(() => {
+          stopTone();
+          stopMic();
+        });
+
+        document.getElementById('hw-open-pixel-btn').addEventListener('click', () => {
+          closeModal();
+          launchPixelHardwareTestOverlay();
+        });
+
+        document.getElementById('hw-open-touch-btn').addEventListener('click', () => {
+          closeModal();
+          launchTouchGridHardwareTestOverlay();
+        });
+
+        document.getElementById('hw-vibrate-btn').addEventListener('click', () => {
+          if (navigator.vibrate) {
+            const ok = navigator.vibrate([260, 120, 260]);
+            showToast(ok ? 'Vibración activada 📳' : 'Este navegador no reportó soporte de vibración.', ok ? 'success' : 'info');
+          } else {
+            showToast('La API de vibración no está disponible en este dispositivo/navegador.', 'info');
+          }
+        });
+
+        document.getElementById('hw-speaker-btn').addEventListener('click', async () => {
+          if (toneOsc) {
+            stopTone();
+            return;
+          }
+          try {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            toneCtx = new AudioCtx();
+            if (toneCtx.state === 'suspended') await toneCtx.resume();
+            const osc = toneCtx.createOscillator();
+            const gain = toneCtx.createGain();
+            osc.type = 'sine';
+            osc.frequency.value = 1000;
+            gain.gain.value = 0.2;
+            osc.connect(gain);
+            gain.connect(toneCtx.destination);
+            osc.start();
+            toneOsc = osc;
+            document.getElementById('hw-speaker-btn').textContent = '⏹️ Detener tono (1 kHz)';
+          } catch (_e) {
+            stopTone();
+            showToast('No se pudo reproducir el tono en este navegador.', 'error');
+          }
+        });
+
+        document.getElementById('hw-mic-btn').addEventListener('click', async () => {
+          if (micStream) {
+            stopMic();
+            const st = document.getElementById('hw-mic-status');
+            if (st) st.textContent = 'Detenido';
+            return;
+          }
+          if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            showToast('Tu navegador no permite acceso al micrófono.', 'error');
+            return;
+          }
+          try {
+            micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            micCtx = new AudioCtx();
+            const source = micCtx.createMediaStreamSource(micStream);
+            const analyser = micCtx.createAnalyser();
+            analyser.fftSize = 256;
+            source.connect(analyser);
+            const buf = new Uint8Array(analyser.fftSize);
+            document.getElementById('hw-mic-btn').textContent = '⏹️ Detener micrófono';
+
+            const tick = () => {
+              if (!micStream) return;
+              analyser.getByteTimeDomainData(buf);
+              let sumSq = 0;
+              for (let i = 0; i < buf.length; i += 1) {
+                const norm = (buf[i] - 128) / 128;
+                sumSq += norm * norm;
+              }
+              const rms = Math.sqrt(sumSq / buf.length);
+              const pct = Math.min(100, Math.round(rms * 280));
+              const fillEl = document.getElementById('hw-mic-fill');
+              const statusEl = document.getElementById('hw-mic-status');
+              if (fillEl) fillEl.style.width = `${pct}%`;
+              if (statusEl) {
+                const db = rms > 0.0001 ? Math.round(20 * Math.log10(rms)) : -60;
+                statusEl.textContent = `Nivel en vivo: ${pct}% (${db} dBFS)`;
+              }
+              micRaf = requestAnimationFrame(tick);
+            };
+            tick();
+          } catch (_err) {
+            stopMic();
+            const statusEl = document.getElementById('hw-mic-status');
+            if (statusEl) statusEl.textContent = 'Permiso de micrófono denegado o no disponible.';
+            showToast('Permiso de micrófono requerido para medir el audio.', 'error');
+          }
+        });
+      }
+    );
+  }
+
   function renderGuides(container) {
     const guides = window.TALLERFIX_DIAGNOSTIC_GUIDES || [];
     const q = ui.guideSearch.trim().toLowerCase();
@@ -4944,6 +5980,14 @@
         <div class="segmented" style="width:100%;display:grid;grid-template-columns:1fr 1fr;">
           <button type="button" class="segmented-btn ${ui.guidesSubTab !== 'frp' ? 'active' : ''}" data-guides-subtab="diagnostics">💡 Guías Técnicas (${guides.length})</button>
           <button type="button" class="segmented-btn ${ui.guidesSubTab === 'frp' ? 'active' : ''}" data-guides-subtab="frp">🔐 Recuperación FRP</button>
+        </div>
+
+        <div class="card card-header-row">
+          <div>
+            <div class="section-title">🛠️ Test de Hardware</div>
+            <div class="muted">Prueba pantalla (RGB), táctil 6×10, vibración, parlante 1kHz y micrófono.</div>
+          </div>
+          <button type="button" class="btn btn-primary" id="open-hardware-test-hub-btn">Abrir Tests</button>
         </div>
 
         ${
@@ -5038,6 +6082,9 @@
         }
       </div>
     `;
+
+    const hwHubBtn = document.getElementById('open-hardware-test-hub-btn');
+    if (hwHubBtn) hwHubBtn.addEventListener('click', openHardwareTestHubModal);
 
     container.querySelectorAll('[data-guides-subtab]').forEach((b) =>
       b.addEventListener('click', () => {
@@ -5225,8 +6272,19 @@
             </div>
             <span class="badge ${vipSummary.isVip ? 'badge-listo' : 'badge-pro'}">${vipSummary.isVip ? 'VIP ACTIVO' : 'Plan Gratuito'}</span>
           </div>
+          ${
+            !isVipActive(vipLicense) && isVipTrialActive(vipTrial)
+              ? `<div class="trial-active-banner" id="settings-trial-banner">
+                   🎁 <span>${escapeHtml(getTrialBannerText(vipTrial))}</span>
+                 </div>`
+              : !isVipActive(vipLicense) && vipTrial && vipTrial.hasRecord
+                ? `<div class="trial-expired-banner" id="settings-trial-expired-banner">
+                     ⏳ <span>Tu prueba gratuita de 15 días venció. Activa una licencia para recuperar PRO.</span>
+                   </div>`
+                : ''
+          }
           <button type="button" class="btn ${vipSummary.isVip ? 'btn-outline-primary' : 'btn-vip-gold'} btn-full" id="settings-open-vip-btn">
-            ${vipSummary.isVip ? '👑 Ver detalles de mi Licencia VIP' : '👑 Activar Código VIP / Obtener PRO'}
+            ${vipSummary.isVip ? '👑 Ver detalles de mi Licencia VIP' : '👑 Obtener Licencia VIP / Activar Código'}
           </button>
         </div>
 
@@ -6377,6 +7435,9 @@
     setupOnboardingInteractions();
     window.addEventListener('online', () => {
       updateNetworkIndicator();
+      if (!isVipActive(vipLicense) && !validateCloudConfig(cloudConfig)) {
+        ensureOrCheckFreeTrial().then(() => render());
+      }
       if (hasProAccess(vipLicense) && !validateCloudConfig(cloudConfig)) {
         syncWithSupabase({ manual: false });
       }
@@ -6386,7 +7447,14 @@
     registerServiceWorker();
     render();
 
-    if (hasProAccess(vipLicense) && !validateCloudConfig(cloudConfig) && navigator.onLine !== false) {
+    if (!isVipActive(vipLicense) && !validateCloudConfig(cloudConfig) && navigator.onLine !== false) {
+      ensureOrCheckFreeTrial().then(() => {
+        render();
+        if (hasProAccess(vipLicense)) {
+          syncWithSupabase({ manual: false });
+        }
+      });
+    } else if (hasProAccess(vipLicense) && !validateCloudConfig(cloudConfig) && navigator.onLine !== false) {
       syncWithSupabase({ manual: false });
     }
 

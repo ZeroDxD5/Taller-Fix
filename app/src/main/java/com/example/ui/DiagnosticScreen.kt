@@ -153,6 +153,7 @@ fun DiagnosticScreen(
     var showTipDialog by remember { mutableStateOf(false) }
     var pendingDeleteTip by remember { mutableStateOf<TechnicianTip?>(null) }
     var showAllCategoriesDialog by remember { mutableStateOf(false) }
+    var showHardwareTestHub by remember { mutableStateOf(false) }
 
     val categoryRowState = rememberLazyListState()
     LaunchedEffect(uiState.selectedCategory) {
@@ -199,6 +200,12 @@ fun DiagnosticScreen(
                 pendingDeleteTip = null
             },
             onDismiss = { pendingDeleteTip = null }
+        )
+    }
+
+    if (showHardwareTestHub) {
+        HardwareTestHubDialog(
+            onDismiss = { showHardwareTestHub = false }
         )
     }
 
@@ -438,6 +445,74 @@ fun DiagnosticScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = WorkshopSurface),
+                        border = BorderStroke(1.dp, CobaltPrimary.copy(alpha = 0.4f)),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("diag_hardware_test_card")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Surface(
+                                color = CobaltContainer,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.size(44.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Filled.PhoneAndroid,
+                                        contentDescription = null,
+                                        tint = CobaltPrimary,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                }
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = "Test de Hardware",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = InkPrimary
+                                )
+                                Text(
+                                    text = "Pantalla, táctil, vibración, parlantes y micrófono sin apps externas.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = InkSecondary
+                                )
+                            }
+                            Button(
+                                onClick = { showHardwareTestHub = true },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = CobaltPrimary,
+                                    contentColor = Color.White
+                                ),
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("diag_open_hardware_test_button")
+                            ) {
+                                Text(
+                                    text = "Probar",
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
                             }
                         }
                     }

@@ -8,6 +8,7 @@ import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.model.DefaultSuppliers
+import com.example.model.DefaultTarifarioItems
 import com.example.model.DefaultWorkshopTags
 
 @Database(
@@ -18,9 +19,10 @@ import com.example.model.DefaultWorkshopTags
         DiagnosticChecklistEntity::class,
         TechnicianTipEntity::class,
         WorkshopTagEntity::class,
-        CashMovementEntity::class
+        CashMovementEntity::class,
+        TarifarioEntity::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = false
 )
 @TypeConverters(RepairOrderConverters::class)
@@ -31,6 +33,7 @@ abstract class TallerFixDatabase : RoomDatabase() {
     abstract fun diagnosticDao(): DiagnosticDao
     abstract fun workshopTagDao(): WorkshopTagDao
     abstract fun cashMovementDao(): CashMovementDao
+    abstract fun tarifarioDao(): TarifarioDao
 
     companion object {
         @Volatile
@@ -138,6 +141,12 @@ abstract class TallerFixDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                createAndSeedTarifarioTable(db)
+            }
+        }
+
         private fun createAndSeedSuppliersTable(db: SupportSQLiteDatabase) {
             db.execSQL(
                 """
@@ -220,6 +229,39 @@ abstract class TallerFixDatabase : RoomDatabase() {
             )
         }
 
+        private fun createAndSeedTarifarioTable(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS tarifario_items (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    name TEXT NOT NULL,
+                    category TEXT NOT NULL,
+                    price REAL NOT NULL,
+                    updatedAtMillis INTEGER NOT NULL
+                )
+                """.trimIndent()
+            )
+            val cursor = db.query("SELECT COUNT(*) FROM tarifario_items")
+            val count = cursor.use { if (it.moveToFirst()) it.getInt(0) else 0 }
+            if (count == 0) {
+                val now = System.currentTimeMillis()
+                DefaultTarifarioItems.entries(now).forEach { item ->
+                    db.execSQL(
+                        """
+                        INSERT INTO tarifario_items (name, category, price, updatedAtMillis)
+                        VALUES (?, ?, ?, ?)
+                        """.trimIndent(),
+                        arrayOf<Any>(
+                            item.name,
+                            item.category,
+                            item.price,
+                            item.updatedAtMillis
+                        )
+                    )
+                }
+            }
+        }
+
         fun getInstance(context: Context): TallerFixDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -233,7 +275,8 @@ abstract class TallerFixDatabase : RoomDatabase() {
                         MIGRATION_3_4,
                         MIGRATION_4_5,
                         MIGRATION_5_6,
-                        MIGRATION_6_7
+                        MIGRATION_6_7,
+                        MIGRATION_7_8
                     )
                     .addCallback(
                         object : Callback() {
@@ -241,6 +284,7 @@ abstract class TallerFixDatabase : RoomDatabase() {
                                 super.onCreate(db)
                                 createAndSeedSuppliersTable(db)
                                 createAndSeedWorkshopTagsTable(db)
+                                createAndSeedTarifarioTable(db)
                             }
                         }
                     )
