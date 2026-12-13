@@ -114,7 +114,8 @@ class GeminiPhotoIdentifierClient(
     suspend fun identifyFromBase64Jpeg(
         base64Jpeg: String,
         apiKey: String,
-        endpointOverride: String? = null
+        endpointOverride: String? = null,
+        fallbackEndpointOverride: String? = null
     ): GeminiPhotoIdentifyResult = withContext(Dispatchers.IO) {
         val cleanKey = apiKey.trim()
         if (cleanKey.isBlank()) {
@@ -144,57 +145,82 @@ class GeminiPhotoIdentifierClient(
             )
         )
 
-        val url = endpointOverride ?: (
-            "https://generativelanguage.googleapis.com/v1beta/models/" +
-                "${GeminiModelIdentifierPrompt.GEMINI_MODEL_ID}:generateContent?key=$cleanKey"
-            )
-        val bodyJson = requestAdapter.toJson(payload)
-        val request = Request.Builder()
-            .url(url)
-            .post(bodyJson.toRequestBody("application/json; charset=utf-8".toMediaType()))
-            .build()
-
-        runCatching {
-            client.newCall(request).execute().use { response ->
-                val rawBody = response.body?.string().orEmpty()
-                val parsed = runCatching { responseAdapter.fromJson(rawBody) }.getOrNull()
-                if (!response.isSuccessful) {
-                    val apiErr = parsed?.error?.message?.takeIf { it.isNotBlank() }
-                        ?: "Error HTTP ${response.code}"
-                    val isKeyErr = response.code == 400 || response.code == 401 || response.code == 403
-                    val friendly = when (response.code) {
-                        400, 401, 403 -> "API Key de Gemini inválida o sin permisos ($apiErr). Verifícala en Ajustes."
-                        429 -> "Se alcanzó el límite temporal gratuito de Gemini. Intenta nuevamente en unos segundos."
-                        else -> "No se pudo consultar Gemini ($apiErr)."
-                    }
-                    return@use GeminiPhotoIdentifyResult.Failure(
-                        message = friendly,
-                        isAuthOrKeyError = isKeyErr
-                    )
-                }
-
-                val candidateText = parsed?.candidates
-                    ?.firstOrNull()
-                    ?.content
-                    ?.parts
-                    ?.firstOrNull { !it.text.isNullOrBlank() }
-                    ?.text
-                    .orEmpty()
-
-                val models = GeminiModelPhotoParser.parseCandidatesJson(candidateText)
-                if (models.isEmpty()) {
-                    GeminiPhotoIdentifyResult.Failure(
-                        message = "Gemini no devolvió modelos reconocibles para esta foto. Intenta con más luz o mostrando el módulo de cámaras."
-                    )
-                } else {
-                    GeminiPhotoIdentifyResult.Success(models)
-                }
-            }
-        }.getOrElse { err ->
-            GeminiPhotoIdentifyResult.Failure(
-                message = "Error de conexión al analizar la foto: ${err.localizedMessage ?: "verifica tu internet"}"
+        val endpointsToTry = if (endpointOverride != null) {
+            listOfNotNull(endpointOverride, fallbackEndpointOverride)
+        } else {
+            listOf(
+                GeminiModelIdentifierPrompt.buildGenerateContentUrl(
+                    modelId = GeminiModelIdentifierPrompt.GEMINI_MODEL_ID,
+                    apiKey = cleanKey
+                ),
+                GeminiModelIdentifierPrompt.buildGenerateContentUrl(
+                    modelId = GeminiModelIdentifierPrompt.GEMINI_FALLBACK_MODEL_ID,
+                    apiKey = cleanKey
+                )
             )
         }
+
+        val bodyJson = requestAdapter.toJson(payload)
+
+        for ((index, url) in endpointsToTry.withIndex()) {
+            val request = Request.Builder()
+                .url(url)
+                .post(bodyJson.toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+
+            val attemptResult: GeminiPhotoIdentifyResult? = runCatching {
+                client.newCall(request).execute().use { response ->
+                    val rawBody = response.body?.string().orEmpty()
+                    val parsed = runCatching { responseAdapter.fromJson(rawBody) }.getOrNull()
+                    if (!response.isSuccessful) {
+                        if (response.code == 404 && index < endpointsToTry.lastIndex) {
+                            return@use null
+                        }
+                        val apiErr = parsed?.error?.message?.takeIf { it.isNotBlank() }
+                            ?: "Error HTTP ${response.code}"
+                        val isKeyErr = response.code == 400 || response.code == 401 || response.code == 403
+                        val friendly = when (response.code) {
+                            400, 401, 403 -> "API Key de Gemini inválida o sin permisos ($apiErr). Verifícala en Ajustes."
+                            429 -> "Se alcanzó el límite temporal gratuito de Gemini. Intenta nuevamente en unos segundos."
+                            else -> "No se pudo consultar Gemini ($apiErr)."
+                        }
+                        return@use GeminiPhotoIdentifyResult.Failure(
+                            message = friendly,
+                            isAuthOrKeyError = isKeyErr
+                        )
+                    }
+
+                    val candidateText = parsed?.candidates
+                        ?.firstOrNull()
+                        ?.content
+                        ?.parts
+                        ?.firstOrNull { !it.text.isNullOrBlank() }
+                        ?.text
+                        .orEmpty()
+
+                    val models = GeminiModelPhotoParser.parseCandidatesJson(candidateText)
+                    if (models.isEmpty()) {
+                        GeminiPhotoIdentifyResult.Failure(
+                            message = "Gemini no devolvió modelos reconocibles para esta foto. Intenta con más luz o mostrando el módulo de cámaras."
+                        )
+                    } else {
+                        GeminiPhotoIdentifyResult.Success(models)
+                    }
+                }
+            }.getOrElse { err ->
+                GeminiPhotoIdentifyResult.Failure(
+                    message = "Error de conexión al analizar la foto: ${err.localizedMessage ?: "verifica tu internet"}"
+                )
+            }
+
+            if (attemptResult != null) {
+                return@withContext attemptResult
+            }
+        }
+
+        GeminiPhotoIdentifyResult.Failure(
+            message = "No se encontró el modelo de Gemini configurado (Error 404)."
+        )
     }
 
     private fun compressUriToJpegBase64(context: Context, uri: Uri): String? {

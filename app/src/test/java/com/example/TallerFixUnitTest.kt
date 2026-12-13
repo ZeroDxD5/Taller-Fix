@@ -24,6 +24,7 @@ import com.example.model.FeedbackCategory
 import com.example.model.FrameVariantTag
 import com.example.model.FrequentClientSuggester
 import com.example.model.FrpRecoveryGuide
+import com.example.model.GeminiModelIdentifierPrompt
 import com.example.model.GeminiModelPhotoParser
 import com.example.model.GuidedTourCatalog
 import com.example.model.ImeiValidationStatus
@@ -70,6 +71,8 @@ import com.example.sync.CloudSyncConfig
 import com.example.sync.CloudSyncDefaults
 import com.example.sync.CloudSyncStore
 import com.example.sync.CloudSyncUiState
+import com.example.sync.GeminiPhotoIdentifierClient
+import com.example.sync.GeminiPhotoIdentifyResult
 import com.example.sync.LicenseValidationResult
 import com.example.sync.LicenseValidator
 import com.example.sync.LocalSyncDataSource
@@ -2820,5 +2823,90 @@ class TallerFixUnitTest {
         assertEquals("Motorola", parsedArray[0].brand)
         assertEquals("Moto G54 5G", parsedArray[0].commercialName)
         assertEquals("XT2343", parsedArray[0].technicalCode)
+    }
+
+    @Test
+    fun geminiPhotoIdentifierClient_usesGemini35FlashLiteAndFallsBackToFlashLatestOn404() = runBlocking {
+        assertEquals("gemini-3.5-flash-lite", GeminiModelIdentifierPrompt.GEMINI_MODEL_ID)
+        assertEquals("gemini-flash-latest", GeminiModelIdentifierPrompt.GEMINI_FALLBACK_MODEL_ID)
+        assertEquals(
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=AIzaTest",
+            GeminiModelIdentifierPrompt.buildGenerateContentUrl(
+                GeminiModelIdentifierPrompt.GEMINI_MODEL_ID,
+                " AIzaTest "
+            )
+        )
+        assertEquals(
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key=AIzaTest",
+            GeminiModelIdentifierPrompt.buildGenerateContentUrl(
+                GeminiModelIdentifierPrompt.GEMINI_FALLBACK_MODEL_ID,
+                " AIzaTest "
+            )
+        )
+
+        val calledUrls = mutableListOf<String>()
+        val mockHttp = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val req = chain.request()
+                val fullUrl = req.url.toString()
+                calledUrls.add(fullUrl)
+                val (code, body) = when {
+                    fullUrl.contains("models/gemini-3.5-flash-lite:generateContent") -> {
+                        404 to """{"error":{"code":404,"message":"Model not found"}}"""
+                    }
+                    fullUrl.contains("models/gemini-flash-latest:generateContent") -> {
+                        200 to """
+                            {
+                              "candidates": [
+                                {
+                                  "content": {
+                                    "parts": [
+                                      {
+                                        "text": "{\"candidates\":[{\"brand\":\"Samsung\",\"commercialName\":\"Samsung Galaxy A54 (5G)\",\"technicalCode\":\"SM-A546E\",\"confidence\":\"Alta\",\"visualCues\":\"3 lentes verticales grandes sin isla\"}]}"
+                                      }
+                                    ]
+                                  }
+                                }
+                              ]
+                            }
+                        """.trimIndent()
+                    }
+                    else -> 401 to """{"error":{"code":401,"message":"API key invalid"}}"""
+                }
+                Response.Builder()
+                    .request(req)
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(code)
+                    .message("Resp")
+                    .body(body.toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        val client = GeminiPhotoIdentifierClient(client = mockHttp)
+        val fallbackResult = client.identifyFromBase64Jpeg(
+            base64Jpeg = "ZmFrZV9qcGVn",
+            apiKey = "AIzaTest"
+        )
+        assertTrue(fallbackResult is GeminiPhotoIdentifyResult.Success)
+        val candidates = (fallbackResult as GeminiPhotoIdentifyResult.Success).candidates
+        assertEquals(1, candidates.size)
+        assertEquals("Samsung Galaxy A54 (5G)", candidates[0].commercialName)
+        assertEquals("SM-A546E", candidates[0].technicalCode)
+        assertEquals(2, calledUrls.size)
+        assertTrue(calledUrls[0].contains("models/gemini-3.5-flash-lite:generateContent?key=AIzaTest"))
+        assertTrue(calledUrls[1].contains("models/gemini-flash-latest:generateContent?key=AIzaTest"))
+
+        // Non-404 auth error stops immediately without calling fallback
+        calledUrls.clear()
+        val authErrResult = client.identifyFromBase64Jpeg(
+            base64Jpeg = "ZmFrZV9qcGVn",
+            apiKey = "AIzaBad",
+            endpointOverride = "https://example.test/v1beta/models/other:generateContent?key=AIzaBad",
+            fallbackEndpointOverride = "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key=AIzaBad"
+        )
+        assertTrue(authErrResult is GeminiPhotoIdentifyResult.Failure)
+        assertTrue((authErrResult as GeminiPhotoIdentifyResult.Failure).isAuthOrKeyError)
+        assertEquals(1, calledUrls.size)
     }
 }

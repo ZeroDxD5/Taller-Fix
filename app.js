@@ -1060,7 +1060,8 @@
   const APP_VERSION = '1.8.0';
   const LAST_SEEN_VERSION_STORAGE_KEY = 'last_seen_version';
   const GEMINI_PHOTO_API_KEY_STORAGE_KEY = 'tallerfix_gemini_photo_api_key_v1';
-  const GEMINI_PHOTO_MODEL = 'gemini-2.5-flash';
+  const GEMINI_PHOTO_MODEL = 'gemini-3.5-flash-lite';
+  const GEMINI_PHOTO_FALLBACK_MODEL = 'gemini-flash-latest';
   const GOOGLE_AI_STUDIO_APIKEY_URL = 'https://aistudio.google.com/apikey';
   const CLOUD_SYNC_STORAGE_KEY = 'tallerfix_cloud_sync_v1';
   const AUTH_SESSION_STORAGE_KEY = 'tallerfix_auth_session_v1';
@@ -3429,6 +3430,9 @@
     LAST_SEEN_VERSION_STORAGE_KEY,
     GEMINI_PHOTO_API_KEY_STORAGE_KEY,
     GEMINI_PHOTO_MODEL,
+    GEMINI_PHOTO_FALLBACK_MODEL,
+    buildGeminiPhotoGenerateContentUrls,
+    requestGeminiPhotoWithFallback,
     GOOGLE_AI_STUDIO_APIKEY_URL,
     REPORT_CATEGORIES,
     WEB_CHANGELOG,
@@ -7809,6 +7813,34 @@
     });
   }
 
+  function buildGeminiPhotoGenerateContentUrls(apiKey) {
+    const encodedKey = encodeURIComponent(String(apiKey || '').trim());
+    return [GEMINI_PHOTO_MODEL, GEMINI_PHOTO_FALLBACK_MODEL].map(
+      (model) => `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodedKey}`
+    );
+  }
+
+  async function requestGeminiPhotoWithFallback(fetchFn, apiKey, requestBody) {
+    const urls = buildGeminiPhotoGenerateContentUrls(apiKey);
+    let lastRes = null;
+    let lastData = {};
+    for (let i = 0; i < urls.length; i += 1) {
+      const res = await fetchFn(urls[i], {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(requestBody)
+      });
+      const data = await res.json().catch(() => ({}));
+      lastRes = res;
+      lastData = data;
+      if (res.status === 404 && i < urls.length - 1) {
+        continue;
+      }
+      return { res, data };
+    }
+    return { res: lastRes, data: lastData };
+  }
+
   async function identifyDeviceModelWithGemini(base64Jpeg, rerenderFn) {
     const apiKey = loadGeminiPhotoApiKey();
     if (!apiKey) {
@@ -7827,26 +7859,20 @@
     rerenderFn();
 
     try {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_PHOTO_MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`;
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [
-            {
-              parts: [
-                { text: GEMINI_MODEL_IDENTIFY_PROMPT },
-                { inline_data: { mime_type: 'image/jpeg', data: base64Jpeg } }
-              ]
-            }
-          ],
-          generationConfig: {
-            responseMimeType: 'application/json',
-            temperature: 0.2
+      const { res, data } = await requestGeminiPhotoWithFallback(fetch, apiKey, {
+        contents: [
+          {
+            parts: [
+              { text: GEMINI_MODEL_IDENTIFY_PROMPT },
+              { inline_data: { mime_type: 'image/jpeg', data: base64Jpeg } }
+            ]
           }
-        })
+        ],
+        generationConfig: {
+          responseMimeType: 'application/json',
+          temperature: 0.2
+        }
       });
-      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         const msg = (data && data.error && data.error.message) || `HTTP ${res.status}`;
         const isKeyErr = res.status === 400 || res.status === 401 || res.status === 403;

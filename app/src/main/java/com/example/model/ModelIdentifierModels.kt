@@ -606,7 +606,11 @@ sealed interface GeminiModelIdentifyUiState {
 
 object GeminiModelIdentifierPrompt {
     const val GOOGLE_AI_STUDIO_APIKEY_URL = "https://aistudio.google.com/apikey"
-    const val GEMINI_MODEL_ID = "gemini-2.5-flash"
+    const val GEMINI_MODEL_ID = "gemini-3.5-flash-lite"
+    const val GEMINI_FALLBACK_MODEL_ID = "gemini-flash-latest"
+
+    fun buildGenerateContentUrl(modelId: String, apiKey: String): String =
+        "https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent?key=${apiKey.trim()}"
 
     val SPECIALIZED_PROMPT: String = """
         Eres un técnico experto en reparación de celulares en Argentina y Latinoamérica.
