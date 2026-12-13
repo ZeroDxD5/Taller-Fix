@@ -1060,8 +1060,15 @@
   const APP_VERSION = '1.8.0';
   const LAST_SEEN_VERSION_STORAGE_KEY = 'last_seen_version';
   const GEMINI_PHOTO_API_KEY_STORAGE_KEY = 'tallerfix_gemini_photo_api_key_v1';
-  const GEMINI_PHOTO_MODEL = 'gemini-3.5-flash-lite';
+  const GEMINI_PHOTO_MODEL = 'gemini-2.5-flash';
   const GEMINI_PHOTO_FALLBACK_MODEL = 'gemini-flash-latest';
+  const GEMINI_FALLBACK_DEFAULT_MODELS = [
+    'gemini-2.5-flash',
+    'gemini-2.5-flash-lite',
+    'gemini-2.0-flash',
+    'gemini-1.5-flash',
+    'gemini-flash-latest'
+  ];
   const GOOGLE_AI_STUDIO_APIKEY_URL = 'https://aistudio.google.com/apikey';
   const CLOUD_SYNC_STORAGE_KEY = 'tallerfix_cloud_sync_v1';
   const AUTH_SESSION_STORAGE_KEY = 'tallerfix_auth_session_v1';
@@ -3158,83 +3165,86 @@
 
   const MODEL_TECH_CATALOG = [
     // Samsung
-    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A035M', commercialName: 'Samsung Galaxy A03 (4G)', variantNote: 'Módulo distinto al A03s (SM-A037M) y A03 Core (SM-A032M)', keywords: 'a03 a035 sm-a035m' },
-    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A037M', commercialName: 'Samsung Galaxy A03s', variantNote: 'Lector de huella lateral y USB-C; distinto al A03 normal', keywords: 'a03s a037 sm-a037m' },
-    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A042M', commercialName: 'Samsung Galaxy A04e', variantNote: '2 cámaras traseras sin huella; verificar flex de módulo', keywords: 'a04e a042 sm-a042m' },
-    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A045M', commercialName: 'Samsung Galaxy A04 (4G)', variantNote: 'Distinto flex y cámara al A04s (SM-A047M) y A04e', keywords: 'a04 a045 sm-a045m' },
-    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A047M', commercialName: 'Samsung Galaxy A04s', variantNote: 'Triple cámara trasera + huella lateral', keywords: 'a04s a047 sm-a047m' },
-    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A055M', commercialName: 'Samsung Galaxy A05 (4G)', variantNote: 'Módulo 6.7" sin huella lateral; distinto al A05s', keywords: 'a05 a055 sm-a055m' },
-    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A057M', commercialName: 'Samsung Galaxy A05s', variantNote: 'FHD+ 90Hz con huella lateral y triple cámara', keywords: 'a05s a057 sm-a057m' },
-    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A125M', commercialName: 'Samsung Galaxy A12 (MediaTek)', variantNote: 'Verificar versión de flex antes de pedir módulo (A125 vs A127)', keywords: 'a12 a125 sm-a125m' },
-    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A127M', commercialName: 'Samsung Galaxy A12 Nacho (Exynos)', variantNote: 'Placa Exynos; módulo compatible verificando revisión', keywords: 'a12 nacho a127 sm-a127m' },
-    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A135M', commercialName: 'Samsung Galaxy A13 (4G)', variantNote: '4G: 4 cámaras traseras; módulo distinto al A13 5G (SM-A136M)', keywords: 'a13 4g a135 sm-a135m' },
-    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A136M', commercialName: 'Samsung Galaxy A13 (5G)', variantNote: '5G: 3 cámaras traseras; repuestos distintos al A13 4G', keywords: 'a13 5g a136 sm-a136m' },
-    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A145M', commercialName: 'Samsung Galaxy A14 (4G)', variantNote: '4G: distinto flex de carga y módulo respecto al A14 5G (SM-A146M)', keywords: 'a14 4g a145 sm-a145m' },
-    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A146M', commercialName: 'Samsung Galaxy A14 (5G)', variantNote: '5G: verificar versión de placa y módulo distinto al 4G', keywords: 'a14 5g a146 sm-a146m' },
-    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A155M', commercialName: 'Samsung Galaxy A15 (4G)', variantNote: '4G: pantalla Super AMOLED 90Hz; verificar marco 4G vs 5G', keywords: 'a15 4g a155 sm-a155m' },
-    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A156M', commercialName: 'Samsung Galaxy A15 (5G)', variantNote: '5G: placa y sub-placa distintas al A15 4G', keywords: 'a15 5g a156 sm-a156m' },
-    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A225M', commercialName: 'Samsung Galaxy A22 (4G)', variantNote: '4G: pantalla AMOLED 6.4" (incompatible con A22 5G LCD)', keywords: 'a22 4g a225 sm-a225m' },
-    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A226B', commercialName: 'Samsung Galaxy A22 (5G)', variantNote: '5G: pantalla LCD IPS 6.6" (incompatible con A22 4G)', keywords: 'a22 5g a226 sm-a226b' },
-    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A235M', commercialName: 'Samsung Galaxy A23 (4G)', variantNote: '4G: verificar pin de carga y módulo distinto al A23 5G', keywords: 'a23 4g a235 sm-a235m' },
-    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A236M', commercialName: 'Samsung Galaxy A23 (5G)', variantNote: '5G: distinto flex principal respecto al A23 4G', keywords: 'a23 5g a236 sm-a236m' },
-    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A245M', commercialName: 'Samsung Galaxy A24 (4G)', variantNote: 'Super AMOLED 6.5"; cámara triple vertical', keywords: 'a24 4g a245 sm-a245m' },
-    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A256E', commercialName: 'Samsung Galaxy A25 (5G)', variantNote: 'Super AMOLED 120Hz con diseño Key Island', keywords: 'a25 5g a256 sm-a256e' },
-    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A325M', commercialName: 'Samsung Galaxy A32 (4G)', variantNote: '4G: AMOLED 6.4" con huella en pantalla (distinto al 5G)', keywords: 'a32 4g a325 sm-a325m' },
-    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A326B', commercialName: 'Samsung Galaxy A32 (5G)', variantNote: '5G: LCD TFT 6.5" con huella lateral (incompatible con 4G)', keywords: 'a32 5g a326 sm-a326b' },
-    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A346M', commercialName: 'Samsung Galaxy A34 (5G)', variantNote: 'Super AMOLED 6.6" 120Hz; verificar versión M/E/B en flex', keywords: 'a34 5g a346 sm-a346m' },
-    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A356E', commercialName: 'Samsung Galaxy A35 (5G)', variantNote: 'Vidrio trasero + Key Island; distinto al A55', keywords: 'a35 5g a356 sm-a356e' },
-    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A525M', commercialName: 'Samsung Galaxy A52 (4G)', variantNote: '4G: verificar versión de placa frente a A52 5G / A52s (SM-A528B)', keywords: 'a52 4g a525 sm-a525m' },
-    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A528B', commercialName: 'Samsung Galaxy A52s (5G)', variantNote: '5G 120Hz; flex y sub-placa específicos del A52s', keywords: 'a52s 5g a528 sm-a528b' },
-    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A536E', commercialName: 'Samsung Galaxy A53 (5G)', variantNote: 'Super AMOLED 6.5" 120Hz; sin jack 3.5mm', keywords: 'a53 5g a536 sm-a536e' },
-    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A546E', commercialName: 'Samsung Galaxy A54 (5G)', variantNote: 'Tapa de vidrio trasera y 3 lentes sueltos sin isla', keywords: 'a54 5g a546 sm-a546e' },
-    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A556E', commercialName: 'Samsung Galaxy A55 (5G)', variantNote: 'Marco de aluminio con Key Island; distinto al A54', keywords: 'a55 5g a556 sm-a556e' },
-    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-G991B', commercialName: 'Samsung Galaxy S21 (5G)', variantNote: 'Exynos global; módulo plano 6.2"', keywords: 's21 5g g991 sm-g991b' },
-    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-G990E', commercialName: 'Samsung Galaxy S21 FE (5G)', variantNote: 'Fan Edition 6.4"; distinto al S21 estándar', keywords: 's21 fe g990 sm-g990e' },
-    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-S918B', commercialName: 'Samsung Galaxy S23 Ultra', variantNote: 'Con S-Pen integrado y bordes curvos sutiles', keywords: 's23 ultra s918 sm-s918b' },
-    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-S928B', commercialName: 'Samsung Galaxy S24 Ultra', variantNote: 'Marco de titanio y pantalla plana con S-Pen', keywords: 's24 ultra s928 sm-s928b' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A035M', commercialName: 'Samsung Galaxy A03 (4G)', variantNote: 'Módulo distinto al A03s (SM-A037M) y A03 Core (SM-A032M)', keywords: 'a03 a035 sm-a035m', cameraLayout: 'DUAL_VERTICAL_ISLAND', cameraLayoutLabel: '2 lentes en isla vertical', cameraCountLabel: '2 cámaras', fingerprintLocation: 'Sin huella / Face ID', screenInches: '6.5"', connectorType: 'Micro-USB', networkVariants: 'Solo 4G (A035M)' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A037M', commercialName: 'Samsung Galaxy A03s', variantNote: 'Lector de huella lateral y USB-C; distinto al A03 normal', keywords: 'a03s a037 sm-a037m', cameraLayout: 'TRIPLE_VERTICAL_ISLAND', cameraLayoutLabel: '3 lentes en isla vertical', cameraCountLabel: '3 cámaras', fingerprintLocation: 'Lateral (botón)', screenInches: '6.5"', connectorType: 'USB-C', networkVariants: 'Solo 4G (A037M)' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A042M', commercialName: 'Samsung Galaxy A04e', variantNote: '2 cámaras traseras sin huella; verificar flex de módulo', keywords: 'a04e a042 sm-a042m', cameraLayout: 'DUAL_VERTICAL_LOOSE', cameraLayoutLabel: '2 lentes sueltos verticales', cameraCountLabel: '2 cámaras', fingerprintLocation: 'Sin huella / Face ID', screenInches: '6.5"', connectorType: 'USB-C', networkVariants: 'Solo 4G (A042M)' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A045M', commercialName: 'Samsung Galaxy A04 (4G)', variantNote: 'Distinto flex y cámara al A04s (SM-A047M) y A04e', keywords: 'a04 a045 sm-a045m', cameraLayout: 'DUAL_VERTICAL_LOOSE', cameraLayoutLabel: '2 lentes sueltos verticales', cameraCountLabel: '2 cámaras', fingerprintLocation: 'Sin huella / Face ID', screenInches: '6.5"', connectorType: 'USB-C', networkVariants: 'Solo 4G (A045M)' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A047M', commercialName: 'Samsung Galaxy A04s', variantNote: 'Triple cámara trasera sin isla + huella lateral', keywords: 'a04s a047 sm-a047m', cameraLayout: 'TRIPLE_VERTICAL_LOOSE', cameraLayoutLabel: '3 lentes sueltos sin isla', cameraCountLabel: '3 cámaras', fingerprintLocation: 'Lateral (botón)', screenInches: '6.5"', connectorType: 'USB-C', networkVariants: 'Solo 4G (A047M)' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A055M', commercialName: 'Samsung Galaxy A05 (4G)', variantNote: 'Módulo 6.7" sin huella lateral; distinto al A05s', keywords: 'a05 a055 sm-a055m', cameraLayout: 'DUAL_VERTICAL_LOOSE', cameraLayoutLabel: '2 lentes sueltos verticales', cameraCountLabel: '2 cámaras', fingerprintLocation: 'Sin huella / Face ID', screenInches: '6.7"', connectorType: 'USB-C', networkVariants: 'Solo 4G (A055M)' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A057M', commercialName: 'Samsung Galaxy A05s', variantNote: 'FHD+ 90Hz con huella lateral y triple cámara suelta', keywords: 'a05s a057 sm-a057m', cameraLayout: 'TRIPLE_VERTICAL_LOOSE', cameraLayoutLabel: '3 lentes sueltos sin isla', cameraCountLabel: '3 cámaras', fingerprintLocation: 'Lateral (botón)', screenInches: '6.7"', connectorType: 'USB-C', networkVariants: 'Solo 4G (A057M)' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A125M', commercialName: 'Samsung Galaxy A12 (MediaTek)', variantNote: 'Verificar versión de flex antes de pedir módulo (A125 vs A127)', keywords: 'a12 a125 sm-a125m', cameraLayout: 'QUAD_RECTANGULAR_ISLAND', cameraLayoutLabel: 'Módulo rectangular (4 lentes)', cameraCountLabel: '4 cámaras (2×2)', fingerprintLocation: 'Lateral (botón)', screenInches: '6.5"', connectorType: 'USB-C', networkVariants: '4G (A125 / A127)' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A127M', commercialName: 'Samsung Galaxy A12 Nacho (Exynos)', variantNote: 'Placa Exynos; módulo compatible verificando revisión', keywords: 'a12 nacho a127 sm-a127m', cameraLayout: 'QUAD_RECTANGULAR_ISLAND', cameraLayoutLabel: 'Módulo rectangular (4 lentes)', cameraCountLabel: '4 cámaras (2×2)', fingerprintLocation: 'Lateral (botón)', screenInches: '6.5"', connectorType: 'USB-C', networkVariants: '4G Exynos (A127M)' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A135M', commercialName: 'Samsung Galaxy A13 (4G)', variantNote: '4G: 4 cámaras traseras; módulo distinto al A13 5G (SM-A136M)', keywords: 'a13 4g a135 sm-a135m', cameraLayout: 'QUAD_SAMSUNG_LOOSE', cameraLayoutLabel: '4 aros sueltos sin isla', cameraCountLabel: '4 cámaras sueltas', fingerprintLocation: 'Lateral (botón)', screenInches: '6.6"', connectorType: 'USB-C', networkVariants: '4G (incomp. con 5G)' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A136M', commercialName: 'Samsung Galaxy A13 (5G)', variantNote: '5G: 3 cámaras traseras; repuestos distintos al A13 4G', keywords: 'a13 5g a136 sm-a136m', cameraLayout: 'TRIPLE_VERTICAL_LOOSE', cameraLayoutLabel: '3 lentes sueltos sin isla', cameraCountLabel: '3 cámaras sueltas', fingerprintLocation: 'Lateral (botón)', screenInches: '6.5"', connectorType: 'USB-C', networkVariants: '5G (incomp. con 4G)' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A145M', commercialName: 'Samsung Galaxy A14 (4G)', variantNote: '4G: distinto flex de carga y módulo respecto al A14 5G (SM-A146M)', keywords: 'a14 4g a145 sm-a145m', cameraLayout: 'TRIPLE_VERTICAL_LOOSE', cameraLayoutLabel: '3 lentes sueltos sin isla', cameraCountLabel: '3 cámaras sueltas', fingerprintLocation: 'Lateral (botón)', screenInches: '6.6"', connectorType: 'USB-C', networkVariants: '4G (incomp. con 5G)' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A146M', commercialName: 'Samsung Galaxy A14 (5G)', variantNote: '5G: verificar versión de placa y módulo distinto al 4G', keywords: 'a14 5g a146 sm-a146m', cameraLayout: 'TRIPLE_VERTICAL_LOOSE', cameraLayoutLabel: '3 lentes sueltos sin isla', cameraCountLabel: '3 cámaras sueltas', fingerprintLocation: 'Lateral (botón)', screenInches: '6.6"', connectorType: 'USB-C', networkVariants: '5G (incomp. con 4G)' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A155M', commercialName: 'Samsung Galaxy A15 (4G)', variantNote: '4G: pantalla Super AMOLED 90Hz; verificar marco 4G vs 5G', keywords: 'a15 4g a155 sm-a155m', cameraLayout: 'TRIPLE_VERTICAL_LOOSE', cameraLayoutLabel: '3 lentes sueltos sin isla', cameraCountLabel: '3 cámaras sueltas', fingerprintLocation: 'Lateral (botón)', screenInches: '6.5"', connectorType: 'USB-C', networkVariants: '4G (Key Island)' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A156M', commercialName: 'Samsung Galaxy A15 (5G)', variantNote: '5G: placa y sub-placa distintas al A15 4G', keywords: 'a15 5g a156 sm-a156m', cameraLayout: 'TRIPLE_VERTICAL_LOOSE', cameraLayoutLabel: '3 lentes sueltos sin isla', cameraCountLabel: '3 cámaras sueltas', fingerprintLocation: 'Lateral (botón)', screenInches: '6.5"', connectorType: 'USB-C', networkVariants: '5G (Key Island)' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A225M', commercialName: 'Samsung Galaxy A22 (4G)', variantNote: '4G: pantalla AMOLED 6.4" (incompatible con A22 5G LCD)', keywords: 'a22 4g a225 sm-a225m', cameraLayout: 'QUAD_RECTANGULAR_ISLAND', cameraLayoutLabel: 'Módulo rectangular (4 lentes)', cameraCountLabel: '4 cámaras (2×2)', fingerprintLocation: 'Lateral (botón)', screenInches: '6.4"', connectorType: 'USB-C', networkVariants: '4G AMOLED (no 5G)' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A226B', commercialName: 'Samsung Galaxy A22 (5G)', variantNote: '5G: pantalla LCD IPS 6.6" (incompatible con A22 4G)', keywords: 'a22 5g a226 sm-a226b', cameraLayout: 'QUAD_RECTANGULAR_ISLAND', cameraLayoutLabel: 'Módulo rectangular (3+flash)', cameraCountLabel: '3 cámaras + flash', fingerprintLocation: 'Lateral (botón)', screenInches: '6.6"', connectorType: 'USB-C', networkVariants: '5G LCD (no 4G)' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A235M', commercialName: 'Samsung Galaxy A23 (4G)', variantNote: '4G: verificar pin de carga y módulo distinto al A23 5G', keywords: 'a23 4g a235 sm-a235m', cameraLayout: 'QUAD_RECTANGULAR_ISLAND', cameraLayoutLabel: 'Módulo rectangular (4 lentes)', cameraCountLabel: '4 cámaras en isla', fingerprintLocation: 'Lateral (botón)', screenInches: '6.6"', connectorType: 'USB-C', networkVariants: '4G (incomp. con 5G)' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A236M', commercialName: 'Samsung Galaxy A23 (5G)', variantNote: '5G: distinto flex principal respecto al A23 4G', keywords: 'a23 5g a236 sm-a236m', cameraLayout: 'QUAD_RECTANGULAR_ISLAND', cameraLayoutLabel: 'Módulo rectangular (4 lentes)', cameraCountLabel: '4 cámaras en isla', fingerprintLocation: 'Lateral (botón)', screenInches: '6.6"', connectorType: 'USB-C', networkVariants: '5G (incomp. con 4G)' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A245M', commercialName: 'Samsung Galaxy A24 (4G)', variantNote: 'Super AMOLED 6.5"; cámara triple vertical suelta', keywords: 'a24 4g a245 sm-a245m', cameraLayout: 'TRIPLE_VERTICAL_LOOSE', cameraLayoutLabel: '3 lentes sueltos sin isla', cameraCountLabel: '3 cámaras sueltas', fingerprintLocation: 'Lateral (botón)', screenInches: '6.5"', connectorType: 'USB-C', networkVariants: 'Solo 4G (A245M)' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A256E', commercialName: 'Samsung Galaxy A25 (5G)', variantNote: 'Super AMOLED 120Hz con diseño Key Island', keywords: 'a25 5g a256 sm-a256e', cameraLayout: 'TRIPLE_VERTICAL_LOOSE', cameraLayoutLabel: '3 lentes sueltos sin isla', cameraCountLabel: '3 cámaras sueltas', fingerprintLocation: 'Lateral (botón)', screenInches: '6.5"', connectorType: 'USB-C', networkVariants: '5G (A256E)' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A325M', commercialName: 'Samsung Galaxy A32 (4G)', variantNote: '4G: AMOLED 6.4" con huella en pantalla (distinto al 5G)', keywords: 'a32 4g a325 sm-a325m', cameraLayout: 'QUAD_SAMSUNG_LOOSE', cameraLayoutLabel: '4 aros sueltos sin isla', cameraCountLabel: '4 cámaras sueltas', fingerprintLocation: 'En pantalla', screenInches: '6.4"', connectorType: 'USB-C', networkVariants: '4G AMOLED (no 5G)' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A326B', commercialName: 'Samsung Galaxy A32 (5G)', variantNote: '5G: LCD TFT 6.5" con huella lateral (incompatible con 4G)', keywords: 'a32 5g a326 sm-a326b', cameraLayout: 'QUAD_SAMSUNG_LOOSE', cameraLayoutLabel: '4 aros sueltos sin isla', cameraCountLabel: '4 cámaras sueltas', fingerprintLocation: 'Lateral (botón)', screenInches: '6.5"', connectorType: 'USB-C', networkVariants: '5G LCD (no 4G)' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A346M', commercialName: 'Samsung Galaxy A34 (5G)', variantNote: 'Super AMOLED 6.6" 120Hz; verificar versión M/E/B en flex', keywords: 'a34 5g a346 sm-a346m', cameraLayout: 'TRIPLE_VERTICAL_LOOSE', cameraLayoutLabel: '3 lentes sueltos sin isla', cameraCountLabel: '3 cámaras sueltas', fingerprintLocation: 'En pantalla', screenInches: '6.6"', connectorType: 'USB-C', networkVariants: '5G (A346M/E)' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A356E', commercialName: 'Samsung Galaxy A35 (5G)', variantNote: 'Vidrio trasero + Key Island + lentes sueltos; distinto al A55', keywords: 'a35 5g a356 sm-a356e', cameraLayout: 'TRIPLE_VERTICAL_LOOSE', cameraLayoutLabel: '3 lentes sueltos sin isla', cameraCountLabel: '3 cámaras sueltas', fingerprintLocation: 'En pantalla', screenInches: '6.6"', connectorType: 'USB-C', networkVariants: '5G (A356E)' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A366E', commercialName: 'Samsung Galaxy A36 (5G)', variantNote: 'Nuevo módulo isla vertical unificada; AMOLED 6.7"', keywords: 'a36 5g a366 sm-a366e', cameraLayout: 'TRIPLE_VERTICAL_ISLAND', cameraLayoutLabel: '3 lentes en isla vertical', cameraCountLabel: '3 cámaras en isla', fingerprintLocation: 'En pantalla', screenInches: '6.7"', connectorType: 'USB-C', networkVariants: '5G (A366E)' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A525M', commercialName: 'Samsung Galaxy A52 (4G)', variantNote: '4G: verificar versión de placa frente a A52 5G / A52s (SM-A528B)', keywords: 'a52 4g a525 sm-a525m', cameraLayout: 'QUAD_RECTANGULAR_ISLAND', cameraLayoutLabel: 'Módulo rectangular (4 lentes)', cameraCountLabel: '4 cámaras en isla', fingerprintLocation: 'En pantalla', screenInches: '6.5"', connectorType: 'USB-C', networkVariants: '4G / 5G (A525 vs A528)' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A528B', commercialName: 'Samsung Galaxy A52s (5G)', variantNote: '5G 120Hz; flex y sub-placa específicos del A52s', keywords: 'a52s 5g a528 sm-a528b', cameraLayout: 'QUAD_RECTANGULAR_ISLAND', cameraLayoutLabel: 'Módulo rectangular (4 lentes)', cameraCountLabel: '4 cámaras en isla', fingerprintLocation: 'En pantalla', screenInches: '6.5"', connectorType: 'USB-C', networkVariants: '5G (A528B)' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A536E', commercialName: 'Samsung Galaxy A53 (5G)', variantNote: 'Super AMOLED 6.5" 120Hz; sin jack 3.5mm', keywords: 'a53 5g a536 sm-a536e', cameraLayout: 'QUAD_RECTANGULAR_ISLAND', cameraLayoutLabel: 'Módulo rectangular (4 lentes)', cameraCountLabel: '4 cámaras en isla', fingerprintLocation: 'En pantalla', screenInches: '6.5"', connectorType: 'USB-C', networkVariants: '5G (A536E)' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A546E', commercialName: 'Samsung Galaxy A54 (5G)', variantNote: 'Tapa de vidrio trasera y 3 lentes sueltos sin isla', keywords: 'a54 5g a546 sm-a546e', cameraLayout: 'TRIPLE_VERTICAL_LOOSE', cameraLayoutLabel: '3 lentes sueltos sin isla', cameraCountLabel: '3 cámaras sueltas', fingerprintLocation: 'En pantalla', screenInches: '6.4"', connectorType: 'USB-C', networkVariants: '5G (A546E/B)' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A556E', commercialName: 'Samsung Galaxy A55 (5G)', variantNote: 'Marco de aluminio con Key Island; distinto al A54', keywords: 'a55 5g a556 sm-a556e', cameraLayout: 'TRIPLE_VERTICAL_LOOSE', cameraLayoutLabel: '3 lentes sueltos sin isla', cameraCountLabel: '3 cámaras sueltas', fingerprintLocation: 'En pantalla', screenInches: '6.6"', connectorType: 'USB-C', networkVariants: '5G (A556E)' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A566E', commercialName: 'Samsung Galaxy A56 (5G)', variantNote: 'Módulo isla vertical negro tipo cápsula; distinto al A55', keywords: 'a56 5g a566 sm-a566e', cameraLayout: 'TRIPLE_VERTICAL_ISLAND', cameraLayoutLabel: '3 lentes en isla vertical', cameraCountLabel: '3 cámaras en isla', fingerprintLocation: 'En pantalla', screenInches: '6.7"', connectorType: 'USB-C', networkVariants: '5G (A566E)' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-G991B', commercialName: 'Samsung Galaxy S21 (5G)', variantNote: 'Exynos global; módulo plano 6.2" con isla vertical pegada al marco', keywords: 's21 5g g991 sm-g991b', cameraLayout: 'TRIPLE_VERTICAL_ISLAND', cameraLayoutLabel: '3 lentes en isla vertical', cameraCountLabel: '3 cámaras en isla', fingerprintLocation: 'En pantalla', screenInches: '6.2"', connectorType: 'USB-C', networkVariants: '5G (G991B)' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-G990E', commercialName: 'Samsung Galaxy S21 FE (5G)', variantNote: 'Fan Edition 6.4"; distinto al S21 estándar', keywords: 's21 fe g990 sm-g990e', cameraLayout: 'TRIPLE_VERTICAL_ISLAND', cameraLayoutLabel: '3 lentes en isla vertical', cameraCountLabel: '3 cámaras en isla', fingerprintLocation: 'En pantalla', screenInches: '6.4"', connectorType: 'USB-C', networkVariants: '5G (G990E)' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-S711B', commercialName: 'Samsung Galaxy S23 FE (5G)', variantNote: '3 lentes sueltos verticales tipo S23; marco aluminio y vidrio trasero', keywords: 's23 fe s711 sm-s711b', cameraLayout: 'TRIPLE_VERTICAL_LOOSE', cameraLayoutLabel: '3 lentes sueltos sin isla', cameraCountLabel: '3 cámaras sueltas', fingerprintLocation: 'En pantalla', screenInches: '6.4"', connectorType: 'USB-C', networkVariants: '5G (S711B)' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-S918B', commercialName: 'Samsung Galaxy S23 Ultra', variantNote: 'Con S-Pen integrado, 5 aros sueltos y bordes curvos sutiles', keywords: 's23 ultra s918 sm-s918b', cameraLayout: 'QUAD_SAMSUNG_LOOSE', cameraLayoutLabel: '5 aros sueltos sin isla', cameraCountLabel: '4 cámaras + láser', fingerprintLocation: 'En pantalla', screenInches: '6.8"', connectorType: 'USB-C', networkVariants: '5G (S918B)' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-S928B', commercialName: 'Samsung Galaxy S24 Ultra', variantNote: 'Marco de titanio y pantalla plana con S-Pen', keywords: 's24 ultra s928 sm-s928b', cameraLayout: 'QUAD_SAMSUNG_LOOSE', cameraLayoutLabel: '5 aros sueltos sin isla', cameraCountLabel: '4 cámaras + láser', fingerprintLocation: 'En pantalla', screenInches: '6.8"', connectorType: 'USB-C', networkVariants: '5G (S928B)' },
     // Motorola
-    { brand: 'MOTOROLA', brandLabel: 'Motorola', technicalCode: 'XT2053', commercialName: 'Moto E6s', variantNote: 'Micro-USB, doble cámara y huella trasera en logo M', keywords: 'moto e6s xt2053' },
-    { brand: 'MOTOROLA', brandLabel: 'Motorola', technicalCode: 'XT2095', commercialName: 'Moto G9 Power', variantNote: 'Batería 6000mAh; módulo grande 6.8"', keywords: 'moto g9 power xt2095' },
-    { brand: 'MOTOROLA', brandLabel: 'Motorola', technicalCode: 'XT2127', commercialName: 'Moto G10 / Moto G10 Power', variantNote: 'Verificar variante (XT2127-1 / XT2127-2); trasera texturizada', keywords: 'moto g10 power xt2127' },
-    { brand: 'MOTOROLA', brandLabel: 'Motorola', technicalCode: 'XT2129', commercialName: 'Moto G30', variantNote: 'Cámara 64MP cuádruple y huella trasera', keywords: 'moto g30 xt2129' },
-    { brand: 'MOTOROLA', brandLabel: 'Motorola', technicalCode: 'XT2163', commercialName: 'Moto G31', variantNote: 'Pantalla OLED 6.4"; distinto al G41 en cámara/estabilizador', keywords: 'moto g31 xt2163' },
-    { brand: 'MOTOROLA', brandLabel: 'Motorola', technicalCode: 'XT2173', commercialName: 'Moto G22', variantNote: 'IPS 90Hz con 4 cámaras; ojo con XT2239/E32s parecidos', keywords: 'moto g22 xt2173' },
-    { brand: 'MOTOROLA', brandLabel: 'Motorola', technicalCode: 'XT2221', commercialName: 'Moto G52', variantNote: 'pOLED 6.6" 90Hz muy delgado; incompatible con G32', keywords: 'moto g52 xt2221' },
-    { brand: 'MOTOROLA', brandLabel: 'Motorola', technicalCode: 'XT2235', commercialName: 'Moto G32', variantNote: 'LCD IPS 6.5" 90Hz; distinto al G52 aunque el cuerpo sea similar', keywords: 'moto g32 xt2235' },
-    { brand: 'MOTOROLA', brandLabel: 'Motorola', technicalCode: 'XT2239', commercialName: 'Moto E22 / Moto E22i', variantNote: 'Doble cámara rectangular y altavoces Dolby Atmos', keywords: 'moto e22 e22i xt2239' },
-    { brand: 'MOTOROLA', brandLabel: 'Motorola', technicalCode: 'XT2335', commercialName: 'Moto G23 / Moto G13', variantNote: 'XT2335-1/2 suele ser G23 (50MP); XT2331 es G13', keywords: 'moto g23 g13 xt2335' },
-    { brand: 'MOTOROLA', brandLabel: 'Motorola', technicalCode: 'XT2343', commercialName: 'Moto G54 (5G)', variantNote: '5G con eSIM/5G; módulo 6.5" 120Hz', keywords: 'moto g54 5g xt2343' },
-    { brand: 'MOTOROLA', brandLabel: 'Motorola', technicalCode: 'XT2417', commercialName: 'Moto G24 / Moto G24 Power', variantNote: 'Verificar variante Power (batería 6000mAh más gruesa)', keywords: 'moto g24 power xt2417' },
-    { brand: 'MOTOROLA', brandLabel: 'Motorola', technicalCode: 'XT2429', commercialName: 'Moto G85 (5G)', variantNote: 'Pantalla pOLED curva 6.67" con huella en pantalla', keywords: 'moto g85 5g xt2429' },
+    { brand: 'MOTOROLA', brandLabel: 'Motorola', technicalCode: 'XT2053', commercialName: 'Moto E6s', variantNote: 'Micro-USB, doble cámara y huella trasera en logo M', keywords: 'moto e6s xt2053 xt2053-2', cameraLayout: 'DUAL_VERTICAL_ISLAND', cameraLayoutLabel: '2 lentes en isla vertical', cameraCountLabel: '2 cámaras en isla', fingerprintLocation: 'Trasero', screenInches: '6.1"', connectorType: 'Micro-USB', networkVariants: 'Solo 4G (XT2053)' },
+    { brand: 'MOTOROLA', brandLabel: 'Motorola', technicalCode: 'XT2095', commercialName: 'Moto G9 Power', variantNote: 'Batería 6000mAh; módulo grande 6.8" e isla cuadrada con huella trasera', keywords: 'moto g9 power xt2095', cameraLayout: 'QUAD_RECTANGULAR_ISLAND', cameraLayoutLabel: 'Módulo rectangular (3+flash)', cameraCountLabel: '3 cámaras + flash', fingerprintLocation: 'Trasero', screenInches: '6.8"', connectorType: 'USB-C', networkVariants: 'Solo 4G (XT2095)' },
+    { brand: 'MOTOROLA', brandLabel: 'Motorola', technicalCode: 'XT2127', commercialName: 'Moto G10 / Moto G10 Power', variantNote: 'Verificar variante (XT2127-1 / XT2127-2); trasera texturizada', keywords: 'moto g10 power xt2127 xt2127-1 xt2127-2', cameraLayout: 'QUAD_RECTANGULAR_ISLAND', cameraLayoutLabel: 'Módulo rectangular (4 lentes)', cameraCountLabel: '4 cámaras en isla', fingerprintLocation: 'Trasero', screenInches: '6.5"', connectorType: 'USB-C', networkVariants: 'Solo 4G (XT2127)' },
+    { brand: 'MOTOROLA', brandLabel: 'Motorola', technicalCode: 'XT2129', commercialName: 'Moto G30', variantNote: 'Cámara 64MP cuádruple y huella trasera en logo Motorola', keywords: 'moto g30 xt2129 xt2129-1 xt2129-2', cameraLayout: 'QUAD_RECTANGULAR_ISLAND', cameraLayoutLabel: 'Módulo rectangular (4 lentes)', cameraCountLabel: '4 cámaras en isla', fingerprintLocation: 'Trasero', screenInches: '6.5"', connectorType: 'USB-C', networkVariants: 'Solo 4G (XT2129)' },
+    { brand: 'MOTOROLA', brandLabel: 'Motorola', technicalCode: 'XT2163', commercialName: 'Moto G31', variantNote: 'Pantalla OLED 6.4"; distinto al G41 en cámara/estabilizador', keywords: 'moto g31 xt2163 xt2163-4', cameraLayout: 'TRIPLE_VERTICAL_ISLAND', cameraLayoutLabel: '3 lentes en isla vertical', cameraCountLabel: '3 cámaras en isla', fingerprintLocation: 'Lateral (botón)', screenInches: '6.4"', connectorType: 'USB-C', networkVariants: 'Solo 4G (XT2163)' },
+    { brand: 'MOTOROLA', brandLabel: 'Motorola', technicalCode: 'XT2173', commercialName: 'Moto G22', variantNote: 'IPS 90Hz con 4 cámaras; ojo con XT2239/E32s parecidos', keywords: 'moto g22 xt2173 xt2173-1 xt2173-2', cameraLayout: 'QUAD_RECTANGULAR_ISLAND', cameraLayoutLabel: 'Módulo rectangular (4 lentes)', cameraCountLabel: '4 cámaras en isla', fingerprintLocation: 'Lateral (botón)', screenInches: '6.5"', connectorType: 'USB-C', networkVariants: 'Solo 4G (XT2173)' },
+    { brand: 'MOTOROLA', brandLabel: 'Motorola', technicalCode: 'XT2221', commercialName: 'Moto G52', variantNote: 'pOLED 6.6" 90Hz muy delgado; incompatible con G32', keywords: 'moto g52 xt2221 xt2221-1 xt2221-2', cameraLayout: 'TRIPLE_VERTICAL_ISLAND', cameraLayoutLabel: '3 lentes en isla vertical', cameraCountLabel: '3 cámaras en isla', fingerprintLocation: 'Lateral (botón)', screenInches: '6.6"', connectorType: 'USB-C', networkVariants: 'Solo 4G (pOLED)' },
+    { brand: 'MOTOROLA', brandLabel: 'Motorola', technicalCode: 'XT2235', commercialName: 'Moto G32', variantNote: 'LCD IPS 6.5" 90Hz; distinto al G52 aunque el cuerpo sea similar (XT2235-2)', keywords: 'moto g32 xt2235 xt2235-2', cameraLayout: 'TRIPLE_VERTICAL_ISLAND', cameraLayoutLabel: '3 lentes en isla vertical', cameraCountLabel: '3 cámaras en isla', fingerprintLocation: 'Lateral (botón)', screenInches: '6.5"', connectorType: 'USB-C', networkVariants: 'Solo 4G (LCD IPS)' },
+    { brand: 'MOTOROLA', brandLabel: 'Motorola', technicalCode: 'XT2239', commercialName: 'Moto E22 / Moto E22i', variantNote: 'Doble cámara rectangular y altavoces Dolby Atmos', keywords: 'moto e22 e22i xt2239 xt2239-2', cameraLayout: 'DUAL_VERTICAL_ISLAND', cameraLayoutLabel: '2 lentes en isla vertical', cameraCountLabel: '2 cámaras en isla', fingerprintLocation: 'Lateral (botón)', screenInches: '6.5"', connectorType: 'USB-C', networkVariants: 'Solo 4G (XT2239)' },
+    { brand: 'MOTOROLA', brandLabel: 'Motorola', technicalCode: 'XT2335', commercialName: 'Moto G23 / Moto G13', variantNote: 'XT2335-1/2 suele ser G23 (50MP); XT2331 es G13', keywords: 'moto g23 g13 xt2335 xt2335-1 xt2335-2', cameraLayout: 'TRIPLE_VERTICAL_ISLAND', cameraLayoutLabel: '3 lentes en isla vertical', cameraCountLabel: '3 cámaras en isla', fingerprintLocation: 'Lateral (botón)', screenInches: '6.5"', connectorType: 'USB-C', networkVariants: 'Solo 4G (XT2335)' },
+    { brand: 'MOTOROLA', brandLabel: 'Motorola', technicalCode: 'XT2343', commercialName: 'Moto G54 (5G)', variantNote: '5G con eSIM/5G; módulo 6.5" 120Hz con doble cámara en isla', keywords: 'moto g54 5g xt2343 xt2343-2', cameraLayout: 'DUAL_VERTICAL_ISLAND', cameraLayoutLabel: '2 lentes en isla vertical', cameraCountLabel: '2 cámaras en isla', fingerprintLocation: 'Lateral (botón)', screenInches: '6.5"', connectorType: 'USB-C', networkVariants: '5G (XT2343)' },
+    { brand: 'MOTOROLA', brandLabel: 'Motorola', technicalCode: 'XT2417', commercialName: 'Moto G24 / Moto G24 Power', variantNote: 'Verificar variante Power (batería 6000mAh más gruesa)', keywords: 'moto g24 power xt2417 xt2417-2', cameraLayout: 'DUAL_VERTICAL_ISLAND', cameraLayoutLabel: '2 lentes en isla vertical', cameraCountLabel: '2 cámaras en isla', fingerprintLocation: 'Lateral (botón)', screenInches: '6.56"', connectorType: 'USB-C', networkVariants: '4G (XT2417)' },
+    { brand: 'MOTOROLA', brandLabel: 'Motorola', technicalCode: 'XT2429', commercialName: 'Moto G85 (5G)', variantNote: 'Pantalla pOLED curva 6.67" con huella en pantalla', keywords: 'moto g85 5g xt2429', cameraLayout: 'DUAL_VERTICAL_ISLAND', cameraLayoutLabel: '2 lentes en isla integrada', cameraCountLabel: '2 cámaras integradas', fingerprintLocation: 'En pantalla', screenInches: '6.67"', connectorType: 'USB-C', networkVariants: '5G (pOLED curva)' },
     // Xiaomi / Redmi / POCO
-    { brand: 'XIAOMI', brandLabel: 'Xiaomi / Redmi / POCO', technicalCode: 'M2006C3LG', commercialName: 'Xiaomi Redmi 9A', variantNote: 'Micro-USB, una cámara trasera; distinto al 9C (huella)', keywords: 'redmi 9a m2006c3lg' },
-    { brand: 'XIAOMI', brandLabel: 'Xiaomi / Redmi / POCO', technicalCode: 'M2006C3MG', commercialName: 'Xiaomi Redmi 9C', variantNote: 'Micro-USB con lector de huellas trasero', keywords: 'redmi 9c m2006c3mg' },
-    { brand: 'XIAOMI', brandLabel: 'Xiaomi / Redmi / POCO', technicalCode: 'M2010J19CG', commercialName: 'POCO M3 / Redmi 9T', variantNote: 'M2010J19CG = POCO M3 (6000mAh); J19SY = Redmi 9T', keywords: 'poco m3 redmi 9t m2010j19cg' },
-    { brand: 'XIAOMI', brandLabel: 'Xiaomi / Redmi / POCO', technicalCode: '21061119AG', commercialName: 'Xiaomi Redmi 10 (4G)', variantNote: 'MediaTek Helio G88; distinto al Redmi 10 2022 / 10C', keywords: 'redmi 10 21061119ag' },
-    { brand: 'XIAOMI', brandLabel: 'Xiaomi / Redmi / POCO', technicalCode: '2201117TG', commercialName: 'Xiaomi Redmi Note 11 (4G)', variantNote: 'AMOLED 6.43" (no confundir con Note 11S ni Note 11 Pro 5G)', keywords: 'redmi note 11 4g 2201117tg' },
-    { brand: 'XIAOMI', brandLabel: 'Xiaomi / Redmi / POCO', technicalCode: '2201116TG', commercialName: 'Xiaomi Redmi Note 11 Pro (5G)', variantNote: 'AMOLED 6.67" 120Hz; distinto tamaño al Note 11 normal', keywords: 'redmi note 11 pro 5g 2201116tg' },
-    { brand: 'XIAOMI', brandLabel: 'Xiaomi / Redmi / POCO', technicalCode: '220333QAG', commercialName: 'Xiaomi Redmi 10C', variantNote: 'Isla cuadrada grande con huella incluida dentro del módulo', keywords: 'redmi 10c 220333qag' },
-    { brand: 'XIAOMI', brandLabel: 'Xiaomi / Redmi / POCO', technicalCode: '22120RN86G', commercialName: 'Xiaomi Redmi 12C', variantNote: 'Micro-USB y huella dentro del módulo trasero rayado', keywords: 'redmi 12c 22120rn86g' },
-    { brand: 'XIAOMI', brandLabel: 'Xiaomi / Redmi / POCO', technicalCode: '23021RAA2Y', commercialName: 'Xiaomi Redmi Note 12 (4G)', variantNote: '4G Snapdragon 685; distinto al Note 12 5G en placa/cámara', keywords: 'redmi note 12 4g 23021raa2y' },
-    { brand: 'XIAOMI', brandLabel: 'Xiaomi / Redmi / POCO', technicalCode: '23053RN02A', commercialName: 'Xiaomi Redmi 12 (4G)', variantNote: 'Tapa trasera de vidrio y lentes sueltos sin isla', keywords: 'redmi 12 4g 23053rn02a' },
-    { brand: 'XIAOMI', brandLabel: 'Xiaomi / Redmi / POCO', technicalCode: '23106RN0DA', commercialName: 'Xiaomi Redmi 13C / POCO C65', variantNote: 'USB-C, 50MP; comparten repuestos base 13C y C65', keywords: 'redmi 13c poco c65 23106rn0da' },
-    { brand: 'XIAOMI', brandLabel: 'Xiaomi / Redmi / POCO', technicalCode: '23129RAA4G', commercialName: 'Xiaomi Redmi Note 13 (4G)', variantNote: '4G: huella en pantalla AMOLED; distinto al Note 13 5G (huella lateral)', keywords: 'redmi note 13 4g 23129raa4g' },
-    { brand: 'XIAOMI', brandLabel: 'Xiaomi / Redmi / POCO', technicalCode: '2312DRA50G', commercialName: 'Xiaomi Redmi Note 13 Pro (5G)', variantNote: 'Cámara 200MP y pantalla 1.5K; distinto al 4G', keywords: 'redmi note 13 pro 5g 2312dra50g' },
+    { brand: 'XIAOMI', brandLabel: 'Xiaomi / Redmi / POCO', technicalCode: 'M2006C3LG', commercialName: 'Xiaomi Redmi 9A', variantNote: 'Micro-USB, una cámara trasera; distinto al 9C (huella)', keywords: 'redmi 9a m2006c3lg', cameraLayout: 'SINGLE_CORNER', cameraLayoutLabel: '1 cámara en tira', cameraCountLabel: '1 cámara + flash', fingerprintLocation: 'Sin huella / Face ID', screenInches: '6.53"', connectorType: 'Micro-USB', networkVariants: 'Solo 4G (M2006C3LG)' },
+    { brand: 'XIAOMI', brandLabel: 'Xiaomi / Redmi / POCO', technicalCode: 'M2006C3MG', commercialName: 'Xiaomi Redmi 9C', variantNote: 'Micro-USB con lector de huellas trasero', keywords: 'redmi 9c m2006c3mg', cameraLayout: 'QUAD_RECTANGULAR_ISLAND', cameraLayoutLabel: 'Módulo cuadrado (3+flash)', cameraCountLabel: '3 cámaras en cuadro', fingerprintLocation: 'Trasero', screenInches: '6.53"', connectorType: 'Micro-USB', networkVariants: 'Solo 4G (M2006C3MG)' },
+    { brand: 'XIAOMI', brandLabel: 'Xiaomi / Redmi / POCO', technicalCode: 'M2010J19CG', commercialName: 'POCO M3 / Redmi 9T', variantNote: 'M2010J19CG = POCO M3 (6000mAh); J19SY = Redmi 9T', keywords: 'poco m3 redmi 9t m2010j19cg', cameraLayout: 'TRIPLE_VERTICAL_ISLAND', cameraLayoutLabel: 'Módulo vertical grande', cameraCountLabel: '3/4 cámaras en isla', fingerprintLocation: 'Lateral (botón)', screenInches: '6.53"', connectorType: 'USB-C', networkVariants: '4G (6000mAh)' },
+    { brand: 'XIAOMI', brandLabel: 'Xiaomi / Redmi / POCO', technicalCode: '21061119AG', commercialName: 'Xiaomi Redmi 10 (4G)', variantNote: 'MediaTek Helio G88; distinto al Redmi 10 2022 / 10C', keywords: 'redmi 10 21061119ag', cameraLayout: 'QUAD_RECTANGULAR_ISLAND', cameraLayoutLabel: 'Módulo rectangular (4 lentes)', cameraCountLabel: '4 cámaras en isla', fingerprintLocation: 'Lateral (botón)', screenInches: '6.5"', connectorType: 'USB-C', networkVariants: 'Solo 4G (21061119AG)' },
+    { brand: 'XIAOMI', brandLabel: 'Xiaomi / Redmi / POCO', technicalCode: '2201117TG', commercialName: 'Xiaomi Redmi Note 11 (4G)', variantNote: 'AMOLED 6.43" (no confundir con Note 11S ni Note 11 Pro 5G)', keywords: 'redmi note 11 4g 2201117tg', cameraLayout: 'QUAD_RECTANGULAR_ISLAND', cameraLayoutLabel: 'Módulo rectangular (4 lentes)', cameraCountLabel: '4 cámaras en isla', fingerprintLocation: 'Lateral (botón)', screenInches: '6.43"', connectorType: 'USB-C', networkVariants: '4G AMOLED (no Pro)' },
+    { brand: 'XIAOMI', brandLabel: 'Xiaomi / Redmi / POCO', technicalCode: '2201116TG', commercialName: 'Xiaomi Redmi Note 11 Pro (5G)', variantNote: 'AMOLED 6.67" 120Hz; distinto tamaño al Note 11 normal', keywords: 'redmi note 11 pro 5g 2201116tg', cameraLayout: 'TRIPLE_VERTICAL_ISLAND', cameraLayoutLabel: '3 lentes en isla vertical', cameraCountLabel: '3 cámaras + flash', fingerprintLocation: 'Lateral (botón)', screenInches: '6.67"', connectorType: 'USB-C', networkVariants: '5G (2201116TG)' },
+    { brand: 'XIAOMI', brandLabel: 'Xiaomi / Redmi / POCO', technicalCode: '220333QAG', commercialName: 'Xiaomi Redmi 10C', variantNote: 'Isla cuadrada grande con huella incluida dentro del módulo', keywords: 'redmi 10c 220333qag', cameraLayout: 'SQUARE_ISLAND_REAR_FP', cameraLayoutLabel: 'Isla grande con huella', cameraCountLabel: '2 cámaras + huella', fingerprintLocation: 'Trasero', screenInches: '6.71"', connectorType: 'USB-C', networkVariants: 'Solo 4G (220333QAG)' },
+    { brand: 'XIAOMI', brandLabel: 'Xiaomi / Redmi / POCO', technicalCode: '22120RN86G', commercialName: 'Xiaomi Redmi 12C', variantNote: 'Micro-USB y huella dentro del módulo trasero rayado', keywords: 'redmi 12c 22120rn86g', cameraLayout: 'SQUARE_ISLAND_REAR_FP', cameraLayoutLabel: 'Isla grande con huella', cameraCountLabel: '2 cámaras + huella', fingerprintLocation: 'Trasero', screenInches: '6.71"', connectorType: 'Micro-USB', networkVariants: 'Solo 4G (Micro-USB)' },
+    { brand: 'XIAOMI', brandLabel: 'Xiaomi / Redmi / POCO', technicalCode: '23021RAA2Y', commercialName: 'Xiaomi Redmi Note 12 (4G)', variantNote: '4G Snapdragon 685; distinto al Note 12 5G en placa/cámara', keywords: 'redmi note 12 4g 23021raa2y', cameraLayout: 'TRIPLE_VERTICAL_ISLAND', cameraLayoutLabel: '3 lentes en isla rectangular', cameraCountLabel: '3 cámaras en isla', fingerprintLocation: 'Lateral (botón)', screenInches: '6.67"', connectorType: 'USB-C', networkVariants: '4G (incomp. con 5G)' },
+    { brand: 'XIAOMI', brandLabel: 'Xiaomi / Redmi / POCO', technicalCode: '23053RN02A', commercialName: 'Xiaomi Redmi 12 (4G)', variantNote: 'Tapa trasera de vidrio y lentes sueltos sin isla', keywords: 'redmi 12 4g 23053rn02a', cameraLayout: 'TRIPLE_VERTICAL_LOOSE', cameraLayoutLabel: '3 lentes sueltos sin isla', cameraCountLabel: '3 lentes sueltos', fingerprintLocation: 'Lateral (botón)', screenInches: '6.79"', connectorType: 'USB-C', networkVariants: '4G (23053RN02A)' },
+    { brand: 'XIAOMI', brandLabel: 'Xiaomi / Redmi / POCO', technicalCode: '23106RN0DA', commercialName: 'Xiaomi Redmi 13C / POCO C65', variantNote: 'USB-C, 50MP; comparten repuestos base 13C y C65', keywords: 'redmi 13c poco c65 23106rn0da', cameraLayout: 'TRIPLE_VERTICAL_ISLAND', cameraLayoutLabel: '3 lentes en módulo cuadrado', cameraCountLabel: '3 cámaras en módulo', fingerprintLocation: 'Lateral (botón)', screenInches: '6.74"', connectorType: 'USB-C', networkVariants: '4G (13C / C65)' },
+    { brand: 'XIAOMI', brandLabel: 'Xiaomi / Redmi / POCO', technicalCode: '23129RAA4G', commercialName: 'Xiaomi Redmi Note 13 (4G)', variantNote: '4G: huella en pantalla AMOLED; distinto al Note 13 5G (huella lateral)', keywords: 'redmi note 13 4g 23129raa4g', cameraLayout: 'TRIPLE_VERTICAL_ISLAND', cameraLayoutLabel: '3 lentes en módulo cuadrado', cameraCountLabel: '3 cámaras en cuadro', fingerprintLocation: 'En pantalla', screenInches: '6.67"', connectorType: 'USB-C', networkVariants: '4G AMOLED (no 5G)' },
+    { brand: 'XIAOMI', brandLabel: 'Xiaomi / Redmi / POCO', technicalCode: '2312DRA50G', commercialName: 'Xiaomi Redmi Note 13 Pro (5G)', variantNote: 'Cámara 200MP y pantalla 1.5K; distinto al 4G', keywords: 'redmi note 13 pro 5g 2312dra50g', cameraLayout: 'QUAD_RECTANGULAR_ISLAND', cameraLayoutLabel: 'Módulo cuadrado (3+flash)', cameraCountLabel: '3 cámaras + flash', fingerprintLocation: 'En pantalla', screenInches: '6.67"', connectorType: 'USB-C', networkVariants: '5G (2312DRA50G)' },
     // iPhone
-    { brand: 'IPHONE', brandLabel: 'iPhone', technicalCode: 'A1865', commercialName: 'iPhone X (Global / Qualcomm)', variantNote: 'También A1901 (GSM); revisar bandeja SIM para confirmar', keywords: 'iphone x a1865 a1901' },
-    { brand: 'IPHONE', brandLabel: 'iPhone', technicalCode: 'A1901', commercialName: 'iPhone X (GSM)', variantNote: 'Módulo OLED 5.8" idéntico al A1865; distinta placa base', keywords: 'iphone x gsm a1901' },
-    { brand: 'IPHONE', brandLabel: 'iPhone', technicalCode: 'A2101', commercialName: 'iPhone XS Max', variantNote: 'OLED 6.5"; no compatible con 11 Pro Max', keywords: 'iphone xs max a2101' },
-    { brand: 'IPHONE', brandLabel: 'iPhone', technicalCode: 'A2105', commercialName: 'iPhone XR', variantNote: 'LCD 6.1" con 1 cámara trasera; distinto al iPhone 11', keywords: 'iphone xr a2105' },
-    { brand: 'IPHONE', brandLabel: 'iPhone', technicalCode: 'A2111', commercialName: 'iPhone 11 (USA / América)', variantNote: 'LCD 6.1" con doble cámara vertical en isla cuadrada', keywords: 'iphone 11 a2111 a2221' },
-    { brand: 'IPHONE', brandLabel: 'iPhone', technicalCode: 'A2221', commercialName: 'iPhone 11 (Global)', variantNote: 'Comparte pantalla y batería con A2111', keywords: 'iphone 11 global a2221' },
-    { brand: 'IPHONE', brandLabel: 'iPhone', technicalCode: 'A2403', commercialName: 'iPhone 12 (Global)', variantNote: 'Bordes rectos + OLED 6.1"; batería distinta al 12 Pro', keywords: 'iphone 12 a2403' },
-    { brand: 'IPHONE', brandLabel: 'iPhone', technicalCode: 'A2407', commercialName: 'iPhone 12 Pro (Global)', variantNote: 'Triple cámara + LiDAR y marco de acero inoxidable', keywords: 'iphone 12 pro a2407' },
-    { brand: 'IPHONE', brandLabel: 'iPhone', technicalCode: 'A2633', commercialName: 'iPhone 13 (Global)', variantNote: '2 cámaras en diagonal y notch más angosto que el iPhone 12', keywords: 'iphone 13 a2633' },
-    { brand: 'IPHONE', brandLabel: 'iPhone', technicalCode: 'A2638', commercialName: 'iPhone 13 Pro (Global)', variantNote: 'ProMotion 120Hz con 3 lentes grandes + LiDAR', keywords: 'iphone 13 pro a2638' },
-    { brand: 'IPHONE', brandLabel: 'iPhone', technicalCode: 'A2882', commercialName: 'iPhone 14 (Global)', variantNote: 'Tapa trasera desmontable por separado (a diferencia del 13)', keywords: 'iphone 14 a2882' },
-    { brand: 'IPHONE', brandLabel: 'iPhone', technicalCode: 'A2890', commercialName: 'iPhone 14 Pro (Global)', variantNote: 'Dynamic Island y cámara 48MP', keywords: 'iphone 14 pro a2890' },
-    { brand: 'IPHONE', brandLabel: 'iPhone', technicalCode: 'A3090', commercialName: 'iPhone 15 (Global)', variantNote: 'Puerto USB-C y Dynamic Island con vidrio trasero mate', keywords: 'iphone 15 a3090' },
-    { brand: 'IPHONE', brandLabel: 'iPhone', technicalCode: 'A3106', commercialName: 'iPhone 15 Pro Max (Global)', variantNote: 'Marco de titanio, USB-C y botón de Acción', keywords: 'iphone 15 pro max a3106' }
+    { brand: 'IPHONE', brandLabel: 'iPhone', technicalCode: 'A1865', commercialName: 'iPhone X (Global / Qualcomm)', variantNote: 'También A1901 (GSM); revisar bandeja SIM para confirmar', keywords: 'iphone x a1865 a1901', cameraLayout: 'DUAL_VERTICAL_ISLAND', cameraLayoutLabel: '2 lentes en cápsula vertical', cameraCountLabel: '2 cámaras cápsula', fingerprintLocation: 'Sin huella / Face ID', screenInches: '5.8"', connectorType: 'Lightning', networkVariants: '4G LTE (Face ID)' },
+    { brand: 'IPHONE', brandLabel: 'iPhone', technicalCode: 'A1901', commercialName: 'iPhone X (GSM)', variantNote: 'Módulo OLED 5.8" idéntico al A1865; distinta placa base', keywords: 'iphone x gsm a1901', cameraLayout: 'DUAL_VERTICAL_ISLAND', cameraLayoutLabel: '2 lentes en cápsula vertical', cameraCountLabel: '2 cámaras cápsula', fingerprintLocation: 'Sin huella / Face ID', screenInches: '5.8"', connectorType: 'Lightning', networkVariants: '4G GSM (Face ID)' },
+    { brand: 'IPHONE', brandLabel: 'iPhone', technicalCode: 'A2101', commercialName: 'iPhone XS Max', variantNote: 'OLED 6.5"; no compatible con 11 Pro Max', keywords: 'iphone xs max a2101', cameraLayout: 'DUAL_VERTICAL_ISLAND', cameraLayoutLabel: '2 lentes en cápsula vertical', cameraCountLabel: '2 cámaras cápsula', fingerprintLocation: 'Sin huella / Face ID', screenInches: '6.5"', connectorType: 'Lightning', networkVariants: '4G LTE (Face ID)' },
+    { brand: 'IPHONE', brandLabel: 'iPhone', technicalCode: 'A2105', commercialName: 'iPhone XR', variantNote: 'LCD 6.1" con 1 cámara trasera; distinto al iPhone 11', keywords: 'iphone xr a2105', cameraLayout: 'SINGLE_CORNER', cameraLayoutLabel: '1 cámara en esquina', cameraCountLabel: '1 cámara grande', fingerprintLocation: 'Sin huella / Face ID', screenInches: '6.1"', connectorType: 'Lightning', networkVariants: '4G LTE (Face ID)' },
+    { brand: 'IPHONE', brandLabel: 'iPhone', technicalCode: 'A2111', commercialName: 'iPhone 11 (USA / América)', variantNote: 'LCD 6.1" con doble cámara vertical en isla cuadrada', keywords: 'iphone 11 a2111 a2221', cameraLayout: 'DUAL_VERTICAL_ISLAND', cameraLayoutLabel: '2 lentes verticales en isla', cameraCountLabel: '2 cámaras vert.', fingerprintLocation: 'Sin huella / Face ID', screenInches: '6.1"', connectorType: 'Lightning', networkVariants: '4G LTE (Face ID)' },
+    { brand: 'IPHONE', brandLabel: 'iPhone', technicalCode: 'A2221', commercialName: 'iPhone 11 (Global)', variantNote: 'Comparte pantalla y batería con A2111', keywords: 'iphone 11 global a2221', cameraLayout: 'DUAL_VERTICAL_ISLAND', cameraLayoutLabel: '2 lentes verticales en isla', cameraCountLabel: '2 cámaras vert.', fingerprintLocation: 'Sin huella / Face ID', screenInches: '6.1"', connectorType: 'Lightning', networkVariants: '4G LTE (Face ID)' },
+    { brand: 'IPHONE', brandLabel: 'iPhone', technicalCode: 'A2403', commercialName: 'iPhone 12 (Global)', variantNote: 'Bordes rectos + OLED 6.1"; batería distinta al 12 Pro', keywords: 'iphone 12 a2403', cameraLayout: 'DUAL_VERTICAL_ISLAND', cameraLayoutLabel: '2 lentes verticales en isla', cameraCountLabel: '2 cámaras vert.', fingerprintLocation: 'Sin huella / Face ID', screenInches: '6.1"', connectorType: 'Lightning', networkVariants: '5G (Face ID)' },
+    { brand: 'IPHONE', brandLabel: 'iPhone', technicalCode: 'A2407', commercialName: 'iPhone 12 Pro (Global)', variantNote: 'Triple cámara + LiDAR y marco de acero inoxidable', keywords: 'iphone 12 pro a2407', cameraLayout: 'TRIPLE_TRIANGLE_PRO', cameraLayoutLabel: '3 lentes triángulo + LiDAR', cameraCountLabel: '3 cámaras + LiDAR', fingerprintLocation: 'Sin huella / Face ID', screenInches: '6.1"', connectorType: 'Lightning', networkVariants: '5G (Face ID)' },
+    { brand: 'IPHONE', brandLabel: 'iPhone', technicalCode: 'A2633', commercialName: 'iPhone 13 (Global)', variantNote: '2 cámaras en diagonal y notch más angosto que el iPhone 12', keywords: 'iphone 13 a2633', cameraLayout: 'DUAL_DIAGONAL_ISLAND', cameraLayoutLabel: '2 lentes en diagonal (isla)', cameraCountLabel: '2 cámaras diag.', fingerprintLocation: 'Sin huella / Face ID', screenInches: '6.1"', connectorType: 'Lightning', networkVariants: '5G (Face ID)' },
+    { brand: 'IPHONE', brandLabel: 'iPhone', technicalCode: 'A2638', commercialName: 'iPhone 13 Pro (Global)', variantNote: 'ProMotion 120Hz con 3 lentes grandes + LiDAR', keywords: 'iphone 13 pro a2638', cameraLayout: 'TRIPLE_TRIANGLE_PRO', cameraLayoutLabel: '3 lentes triángulo + LiDAR', cameraCountLabel: '3 cámaras + LiDAR', fingerprintLocation: 'Sin huella / Face ID', screenInches: '6.1"', connectorType: 'Lightning', networkVariants: '5G (Face ID)' },
+    { brand: 'IPHONE', brandLabel: 'iPhone', technicalCode: 'A2882', commercialName: 'iPhone 14 (Global)', variantNote: 'Tapa trasera desmontable por separado (a diferencia del 13)', keywords: 'iphone 14 a2882', cameraLayout: 'DUAL_DIAGONAL_ISLAND', cameraLayoutLabel: '2 lentes en diagonal (isla)', cameraCountLabel: '2 cámaras diag.', fingerprintLocation: 'Sin huella / Face ID', screenInches: '6.1"', connectorType: 'Lightning', networkVariants: '5G (Face ID)' },
+    { brand: 'IPHONE', brandLabel: 'iPhone', technicalCode: 'A2890', commercialName: 'iPhone 14 Pro (Global)', variantNote: 'Dynamic Island y cámara 48MP', keywords: 'iphone 14 pro a2890', cameraLayout: 'TRIPLE_TRIANGLE_PRO', cameraLayoutLabel: '3 lentes triángulo + LiDAR', cameraCountLabel: '3 cámaras + LiDAR', fingerprintLocation: 'Sin huella / Face ID', screenInches: '6.1"', connectorType: 'Lightning', networkVariants: '5G (Face ID)' },
+    { brand: 'IPHONE', brandLabel: 'iPhone', technicalCode: 'A3090', commercialName: 'iPhone 15 (Global)', variantNote: 'Puerto USB-C y Dynamic Island con vidrio trasero mate', keywords: 'iphone 15 a3090', cameraLayout: 'DUAL_DIAGONAL_ISLAND', cameraLayoutLabel: '2 lentes en diagonal (isla)', cameraCountLabel: '2 cámaras diag.', fingerprintLocation: 'Sin huella / Face ID', screenInches: '6.1"', connectorType: 'USB-C', networkVariants: '5G USB-C (Face ID)' },
+    { brand: 'IPHONE', brandLabel: 'iPhone', technicalCode: 'A3106', commercialName: 'iPhone 15 Pro Max (Global)', variantNote: 'Marco de titanio, USB-C y botón de Acción', keywords: 'iphone 15 pro max a3106', cameraLayout: 'TRIPLE_TRIANGLE_PRO', cameraLayoutLabel: '3 lentes triángulo + LiDAR', cameraCountLabel: '3 cámaras + LiDAR', fingerprintLocation: 'Sin huella / Face ID', screenInches: '6.7"', connectorType: 'USB-C', networkVariants: '5G USB-C (Titanio)' }
   ];
 
   function normalizeModelCode(raw) {
@@ -3271,6 +3281,7 @@
         .toLowerCase();
       return (
         itemCodeNorm.includes(codeQuery) ||
+        (itemCodeNorm.length >= 5 && codeQuery.includes(itemCodeNorm)) ||
         commercialNorm.includes(textQuery) ||
         keywordsNorm.includes(textQuery) ||
         normalizeModelCode(item.keywords).includes(codeQuery) ||
@@ -3278,6 +3289,11 @@
         item.brandLabel.toLowerCase().includes(textQuery)
       );
     });
+  }
+
+  function buildModelRealPhotoSearchUrl(entry) {
+    const query = `${entry && entry.commercialName ? entry.commercialName : ''} ${entry && entry.technicalCode ? entry.technicalCode : ''} back`.trim();
+    return `https://www.google.com/search?tbm=isch&q=${encodeURIComponent(query)}`;
   }
 
   const GEMINI_MODEL_IDENTIFY_PROMPT = [
@@ -3431,6 +3447,10 @@
     GEMINI_PHOTO_API_KEY_STORAGE_KEY,
     GEMINI_PHOTO_MODEL,
     GEMINI_PHOTO_FALLBACK_MODEL,
+    GEMINI_FALLBACK_DEFAULT_MODELS,
+    buildGeminiListModelsUrl,
+    isGeminiVisionGenerateModel,
+    selectOrderedGeminiVisionModels,
     buildGeminiPhotoGenerateContentUrls,
     requestGeminiPhotoWithFallback,
     GOOGLE_AI_STUDIO_APIKEY_URL,
@@ -3491,6 +3511,7 @@
     MODEL_TECH_CATALOG,
     normalizeModelCode,
     searchModelCatalog,
+    buildModelRealPhotoSearchUrl,
     GEMINI_MODEL_IDENTIFY_PROMPT,
     parseGeminiModelCandidates,
     loadGeminiPhotoApiKey,
@@ -7630,6 +7651,123 @@
     `;
   }
 
+  function renderPhoneBackSvgHtml(entry) {
+    const brand = String((entry && entry.brand) || 'SAMSUNG').toUpperCase();
+    const layout = String((entry && entry.cameraLayout) || 'TRIPLE_VERTICAL_ISLAND');
+    const fp = String((entry && entry.fingerprintLocation) || '');
+    const connector = String((entry && entry.connectorType) || 'USB-C');
+    const code = String((entry && entry.technicalCode) || '');
+
+    const chassisFill =
+      brand === 'MOTOROLA'
+        ? '#1E3A8A'
+        : brand === 'XIAOMI'
+          ? '#27272A'
+          : brand === 'IPHONE'
+            ? '#334155'
+            : '#1E293B';
+
+    const lens = (cx, cy, r) =>
+      `<circle cx="${cx}" cy="${cy}" r="${r}" fill="#020617" stroke="#64748B" stroke-width="1.4"/>` +
+      `<circle cx="${cx}" cy="${cy}" r="${(r * 0.58).toFixed(1)}" fill="#0F172A"/>` +
+      `<circle cx="${(cx - r * 0.22).toFixed(1)}" cy="${(cy - r * 0.22).toFixed(1)}" r="${(r * 0.2).toFixed(1)}" fill="#38BDF8" opacity="0.8"/>`;
+
+    const flash = (cx, cy, r = 2.6) =>
+      `<circle cx="${cx}" cy="${cy}" r="${r}" fill="#FDE68A" stroke="#F59E0B" stroke-width="0.9"/>`;
+
+    let cameraSvg = '';
+    if (layout === 'SINGLE_CORNER') {
+      cameraSvg =
+        `<rect x="13" y="13" width="16" height="25" rx="7" fill="#0B1120" stroke="#475569" stroke-width="1.2"/>` +
+        lens(21, 21, 5.2) +
+        flash(21, 32, 2.5);
+    } else if (layout === 'DUAL_VERTICAL_LOOSE') {
+      cameraSvg = lens(21, 21, 5.0) + lens(21, 35, 5.0) + flash(32, 28, 2.5);
+    } else if (layout === 'DUAL_VERTICAL_ISLAND') {
+      const isIphoneWide = brand === 'IPHONE' && code.startsWith('A21');
+      const islW = isIphoneWide ? 24 : 18;
+      cameraSvg =
+        `<rect x="12" y="12" width="${islW}" height="28" rx="6" fill="#0B1120" stroke="#475569" stroke-width="1.2"/>` +
+        lens(19, 20, 4.4) +
+        lens(19, 32, 4.4) +
+        flash(12 + islW - 4.5, 26, 2.3);
+    } else if (layout === 'DUAL_DIAGONAL_ISLAND') {
+      cameraSvg =
+        `<rect x="12" y="12" width="26" height="26" rx="6" fill="#0B1120" stroke="#475569" stroke-width="1.2"/>` +
+        lens(20, 20, 4.5) +
+        lens(30, 30, 4.5) +
+        flash(30.5, 18.5, 2.3);
+    } else if (layout === 'TRIPLE_VERTICAL_LOOSE') {
+      cameraSvg = lens(21, 20, 4.7) + lens(21, 32.5, 4.7) + lens(21, 45, 4.7) + flash(32.5, 26, 2.5);
+    } else if (layout === 'TRIPLE_VERTICAL_ISLAND') {
+      cameraSvg =
+        `<rect x="13" y="12" width="16" height="37" rx="7.5" fill="#0B1120" stroke="#475569" stroke-width="1.2"/>` +
+        lens(21, 20, 4.1) +
+        lens(21, 30.5, 4.1) +
+        lens(21, 41, 4.1) +
+        flash(35, 22, 2.5);
+    } else if (layout === 'TRIPLE_TRIANGLE_PRO') {
+      cameraSvg =
+        `<rect x="12" y="12" width="28" height="28" rx="6.5" fill="#0B1120" stroke="#475569" stroke-width="1.2"/>` +
+        lens(20, 20, 4.4) +
+        lens(20, 32, 4.4) +
+        lens(31.5, 26, 4.4) +
+        flash(31.5, 17.5, 2.1) +
+        `<circle cx="31.5" cy="34.5" r="2.2" fill="#1E293B" stroke="#475569" stroke-width="0.7"/>`;
+    } else if (layout === 'QUAD_SAMSUNG_LOOSE') {
+      cameraSvg =
+        lens(21, 19, 4.5) +
+        lens(21, 31, 4.5) +
+        lens(21, 43, 4.5) +
+        flash(32.5, 25, 2.4) +
+        lens(32.5, 37, 3.3);
+    } else if (layout === 'QUAD_RECTANGULAR_ISLAND') {
+      cameraSvg =
+        `<rect x="12" y="12" width="24" height="33" rx="5.5" fill="#0B1120" stroke="#475569" stroke-width="1.2"/>` +
+        lens(19.5, 21, 3.8) +
+        lens(29.5, 21, 3.8) +
+        lens(19.5, 32, 3.8) +
+        lens(29.5, 32, 3.8) +
+        flash(24.5, 40.2, 2.1);
+    } else if (layout === 'SQUARE_ISLAND_REAR_FP') {
+      cameraSvg =
+        `<rect x="13" y="12" width="52" height="31" rx="6" fill="#0B1120" stroke="#475569" stroke-width="1.2"/>` +
+        lens(24, 21, 4.0) +
+        lens(24, 34, 4.0) +
+        flash(36, 21, 2.2) +
+        `<circle cx="52" cy="27.5" r="6.2" fill="#1E293B" stroke="#38BDF8" stroke-width="1.3"/>`;
+    }
+
+    let fpSvg = '';
+    if (fp === 'Lateral (botón)') {
+      fpSvg =
+        `<rect x="69" y="45" width="3.5" height="20" rx="1.6" fill="#38BDF8"/>` +
+        `<line x1="53" y1="55" x2="69" y2="55" stroke="#38BDF8" stroke-width="1.3"/>`;
+    } else if (fp === 'Trasero' && layout !== 'SQUARE_ISLAND_REAR_FP') {
+      fpSvg =
+        `<circle cx="39" cy="51" r="6.8" fill="#0F172A" stroke="#38BDF8" stroke-width="1.5"/>` +
+        `<circle cx="39" cy="51" r="3.6" fill="none" stroke="#38BDF8" stroke-width="1" opacity="0.7"/>`;
+    } else if (fp === 'En pantalla') {
+      fpSvg =
+        `<circle cx="39" cy="107" r="6.2" fill="#38BDF8" fill-opacity="0.18" stroke="#38BDF8" stroke-width="1.4" stroke-dasharray="3 2.5"/>` +
+        `<circle cx="39" cy="107" r="3.2" fill="#38BDF8" fill-opacity="0.35"/>`;
+    }
+
+    const portW = connector === 'USB-C' ? 14 : connector === 'Micro-USB' ? 11.5 : 10;
+    const portColor = connector === 'USB-C' ? '#38BDF8' : connector === 'Micro-USB' ? '#FBBF24' : '#E2E8F0';
+    const portX = (78 - portW) / 2;
+    const portSvg = `<rect x="${portX}" y="128" width="${portW}" height="4" rx="2" fill="${portColor}"/>`;
+
+    return `
+      <svg class="model-back-svg" viewBox="0 0 78 138" role="img" aria-label="Esquema trasero ${escapeHtml(entry && entry.commercialName ? entry.commercialName : '')}">
+        <rect x="7" y="5" width="64" height="128" rx="10" fill="${chassisFill}" stroke="#94A3B8" stroke-width="1.8"/>
+        ${cameraSvg}
+        ${fpSvg}
+        ${portSvg}
+      </svg>
+    `;
+  }
+
   function renderModelCatalogCardsHtml(entries, buttonLabel) {
     if (!entries || !entries.length) {
       return `
@@ -7649,7 +7787,29 @@
           <span class="model-tech-code-pill">${escapeHtml(entry.technicalCode)}</span>
         </div>
         <div style="font-weight:800;font-size:1rem;color:var(--ink);">${escapeHtml(entry.commercialName)}</div>
+        <div class="model-visual-spec-box">
+          <div class="model-back-svg-wrap">
+            ${renderPhoneBackSvgHtml(entry)}
+          </div>
+          <div class="model-spec-lines">
+            <div class="model-spec-heading">${escapeHtml(entry.cameraLayoutLabel || 'Módulo trasero')}</div>
+            <div class="model-spec-row"><span>Cámaras:</span><strong>${escapeHtml(entry.cameraCountLabel || '-')}</strong></div>
+            <div class="model-spec-row"><span>Pantalla:</span><strong>${escapeHtml(entry.screenInches || '-')}</strong></div>
+            <div class="model-spec-row"><span>Conector:</span><strong>${escapeHtml(entry.connectorType || '-')}</strong></div>
+            <div class="model-spec-row"><span>Huella:</span><strong>${escapeHtml(entry.fingerprintLocation || '-')}</strong></div>
+            <div class="model-spec-row"><span>Red:</span><strong>${escapeHtml(entry.networkVariants || '-')}</strong></div>
+          </div>
+        </div>
         ${entry.variantNote ? `<div class="muted" style="font-size:0.82rem;">${escapeHtml(entry.variantNote)}</div>` : ''}
+        <a
+          class="btn btn-outline-primary btn-full"
+          href="${escapeHtml(buildModelRealPhotoSearchUrl(entry))}"
+          target="_blank"
+          rel="noopener noreferrer"
+          data-view-real-photos="${idx}"
+        >
+          🖼️ Ver fotos reales
+        </a>
         <button type="button" class="btn btn-primary btn-full" data-use-tech-model="${idx}">
           ➕ ${escapeHtml(buttonLabel)}
         </button>
@@ -7667,7 +7827,7 @@
         <div class="card frp-hero-card stack" id="model-identifier-hero-card">
           <div>
             <div class="section-title" style="color:#1E3A8A;">🔎 Identificador de Modelo</div>
-            <div class="muted">Busca por código técnico de tapa trasera / bandeja SIM o analiza una foto del equipo con Gemini IA.</div>
+            <div class="muted">Busca por código técnico con vista previa trasera y ficha técnica o analiza una foto del equipo con Gemini IA.</div>
           </div>
           <div class="segmented" style="width:100%;display:grid;grid-template-columns:1fr 1fr;">
             <button type="button" class="segmented-btn ${ui.modelIdInnerTab !== 'photo' ? 'active' : ''}" data-model-id-inner="code">🔍 Por Código</button>
@@ -7684,7 +7844,7 @@
             <div class="card stack" id="model-id-missing-key-card" style="background:#FFFBEB;border-color:#F59E0B;">
               <div style="font-weight:800;color:#78350F;">⚠️ Falta configurar tu API Key de Gemini</div>
               <div style="font-size:0.84rem;color:#78350F;">
-                Para analizar fotos con Gemini 2.5 Flash, pega tu clave gratuita de Google AI Studio en <strong>Ajustes → API Key Gemini (Identificador por Foto)</strong>.
+                Para analizar fotos con Gemini IA (autodetección de modelos activos), pega tu clave gratuita de Google AI Studio en <strong>Ajustes → API Key Gemini (Identificador por Foto)</strong>.
               </div>
               <div class="grid-2">
                 <button type="button" class="btn btn-primary" id="model-id-go-settings-btn">⚙️ Ir a Ajustes</button>
@@ -7713,7 +7873,7 @@
                 <img src="${escapeHtml(ui.modelIdPhotoPreviewUrl)}" alt="Foto del equipo a identificar" class="model-photo-preview-img" />
               </div>
               <button type="button" class="btn btn-emerald btn-full" id="model-id-analyze-photo-btn" ${ui.modelIdAiBusy ? 'disabled' : ''}>
-                ${ui.modelIdAiBusy ? '⏳ Analizando con Gemini 2.5 Flash...' : '✨ Identificar modelo con IA'}
+                ${ui.modelIdAiBusy ? '⏳ Analizando con Gemini IA...' : '✨ Identificar modelo con IA'}
               </button>
             `
                 : ''
@@ -7722,7 +7882,7 @@
 
           ${
             ui.modelIdAiBusy
-              ? `<div class="sync-feedback">⏳ Comprimiendo imagen y consultando a Gemini 2.5 Flash...</div>`
+              ? `<div class="sync-feedback">⏳ Detectando modelo activo de Gemini Vision y analizando foto...</div>`
               : ui.modelIdAiError
                 ? `<div class="sync-feedback sync-feedback-err stack" style="gap:8px;">
                      <div>${escapeHtml(ui.modelIdAiError)}</div>
@@ -7760,7 +7920,7 @@
               type="search"
               id="model-id-code-search"
               class="input"
-              placeholder="Código técnico o modelo (ej. SM-A145M, sma145, XT2343, 23129, A2633...)"
+              placeholder="Código técnico o modelo (ej. SM-A145M, SM-S711B, XT2235-2, 23129, A2633...)"
               value="${escapeHtml(ui.modelIdCodeSearch)}"
             />
             <div class="chip-row">
@@ -7813,15 +7973,108 @@
     });
   }
 
-  function buildGeminiPhotoGenerateContentUrls(apiKey) {
+  function buildGeminiListModelsUrl(apiKey) {
     const encodedKey = encodeURIComponent(String(apiKey || '').trim());
-    return [GEMINI_PHOTO_MODEL, GEMINI_PHOTO_FALLBACK_MODEL].map(
-      (model) => `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodedKey}`
+    return `https://generativelanguage.googleapis.com/v1beta/models?key=${encodedKey}`;
+  }
+
+  function isGeminiVisionGenerateModel(modelId, supportedMethods) {
+    const methods = Array.isArray(supportedMethods) ? supportedMethods : [];
+    const supportsGen = methods.some((m) => String(m || '').toLowerCase() === 'generatecontent');
+    if (!supportsGen) return false;
+    const id = String(modelId || '').trim().toLowerCase().replace(/^models\//, '');
+    if (!id.includes('gemini')) return false;
+    const excluded = ['embedding', 'aqa', 'imagen', 'veo', 'tts', 'native-audio', 'lyria', 'robotics', 'bisect'];
+    if (excluded.some((k) => id.includes(k))) return false;
+    if ((id === 'gemini-pro' || id.startsWith('gemini-1.0')) && !id.includes('vision')) return false;
+    return (
+      id.includes('2.5') ||
+      id.includes('2.0') ||
+      id.includes('1.5') ||
+      id.includes('3.') ||
+      id.includes('4.') ||
+      id.includes('flash') ||
+      id.includes('vision') ||
+      id.includes('latest')
     );
   }
 
-  async function requestGeminiPhotoWithFallback(fetchFn, apiKey, requestBody) {
-    const urls = buildGeminiPhotoGenerateContentUrls(apiKey);
+  function geminiModelRankScore(modelId) {
+    const id = String(modelId || '').trim().toLowerCase().replace(/^models\//, '');
+    if (id === 'gemini-2.5-flash') return 0;
+    if (id.startsWith('gemini-2.5-flash') && !id.includes('lite')) return 1;
+    if (id === 'gemini-2.5-flash-lite') return 2;
+    if (id.startsWith('gemini-2.5-flash-lite')) return 3;
+    if (id === 'gemini-2.0-flash') return 4;
+    if (id.startsWith('gemini-2.0-flash') && !id.includes('lite')) return 5;
+    if (id.startsWith('gemini-2.0-flash-lite')) return 6;
+    if (id === 'gemini-1.5-flash' || id === 'gemini-1.5-flash-latest') return 7;
+    if (id.startsWith('gemini-1.5-flash')) return 8;
+    if (id === 'gemini-flash-latest') return 9;
+    if (id.includes('flash')) return 10;
+    if (id.includes('pro')) return 11;
+    return 20;
+  }
+
+  function selectOrderedGeminiVisionModels(listResponse) {
+    const models = listResponse && Array.isArray(listResponse.models) ? listResponse.models : [];
+    const eligible = [];
+    const seen = new Set();
+    models.forEach((m) => {
+      const cleanId = String((m && m.name) || '')
+        .trim()
+        .replace(/^models\//, '');
+      if (!cleanId || seen.has(cleanId)) return;
+      if (!isGeminiVisionGenerateModel(cleanId, m && m.supportedGenerationMethods)) return;
+      seen.add(cleanId);
+      eligible.push(cleanId);
+    });
+    return eligible.sort((a, b) => {
+      const diff = geminiModelRankScore(a) - geminiModelRankScore(b);
+      if (diff !== 0) return diff;
+      if (a.length !== b.length) return a.length - b.length;
+      return a.localeCompare(b);
+    });
+  }
+
+  function buildGeminiPhotoGenerateContentUrls(apiKey, modelIds) {
+    const encodedKey = encodeURIComponent(String(apiKey || '').trim());
+    const models =
+      Array.isArray(modelIds) && modelIds.length
+        ? modelIds
+        : GEMINI_FALLBACK_DEFAULT_MODELS;
+    return models.map(
+      (model) =>
+        `https://generativelanguage.googleapis.com/v1beta/models/${String(model).replace(/^models\//, '')}:generateContent?key=${encodedKey}`
+    );
+  }
+
+  async function requestGeminiPhotoWithFallback(fetchFn, apiKey, requestBody, options = {}) {
+    let discoveredModels = null;
+    if (!options.skipDiscovery) {
+      const listUrl = options.listModelsUrl || buildGeminiListModelsUrl(apiKey);
+      try {
+        const listRes = await fetchFn(listUrl, { method: 'GET' });
+        const listData = await listRes.json().catch(() => ({}));
+        if (!listRes.ok) {
+          if (listRes.status === 400 || listRes.status === 401 || listRes.status === 403 || listRes.status === 429) {
+            return { res: listRes, data: listData };
+          }
+        } else {
+          const ordered = selectOrderedGeminiVisionModels(listData);
+          if (ordered.length) {
+            discoveredModels = ordered;
+          }
+        }
+      } catch (_err) {
+        // Fallback to default model order if ListModels fails transiently
+      }
+    }
+
+    const urls = buildGeminiPhotoGenerateContentUrls(
+      apiKey,
+      discoveredModels || GEMINI_FALLBACK_DEFAULT_MODELS
+    );
     let lastRes = null;
     let lastData = {};
     for (let i = 0; i < urls.length; i += 1) {

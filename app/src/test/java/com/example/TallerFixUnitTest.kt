@@ -8,6 +8,7 @@ import com.example.data.PatternAndPhotoSerializer
 import com.example.data.ReceptionCheckSerializer
 import com.example.data.SupplierRepository
 import com.example.model.BudgetCalculator
+import com.example.model.CameraBackLayout
 import com.example.model.CashFilterMode
 import com.example.model.CashMovement
 import com.example.model.CashMovementType
@@ -21,9 +22,11 @@ import com.example.model.DiagnosticCategory
 import com.example.model.DiagnosticKnowledgeBase
 import com.example.model.DiagnosticMatcher
 import com.example.model.FeedbackCategory
+import com.example.model.FingerprintLocation
 import com.example.model.FrameVariantTag
 import com.example.model.FrequentClientSuggester
 import com.example.model.FrpRecoveryGuide
+import com.example.model.GeminiModelDiscoveryHelper
 import com.example.model.GeminiModelIdentifierPrompt
 import com.example.model.GeminiModelPhotoParser
 import com.example.model.GuidedTourCatalog
@@ -55,6 +58,7 @@ import com.example.model.TarifarioCalculator
 import com.example.model.TarifarioItem
 import com.example.model.TrackingLinkHelper
 import com.example.model.UrgentReportWhatsAppHelper
+import com.example.model.UsbConnectorType
 import com.example.model.WARRANTY_CONDITIONS_TEXT
 import com.example.model.WarrantyCalculator
 import com.example.model.WarrantyStatus
@@ -2764,6 +2768,30 @@ class TallerFixUnitTest {
 
         // Cross-brand filter excludes other brands
         assertTrue(ModelTechnicalSearchHelper.search("SM-A145M", ModelTechnicalBrand.MOTOROLA).isEmpty())
+
+        // Suffix variant code matching (XT2235-2 -> XT2235) and newer Samsung S23 FE / A36 / A56
+        val motoSuffix = ModelTechnicalSearchHelper.search("XT2235-2")
+        assertTrue(motoSuffix.any { it.technicalCode == "XT2235" && it.commercialName == "Moto G32" })
+
+        val s23Fe = ModelTechnicalSearchHelper.search("SM-S711B")
+        assertTrue(s23Fe.any { it.commercialName == "Samsung Galaxy S23 FE (5G)" && it.cameraLayout == CameraBackLayout.TRIPLE_VERTICAL_LOOSE })
+
+        val a36 = ModelTechnicalSearchHelper.search("SM-A366E")
+        assertTrue(a36.any { it.commercialName == "Samsung Galaxy A36 (5G)" && it.cameraLayout == CameraBackLayout.TRIPLE_VERTICAL_ISLAND })
+
+        val a56 = ModelTechnicalSearchHelper.search("SM-A566E")
+        assertTrue(a56.any { it.commercialName == "Samsung Galaxy A56 (5G)" && it.fingerprintLocation == FingerprintLocation.IN_DISPLAY })
+
+        // Visual specs, connector types and real photo search URLs are populated for every entry
+        assertTrue(ModelTechnicalCatalog.entries.all {
+            it.screenInches.isNotBlank() &&
+                it.networkVariants.isNotBlank() &&
+                it.cameraCountLabel.isNotBlank() &&
+                it.realPhotoSearchUrl().startsWith("https://www.google.com/search?tbm=isch&q=")
+        })
+        val iphone15 = ModelTechnicalSearchHelper.search("A3090").first()
+        assertEquals(UsbConnectorType.USB_C, iphone15.connectorType)
+        assertEquals(CameraBackLayout.DUAL_DIAGONAL_ISLAND, iphone15.cameraLayout)
     }
 
     @Test
@@ -2826,35 +2854,59 @@ class TallerFixUnitTest {
     }
 
     @Test
-    fun geminiPhotoIdentifierClient_usesGemini35FlashLiteAndFallsBackToFlashLatestOn404() = runBlocking {
-        assertEquals("gemini-3.5-flash-lite", GeminiModelIdentifierPrompt.GEMINI_MODEL_ID)
-        assertEquals("gemini-flash-latest", GeminiModelIdentifierPrompt.GEMINI_FALLBACK_MODEL_ID)
+    fun geminiModelDiscovery_filtersAndOrdersActiveVisionModelsWithout404() = runBlocking {
         assertEquals(
-            "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=AIzaTest",
-            GeminiModelIdentifierPrompt.buildGenerateContentUrl(
-                GeminiModelIdentifierPrompt.GEMINI_MODEL_ID,
-                " AIzaTest "
-            )
-        )
-        assertEquals(
-            "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key=AIzaTest",
-            GeminiModelIdentifierPrompt.buildGenerateContentUrl(
-                GeminiModelIdentifierPrompt.GEMINI_FALLBACK_MODEL_ID,
-                " AIzaTest "
-            )
+            "https://generativelanguage.googleapis.com/v1beta/models?key=AIzaTest",
+            GeminiModelDiscoveryHelper.buildListModelsUrl(" AIzaTest ")
         )
 
-        val calledUrls = mutableListOf<String>()
+        val rawListJson = """
+            {
+              "models": [
+                {"name": "models/text-embedding-004", "supportedGenerationMethods": ["embedContent"]},
+                {"name": "models/imagen-3.0-generate-002", "supportedGenerationMethods": ["generateContent"]},
+                {"name": "models/gemini-1.0-pro", "supportedGenerationMethods": ["generateContent"]},
+                {"name": "models/gemini-2.5-flash-preview-tts", "supportedGenerationMethods": ["generateContent"]},
+                {"name": "models/gemini-2.0-flash", "supportedGenerationMethods": ["generateContent"]},
+                {"name": "models/gemini-2.5-flash-lite", "supportedGenerationMethods": ["generateContent"]},
+                {"name": "models/gemini-2.5-flash", "supportedGenerationMethods": ["generateContent"]},
+                {"name": "models/gemini-1.5-flash", "supportedGenerationMethods": ["generateContent"]}
+              ]
+            }
+        """.trimIndent()
+
+        val ordered = GeminiModelDiscoveryHelper.selectOrderedVisionModels(rawListJson)
+        assertEquals(
+            listOf(
+                "gemini-2.5-flash",
+                "gemini-2.5-flash-lite",
+                "gemini-2.0-flash",
+                "gemini-1.5-flash"
+            ),
+            ordered
+        )
+        assertEquals("gemini-2.5-flash", GeminiModelDiscoveryHelper.pickBestVisionModel(rawListJson))
+
+        // When only gemini-2.0-flash is active for the key, auto-discovery picks it directly without hitting 404
+        val calledRequests = mutableListOf<String>()
         val mockHttp = OkHttpClient.Builder()
             .addInterceptor { chain ->
                 val req = chain.request()
                 val fullUrl = req.url.toString()
-                calledUrls.add(fullUrl)
+                calledRequests.add("${req.method} $fullUrl")
                 val (code, body) = when {
-                    fullUrl.contains("models/gemini-3.5-flash-lite:generateContent") -> {
-                        404 to """{"error":{"code":404,"message":"Model not found"}}"""
+                    req.method == "GET" && fullUrl.contains("/v1beta/models?key=AIzaTest") -> {
+                        200 to """
+                            {
+                              "models": [
+                                {"name": "models/embedding-001", "supportedGenerationMethods": ["embedContent"]},
+                                {"name": "models/gemini-2.0-flash", "supportedGenerationMethods": ["generateContent"]},
+                                {"name": "models/gemini-1.5-flash", "supportedGenerationMethods": ["generateContent"]}
+                              ]
+                            }
+                        """.trimIndent()
                     }
-                    fullUrl.contains("models/gemini-flash-latest:generateContent") -> {
+                    req.method == "POST" && fullUrl.contains("models/gemini-2.0-flash:generateContent?key=AIzaTest") -> {
                         200 to """
                             {
                               "candidates": [
@@ -2871,7 +2923,10 @@ class TallerFixUnitTest {
                             }
                         """.trimIndent()
                     }
-                    else -> 401 to """{"error":{"code":401,"message":"API key invalid"}}"""
+                    req.method == "GET" && fullUrl.contains("/v1beta/models?key=AIzaBad") -> {
+                        401 to """{"error":{"code":401,"message":"API key invalid"}}"""
+                    }
+                    else -> 404 to """{"error":{"code":404,"message":"Model not found"}}"""
                 }
                 Response.Builder()
                     .request(req)
@@ -2884,29 +2939,28 @@ class TallerFixUnitTest {
             .build()
 
         val client = GeminiPhotoIdentifierClient(client = mockHttp)
-        val fallbackResult = client.identifyFromBase64Jpeg(
+        val discoveryResult = client.identifyFromBase64Jpeg(
             base64Jpeg = "ZmFrZV9qcGVn",
             apiKey = "AIzaTest"
         )
-        assertTrue(fallbackResult is GeminiPhotoIdentifyResult.Success)
-        val candidates = (fallbackResult as GeminiPhotoIdentifyResult.Success).candidates
+        assertTrue(discoveryResult is GeminiPhotoIdentifyResult.Success)
+        val candidates = (discoveryResult as GeminiPhotoIdentifyResult.Success).candidates
         assertEquals(1, candidates.size)
         assertEquals("Samsung Galaxy A54 (5G)", candidates[0].commercialName)
         assertEquals("SM-A546E", candidates[0].technicalCode)
-        assertEquals(2, calledUrls.size)
-        assertTrue(calledUrls[0].contains("models/gemini-3.5-flash-lite:generateContent?key=AIzaTest"))
-        assertTrue(calledUrls[1].contains("models/gemini-flash-latest:generateContent?key=AIzaTest"))
+        assertEquals(2, calledRequests.size)
+        assertTrue(calledRequests[0].startsWith("GET https://generativelanguage.googleapis.com/v1beta/models?key=AIzaTest"))
+        assertTrue(calledRequests[1].startsWith("POST https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=AIzaTest"))
 
-        // Non-404 auth error stops immediately without calling fallback
-        calledUrls.clear()
+        // Auth error (401) during model discovery fails immediately without making a generateContent POST
+        calledRequests.clear()
         val authErrResult = client.identifyFromBase64Jpeg(
             base64Jpeg = "ZmFrZV9qcGVn",
-            apiKey = "AIzaBad",
-            endpointOverride = "https://example.test/v1beta/models/other:generateContent?key=AIzaBad",
-            fallbackEndpointOverride = "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key=AIzaBad"
+            apiKey = "AIzaBad"
         )
         assertTrue(authErrResult is GeminiPhotoIdentifyResult.Failure)
         assertTrue((authErrResult as GeminiPhotoIdentifyResult.Failure).isAuthOrKeyError)
-        assertEquals(1, calledUrls.size)
+        assertEquals(1, calledRequests.size)
+        assertTrue(calledRequests[0].startsWith("GET "))
     }
 }

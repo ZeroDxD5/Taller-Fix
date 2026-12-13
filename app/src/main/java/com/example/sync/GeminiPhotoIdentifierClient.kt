@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Base64
 import com.example.model.AiModelCandidate
+import com.example.model.GeminiModelDiscoveryHelper
 import com.example.model.GeminiModelIdentifierPrompt
 import com.example.model.GeminiModelPhotoParser
 import com.squareup.moshi.JsonClass
@@ -111,11 +112,60 @@ class GeminiPhotoIdentifierClient(
         identifyFromBase64Jpeg(base64Jpeg = base64Jpeg, apiKey = cleanKey)
     }
 
+    private sealed interface DiscoveryOutcome {
+        data class Models(val orderedModelIds: List<String>) : DiscoveryOutcome
+        data class ImmediateFailure(val failure: GeminiPhotoIdentifyResult.Failure) : DiscoveryOutcome
+    }
+
+    private fun discoverActiveVisionModels(
+        cleanKey: String,
+        listModelsEndpointOverride: String? = null
+    ): DiscoveryOutcome {
+        val listUrl = listModelsEndpointOverride ?: GeminiModelDiscoveryHelper.buildListModelsUrl(cleanKey)
+        val request = Request.Builder().url(listUrl).get().build()
+        return runCatching {
+            client.newCall(request).execute().use { response ->
+                val rawBody = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    val parsedErr = runCatching { responseAdapter.fromJson(rawBody) }.getOrNull()
+                    val apiErr = parsedErr?.error?.message?.takeIf { it.isNotBlank() }
+                        ?: "Error HTTP ${response.code}"
+                    if (response.code == 400 || response.code == 401 || response.code == 403) {
+                        return@use DiscoveryOutcome.ImmediateFailure(
+                            GeminiPhotoIdentifyResult.Failure(
+                                message = "API Key de Gemini inválida o sin permisos ($apiErr). Verifícala en Ajustes.",
+                                isAuthOrKeyError = true
+                            )
+                        )
+                    }
+                    if (response.code == 429) {
+                        return@use DiscoveryOutcome.ImmediateFailure(
+                            GeminiPhotoIdentifyResult.Failure(
+                                message = "Se alcanzó el límite temporal gratuito de Gemini. Intenta nuevamente en unos segundos."
+                            )
+                        )
+                    }
+                    return@use DiscoveryOutcome.Models(GeminiModelDiscoveryHelper.FALLBACK_DEFAULT_MODELS)
+                }
+
+                val discovered = GeminiModelDiscoveryHelper.selectOrderedVisionModels(rawBody)
+                if (discovered.isNotEmpty()) {
+                    DiscoveryOutcome.Models(discovered)
+                } else {
+                    DiscoveryOutcome.Models(GeminiModelDiscoveryHelper.FALLBACK_DEFAULT_MODELS)
+                }
+            }
+        }.getOrElse {
+            DiscoveryOutcome.Models(GeminiModelDiscoveryHelper.FALLBACK_DEFAULT_MODELS)
+        }
+    }
+
     suspend fun identifyFromBase64Jpeg(
         base64Jpeg: String,
         apiKey: String,
         endpointOverride: String? = null,
-        fallbackEndpointOverride: String? = null
+        fallbackEndpointOverride: String? = null,
+        listModelsEndpointOverride: String? = null
     ): GeminiPhotoIdentifyResult = withContext(Dispatchers.IO) {
         val cleanKey = apiKey.trim()
         if (cleanKey.isBlank()) {
@@ -123,6 +173,20 @@ class GeminiPhotoIdentifierClient(
                 message = "Falta configurar tu API Key de Gemini en Ajustes.",
                 isAuthOrKeyError = true
             )
+        }
+
+        val endpointsToTry: List<String> = if (endpointOverride != null) {
+            listOfNotNull(endpointOverride, fallbackEndpointOverride)
+        } else {
+            when (val discovery = discoverActiveVisionModels(cleanKey, listModelsEndpointOverride)) {
+                is DiscoveryOutcome.ImmediateFailure -> return@withContext discovery.failure
+                is DiscoveryOutcome.Models -> discovery.orderedModelIds.map { modelId ->
+                    GeminiModelIdentifierPrompt.buildGenerateContentUrl(
+                        modelId = modelId,
+                        apiKey = cleanKey
+                    )
+                }
+            }
         }
 
         val payload = GeminiGenerateRequestDto(
@@ -144,21 +208,6 @@ class GeminiPhotoIdentifierClient(
                 temperature = 0.2
             )
         )
-
-        val endpointsToTry = if (endpointOverride != null) {
-            listOfNotNull(endpointOverride, fallbackEndpointOverride)
-        } else {
-            listOf(
-                GeminiModelIdentifierPrompt.buildGenerateContentUrl(
-                    modelId = GeminiModelIdentifierPrompt.GEMINI_MODEL_ID,
-                    apiKey = cleanKey
-                ),
-                GeminiModelIdentifierPrompt.buildGenerateContentUrl(
-                    modelId = GeminiModelIdentifierPrompt.GEMINI_FALLBACK_MODEL_ID,
-                    apiKey = cleanKey
-                )
-            )
-        }
 
         val bodyJson = requestAdapter.toJson(payload)
 
@@ -219,7 +268,7 @@ class GeminiPhotoIdentifierClient(
         }
 
         GeminiPhotoIdentifyResult.Failure(
-            message = "No se encontró el modelo de Gemini configurado (Error 404)."
+            message = "No se encontró un modelo de Gemini con soporte de visión activo para esta clave (Error 404)."
         )
     }
 
