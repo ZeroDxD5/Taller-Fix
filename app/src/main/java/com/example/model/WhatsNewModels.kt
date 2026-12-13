@@ -27,6 +27,7 @@ enum class SpotlightTargetId {
     INVENTORY_TARIFARIO_SUBTAB,
     DIAGNOSTIC_HARDWARE_TEST_CARD,
     DIAGNOSTIC_CODES_IMEI_SECTION,
+    DIAGNOSTIC_MODEL_IDENTIFIER_SECTION,
     REPORTS_CASHFLOW_TAB,
     TOPBAR_ACCOUNT_VIP_PILL,
     TOPBAR_SETTINGS_BUTTON
@@ -163,8 +164,17 @@ object GuidedTourCatalog {
             diagnosticSubTab = "CODES_IMEI"
         ),
         SpotlightTourStep(
+            id = "full_model_identifier",
+            badge = "10 · Identificador",
+            title = "Identificador de Modelo (Código y Foto IA)",
+            description = "Busca modelos exactos por código técnico de tapa o bandeja SIM (SM-A145M, XT2343, 23129, A2633) diferenciando 4G vs 5G, o saca una foto con Gemini IA cuando no tiene etiqueta.",
+            screenTarget = WhatsNewNavigationTarget.DIAGNOSTIC,
+            spotlightTarget = SpotlightTargetId.DIAGNOSTIC_MODEL_IDENTIFIER_SECTION,
+            diagnosticSubTab = "MODEL_IDENTIFIER"
+        ),
+        SpotlightTourStep(
             id = "full_cashflow_reports",
-            badge = "10 · Finanzas",
+            badge = "11 · Finanzas",
             title = "Caja, Gastos y Reportes",
             description = "Registra ingresos extra y gastos del taller en Caja y Gastos para ver tu saldo real, y revisa estadísticas mensuales Top 5 y reportes PDF en Reportes.",
             screenTarget = WhatsNewNavigationTarget.REPORTS,
@@ -173,7 +183,7 @@ object GuidedTourCatalog {
         ),
         SpotlightTourStep(
             id = "full_cloud_vip",
-            badge = "11 · Nube y VIP",
+            badge = "12 · Nube y VIP",
             title = "Respaldo en la Nube y Prueba VIP",
             description = "Desde aquí creas tu cuenta TallerFix para sincronizar órdenes en la nube, activar tu prueba gratuita VIP de 15 días o ingresar tu código de licencia.",
             screenTarget = WhatsNewNavigationTarget.ORDERS,
@@ -181,9 +191,9 @@ object GuidedTourCatalog {
         ),
         SpotlightTourStep(
             id = "full_settings",
-            badge = "12 · Ajustes",
-            title = "Ajustes, Respaldos y Soporte",
-            description = "En Ajustes exportas o restauras copias locales (.json), configuras recordatorios de entrega, reportas fallas y puedes reiniciar este Tour Guiado cuando quieras.",
+            badge = "13 · Ajustes",
+            title = "Ajustes, API Key Gemini y Soporte",
+            description = "En Ajustes configuras tu API Key gratuita de Gemini para fotos IA, exportas copias .json, reportas fallas y puedes reiniciar este Tour Guiado cuando quieras.",
             screenTarget = WhatsNewNavigationTarget.ORDERS,
             spotlightTarget = SpotlightTargetId.TOPBAR_SETTINGS_BUTTON
         )
@@ -191,8 +201,17 @@ object GuidedTourCatalog {
 
     val whatsNewTourSteps: List<SpotlightTourStep> = listOf(
         SpotlightTourStep(
+            id = "wn_model_identifier",
+            badge = "Novedad 1 · Identificador",
+            title = "Identificador de Modelo (Código y Foto IA)",
+            description = "Nuevo buscador offline por código técnico (SM-A145M, XT2343, 23129, A2633) y análisis visual con foto vía Gemini 2.5 Flash para usar directo al crear órdenes.",
+            screenTarget = WhatsNewNavigationTarget.DIAGNOSTIC,
+            spotlightTarget = SpotlightTargetId.DIAGNOSTIC_MODEL_IDENTIFIER_SECTION,
+            diagnosticSubTab = "MODEL_IDENTIFIER"
+        ),
+        SpotlightTourStep(
             id = "wn_codes_imei",
-            badge = "Novedad 1 · Códigos e IMEI",
+            badge = "Novedad 2 · Códigos e IMEI",
             title = "Códigos Secretos e IMEI (ENACOM)",
             description = "Nuevo directorio por marca para copiar o marcar códigos de taller con ACTION_DIAL, más validador Luhn de 15 dígitos con acceso directo a ENACOM Argentina.",
             screenTarget = WhatsNewNavigationTarget.DIAGNOSTIC,
@@ -201,7 +220,7 @@ object GuidedTourCatalog {
         ),
         SpotlightTourStep(
             id = "wn_public_tracking",
-            badge = "Novedad 2 · Mostrador",
+            badge = "Novedad 3 · Mostrador",
             title = "Seguimiento Público para Clientes",
             description = "Ahora cada orden incluye un link público de seguimiento para compartir por WhatsApp. Tu cliente consulta el progreso en tiempo real sin iniciar sesión.",
             screenTarget = WhatsNewNavigationTarget.ORDERS,
@@ -210,7 +229,7 @@ object GuidedTourCatalog {
         ),
         SpotlightTourStep(
             id = "wn_client_signature",
-            badge = "Novedad 3 · Firma PDF",
+            badge = "Novedad 4 · Firma PDF",
             title = "Firma Digital del Cliente en Pantalla",
             description = "Captura la firma del cliente con el dedo al crear o entregar la orden. Se guarda en la nube y queda impresa automáticamente dentro del comprobante PDF.",
             screenTarget = WhatsNewNavigationTarget.ORDERS,
@@ -219,7 +238,7 @@ object GuidedTourCatalog {
         ),
         SpotlightTourStep(
             id = "wn_budget_calculator",
-            badge = "Novedad 4 · Cuotas",
+            badge = "Novedad 5 · Cuotas",
             title = "Calculadora Rápida de Presupuestos",
             description = "Calcula precios con comisión de Mercado Pago, débito o 3, 6 y 12 cuotas al instante, envía el presupuesto por WhatsApp o crea la orden con un toque.",
             screenTarget = WhatsNewNavigationTarget.ORDERS,
@@ -227,7 +246,7 @@ object GuidedTourCatalog {
         ),
         SpotlightTourStep(
             id = "wn_vip_trial",
-            badge = "Novedad 5 · 15 Días VIP",
+            badge = "Novedad 6 · 15 Días VIP",
             title = "Prueba Gratuita VIP y Cuenta Nube",
             description = "Los equipos nuevos reciben 15 días de prueba VIP automática para probar respaldo en la nube, reportes y comparador de repuestos sin límites.",
             screenTarget = WhatsNewNavigationTarget.ORDERS,
@@ -235,9 +254,9 @@ object GuidedTourCatalog {
         ),
         SpotlightTourStep(
             id = "wn_settings_tour",
-            badge = "Novedad 6 · Ayuda",
-            title = "Tour Completo y Soporte en Ajustes",
-            description = "Cuando quieras repasar toda la app con este spotlight interactivo, abre Ajustes y toca \"Iniciar Tour Guiado Completo\".",
+            badge = "Novedad 7 · Ayuda",
+            title = "Tour Completo y API Key en Ajustes",
+            description = "En Ajustes puedes cargar tu API Key gratuita de Gemini para fotos IA o reiniciar este Tour Guiado Completo cuando quieras.",
             screenTarget = WhatsNewNavigationTarget.ORDERS,
             spotlightTarget = SpotlightTargetId.TOPBAR_SETTINGS_BUTTON
         )
@@ -246,6 +265,61 @@ object GuidedTourCatalog {
 
 object WorkshopChangelog {
     val entries: List<WhatsNewVersionNotes> = listOf(
+        WhatsNewVersionNotes(
+            version = "1.8.0",
+            headline = "Nuevo Identificador de Modelo por Código Técnico offline y Foto con Gemini IA",
+            fixes = listOf(
+                "Acceso directo '¿No sabés el modelo?' integrado dentro de Nueva Orden para completar el equipo sin salir del formulario.",
+                "Guía de Diagnóstico renovada en cuadrícula 2×2 para acceder sin cortes a Guías, FRP, Códigos/IMEI e Identificar Modelo."
+            ),
+            features = listOf(
+                "Base offline de códigos técnicos frecuentes (Samsung, Motorola, Xiaomi/Redmi/POCO e iPhone) con búsqueda flexible con o sin guiones y distinción 4G vs 5G.",
+                "Identificación visual por foto (cámara o galería) usando Gemini 2.5 Flash con top 3 modelos probables y detalles de confirmación (flash, huella y cámaras).",
+                "Nuevo campo opcional 'API Key Gemini (Identificador por Foto)' en Ajustes con acceso directo a Google AI Studio."
+            ),
+            locationChanges = listOf(
+                WhatsNewLocationChange(
+                    title = "Identificador de Modelo (Código y Foto IA)",
+                    fromLocation = "Búsqueda manual",
+                    toLocation = "Guía de Diagnóstico → Identificar Modelo (y botón en Nueva Orden)",
+                    target = WhatsNewNavigationTarget.DIAGNOSTIC
+                )
+            ),
+            tourSteps = listOf(
+                WhatsNewTourStep(
+                    badge = "Novedad 1 · Identificador",
+                    title = "Identificador de Modelo (Código y Foto IA)",
+                    description = "Busca por código técnico (SM-A145M, XT2343, 23129, A2633) o identifica con foto vía Gemini 2.5 Flash y úsalo en una nueva orden.",
+                    target = WhatsNewNavigationTarget.DIAGNOSTIC,
+                    targetLabel = "Abrir Identificador",
+                    spotlightTarget = SpotlightTargetId.DIAGNOSTIC_MODEL_IDENTIFIER_SECTION
+                ),
+                WhatsNewTourStep(
+                    badge = "Novedad 2 · Códigos e IMEI",
+                    title = "Códigos Secretos e IMEI (ENACOM)",
+                    description = "Busca códigos de diagnóstico por marca y valida IMEIs con Luhn antes de consultar en ENACOM Argentina.",
+                    target = WhatsNewNavigationTarget.DIAGNOSTIC,
+                    targetLabel = "Ir a Códigos e IMEI",
+                    spotlightTarget = SpotlightTargetId.DIAGNOSTIC_CODES_IMEI_SECTION
+                ),
+                WhatsNewTourStep(
+                    badge = "Novedad 3 · Mostrador",
+                    title = "Seguimiento Público para Clientes",
+                    description = "Comparte el link único de cada orden por WhatsApp para que tu cliente consulte el estado sin iniciar sesión.",
+                    target = WhatsNewNavigationTarget.ORDERS,
+                    targetLabel = "Ir a Órdenes",
+                    spotlightTarget = SpotlightTargetId.ORDER_DETAIL_PUBLIC_TRACKING
+                ),
+                WhatsNewTourStep(
+                    badge = "Novedad 4 · Firma PDF",
+                    title = "Firma Digital del Cliente",
+                    description = "Captura la firma táctil en recepción o entrega para guardarla en la nube e imprimirla en el PDF.",
+                    target = WhatsNewNavigationTarget.ORDERS,
+                    targetLabel = "Crear orden",
+                    spotlightTarget = SpotlightTargetId.NEW_ORDER_SIGNATURE_CARD
+                )
+            )
+        ),
         WhatsNewVersionNotes(
             version = "1.7.0",
             headline = "Nuevo directorio de Códigos Secretos por marca y Verificador Rápido de IMEI (ENACOM)",

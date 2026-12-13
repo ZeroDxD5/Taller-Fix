@@ -30,6 +30,7 @@ interface CloudSyncStore {
     val deviceIdFlow: Flow<String>
     val testerBetaModeFlow: Flow<Boolean>
     val lastSeenVersionFlow: Flow<String>
+    val geminiPhotoApiKeyFlow: Flow<String>
     suspend fun getConfig(): CloudSyncConfig
     suspend fun saveConfig(supabaseUrl: String, supabaseAnonKey: String, tallerId: String)
     suspend fun saveVipPurchaseUrl(vipPurchaseUrl: String)
@@ -47,6 +48,8 @@ interface CloudSyncStore {
     suspend fun setTesterBetaMode(enabled: Boolean)
     suspend fun getLastSeenVersion(): String
     suspend fun saveLastSeenVersion(version: String)
+    suspend fun getGeminiPhotoApiKey(): String
+    suspend fun saveGeminiPhotoApiKey(apiKey: String)
     suspend fun getPendingQueue(): PendingSyncQueue
     suspend fun savePendingQueue(queue: PendingSyncQueue)
     suspend fun enqueueOrder(dto: RemoteOrderDto)
@@ -93,6 +96,7 @@ class DataStoreCloudSyncStore(
         val TRIAL_STARTED_AT = longPreferencesKey("trial_started_at")
         val TRIAL_ENDS_AT = longPreferencesKey("trial_ends_at")
         val TRIAL_LAST_CHECKED_AT = longPreferencesKey("trial_last_checked_at")
+        val GEMINI_PHOTO_API_KEY = stringPreferencesKey("gemini_photo_api_key")
     }
 
     private val orderListAdapter = moshi.adapter<List<RemoteOrderDto>>(
@@ -146,6 +150,10 @@ class DataStoreCloudSyncStore(
 
     override val lastSeenVersionFlow: Flow<String> = safePreferences.map { prefs ->
         prefs[Keys.LAST_SEEN_VERSION].orEmpty()
+    }
+
+    override val geminiPhotoApiKeyFlow: Flow<String> = safePreferences.map { prefs ->
+        prefs[Keys.GEMINI_PHOTO_API_KEY].orEmpty()
     }
 
     override suspend fun getConfig(): CloudSyncConfig =
@@ -269,6 +277,15 @@ class DataStoreCloudSyncStore(
     override suspend fun saveLastSeenVersion(version: String) {
         context.cloudSyncDataStore.edit { prefs ->
             prefs[Keys.LAST_SEEN_VERSION] = version.trim()
+        }
+    }
+
+    override suspend fun getGeminiPhotoApiKey(): String =
+        safePreferences.first()[Keys.GEMINI_PHOTO_API_KEY]?.trim().orEmpty()
+
+    override suspend fun saveGeminiPhotoApiKey(apiKey: String) {
+        context.cloudSyncDataStore.edit { prefs ->
+            prefs[Keys.GEMINI_PHOTO_API_KEY] = apiKey.trim()
         }
     }
 

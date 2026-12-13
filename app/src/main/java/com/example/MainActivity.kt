@@ -202,6 +202,8 @@ class MainActivity : ComponentActivity() {
                 val whatsNewNotes by viewModel.whatsNewNotes.collectAsStateWithLifecycle()
                 val reportSubmitState by viewModel.reportSubmitState.collectAsStateWithLifecycle()
                 val adminReportsState by viewModel.adminReportsState.collectAsStateWithLifecycle()
+                val geminiPhotoApiKey by viewModel.geminiPhotoApiKey.collectAsStateWithLifecycle()
+                val aiIdentifyState by viewModel.aiModelSearchState.collectAsStateWithLifecycle()
 
                 var hasNotificationPermission by remember {
                     mutableStateOf(DeliveryAlertNotifier.hasNotificationPermission(context))
@@ -240,6 +242,7 @@ class MainActivity : ComponentActivity() {
                 var pendingPrefilledPart by remember { mutableStateOf<PrefilledComparatorPart?>(null) }
                 var pendingPrefilledClient by remember { mutableStateOf<FrequentClient?>(null) }
                 var pendingPrefilledBudgetQuote by remember { mutableStateOf<PrefilledBudgetQuote?>(null) }
+                var pendingPrefilledDeviceModel by remember { mutableStateOf<String?>(null) }
                 var showBudgetCalculatorDialog by remember { mutableStateOf(false) }
 
                 val resolvedTourSteps = remember(activeTourSteps, dashboardState.orders.isEmpty()) {
@@ -333,6 +336,10 @@ class MainActivity : ComponentActivity() {
                             }
                             WhatsNewNavigationTarget.DIAGNOSTIC -> {
                                 when (currentStep.diagnosticSubTab) {
+                                    "MODEL_IDENTIFIER" -> {
+                                        tourDiagnosticSubTab = DiagnosticSubTab.MODEL_IDENTIFIER
+                                        tourDiagnosticSubTabTrigger += 1
+                                    }
                                     "CODES_IMEI" -> {
                                         tourDiagnosticSubTab = DiagnosticSubTab.CODES_IMEI
                                         tourDiagnosticSubTabTrigger += 1
@@ -407,7 +414,7 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         WhatsNewNavigationTarget.DIAGNOSTIC -> {
-                            tourDiagnosticSubTab = DiagnosticSubTab.CODES_IMEI
+                            tourDiagnosticSubTab = DiagnosticSubTab.MODEL_IDENTIFIER
                             tourDiagnosticSubTabTrigger += 1
                             navController.navigate(ROUTE_DIAGNOSTIC) {
                                 popUpTo(navController.graph.findStartDestination().id) { saveState = true }
@@ -444,6 +451,7 @@ class MainActivity : ComponentActivity() {
                         pendingPrefilledPart = null
                         pendingPrefilledClient = null
                         pendingPrefilledBudgetQuote = null
+                        pendingPrefilledDeviceModel = null
                         openAccountVipModal(AccountVipTab.VIP, ProLockedFeature.UNLIMITED_ORDERS)
                     }
                 }
@@ -629,6 +637,8 @@ class MainActivity : ComponentActivity() {
                                 tallerId = tallerId
                             )
                         },
+                        geminiPhotoApiKey = geminiPhotoApiKey,
+                        onSaveGeminiPhotoApiKey = viewModel::saveGeminiPhotoApiKey,
                         onCheckUpdates = {
                             showSettingsDialog = false
                             viewModel.clearAlertTestFeedback()
@@ -999,6 +1009,20 @@ class MainActivity : ComponentActivity() {
                                     null
                                 )
                             },
+                            geminiApiKey = geminiPhotoApiKey,
+                            aiIdentifyState = aiIdentifyState,
+                            onAnalyzeModelPhoto = { ctx, uri -> viewModel.identifyDeviceModelFromPhoto(ctx, uri) },
+                            onResetAiModelSearch = viewModel::resetAiModelSearch,
+                            onUseModelInNewOrder = { selectedModel ->
+                                if (PlanLimits.canCreateOrder(activeOrdersCount, isVipActive)) {
+                                    pendingPrefilledDeviceModel = selectedModel
+                                    navController.navigate(ROUTE_NEW_ORDER) {
+                                        launchSingleTop = true
+                                    }
+                                } else {
+                                    openAccountVipModal(AccountVipTab.VIP, ProLockedFeature.UNLIMITED_ORDERS)
+                                }
+                            },
                             tourFocusHardwareTrigger = tourDiagnosticHardwareTrigger,
                             tourSubTab = tourDiagnosticSubTab,
                             tourSubTabTrigger = tourDiagnosticSubTabTrigger,
@@ -1086,6 +1110,13 @@ class MainActivity : ComponentActivity() {
                             onConsumePrefilledPart = { pendingPrefilledPart = null },
                             prefilledBudgetQuote = pendingPrefilledBudgetQuote,
                             onConsumePrefilledBudgetQuote = { pendingPrefilledBudgetQuote = null },
+                            prefilledDeviceModel = pendingPrefilledDeviceModel,
+                            onConsumePrefilledDeviceModel = { pendingPrefilledDeviceModel = null },
+                            geminiApiKey = geminiPhotoApiKey,
+                            aiIdentifyState = aiIdentifyState,
+                            onAnalyzeModelPhoto = { ctx, uri -> viewModel.identifyDeviceModelFromPhoto(ctx, uri) },
+                            onResetAiModelSearch = viewModel::resetAiModelSearch,
+                            onOpenSettingsClick = { showSettingsDialog = true },
                             generateUniqueCode = { viewModel.generateUniqueOrderCode() },
                             onSaveOrder = { orderCode, createdAt, clientName, clientPhone, deviceModel, reportedIssue, deliveryMillis, budget, partCost, receptionCheck, unlockPin, unlockPattern, photoPaths, sparePartId, sparePartName, labels, paymentStatus, advancePaymentAmount, ownershipDeclared, clientSignatureBase64 ->
                                 viewModel.createOrder(
@@ -1211,6 +1242,21 @@ class MainActivity : ComponentActivity() {
                             orders = dashboardState.orders,
                             orderClientPhone = order?.clientPhone.orEmpty(),
                             orderClientName = order?.clientName.orEmpty(),
+                            geminiApiKey = geminiPhotoApiKey,
+                            aiIdentifyState = aiIdentifyState,
+                            onAnalyzeModelPhoto = { ctx, uri -> viewModel.identifyDeviceModelFromPhoto(ctx, uri) },
+                            onResetAiModelSearch = viewModel::resetAiModelSearch,
+                            onUseModelInNewOrder = { selectedModel ->
+                                if (PlanLimits.canCreateOrder(activeOrdersCount, isVipActive)) {
+                                    pendingPrefilledDeviceModel = selectedModel
+                                    navController.navigate(ROUTE_NEW_ORDER) {
+                                        launchSingleTop = true
+                                    }
+                                } else {
+                                    openAccountVipModal(AccountVipTab.VIP, ProLockedFeature.UNLIMITED_ORDERS)
+                                }
+                            },
+                            onOpenSettingsClick = { showSettingsDialog = true },
                             onBackClick = { navController.popBackStack() }
                         )
                     }

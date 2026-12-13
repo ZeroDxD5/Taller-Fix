@@ -287,6 +287,7 @@ class TallerFixCriticalTests {
         private val dev = MutableStateFlow("test-device")
         private val beta = MutableStateFlow(false)
         private val lastSeen = MutableStateFlow("")
+        private val geminiKey = MutableStateFlow("")
         private var queue = PendingSyncQueue()
 
         override val configFlow: Flow<CloudSyncConfig> = cfg
@@ -296,6 +297,7 @@ class TallerFixCriticalTests {
         override val deviceIdFlow: Flow<String> = dev
         override val testerBetaModeFlow: Flow<Boolean> = beta
         override val lastSeenVersionFlow: Flow<String> = lastSeen
+        override val geminiPhotoApiKeyFlow: Flow<String> = geminiKey
 
         override suspend fun getConfig(): CloudSyncConfig = cfg.value
         override suspend fun saveConfig(supabaseUrl: String, supabaseAnonKey: String, tallerId: String) {
@@ -316,6 +318,8 @@ class TallerFixCriticalTests {
         override suspend fun setTesterBetaMode(enabled: Boolean) { beta.value = enabled }
         override suspend fun getLastSeenVersion(): String = lastSeen.value
         override suspend fun saveLastSeenVersion(version: String) { lastSeen.value = version.trim() }
+        override suspend fun getGeminiPhotoApiKey(): String = geminiKey.value
+        override suspend fun saveGeminiPhotoApiKey(apiKey: String) { geminiKey.value = apiKey.trim() }
         override suspend fun getPendingQueue(): PendingSyncQueue = queue
         override suspend fun savePendingQueue(queue: PendingSyncQueue) { this.queue = queue }
         override suspend fun enqueueOrder(dto: RemoteOrderDto) {}

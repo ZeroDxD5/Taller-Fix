@@ -101,11 +101,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import android.content.Context
+import android.net.Uri
 import androidx.compose.ui.unit.dp
 import com.example.model.DiagnosticCategory
 import com.example.model.FrequentClient
+import com.example.model.GeminiModelIdentifyUiState
 import com.example.model.RepairOrder
 import com.example.model.TechnicianTip
+import androidx.compose.material.icons.filled.QrCodeScanner
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.AmberWarningContainer
 import com.example.ui.theme.CobaltContainer
@@ -132,7 +136,8 @@ import com.example.util.Formatters
 enum class DiagnosticSubTab {
     GUIDES,
     FRP,
-    CODES_IMEI
+    CODES_IMEI,
+    MODEL_IDENTIFIER
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -155,6 +160,11 @@ fun DiagnosticScreen(
     isLoggedIn: Boolean = false,
     isVipActive: Boolean = false,
     onOpenAccountVipClick: (() -> Unit)? = null,
+    geminiApiKey: String = "",
+    aiIdentifyState: GeminiModelIdentifyUiState = GeminiModelIdentifyUiState.Idle,
+    onAnalyzeModelPhoto: (Context, Uri) -> Unit = { _, _ -> },
+    onResetAiModelSearch: () -> Unit = {},
+    onUseModelInNewOrder: (String) -> Unit = {},
     tourFocusHardwareTrigger: Int = 0,
     tourSubTab: DiagnosticSubTab? = null,
     tourSubTabTrigger: Int = 0,
@@ -394,7 +404,7 @@ fun DiagnosticScreen(
                     }
                 }
 
-                // Segmented Sub-Tab Switcher: Guías Técnicas vs Recuperación FRP vs Códigos e IMEI
+                // Segmented Sub-Tab Switcher (2x2 grid for clean readability on all screens)
                 item {
                     Surface(
                         color = WorkshopSurface,
@@ -402,111 +412,155 @@ fun DiagnosticScreen(
                         border = BorderStroke(1.dp, InkOutline),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Row(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            val guidesSelected = activeSubTab == DiagnosticSubTab.GUIDES
-                            Surface(
-                                color = if (guidesSelected) CobaltPrimary else Color.Transparent,
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 48.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable { activeSubTab = DiagnosticSubTab.GUIDES }
-                                    .testTag("diag_tab_guides")
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
-                                    horizontalArrangement = Arrangement.Center,
-                                    verticalAlignment = Alignment.CenterVertically
+                                val guidesSelected = activeSubTab == DiagnosticSubTab.GUIDES
+                                Surface(
+                                    color = if (guidesSelected) CobaltPrimary else Color.Transparent,
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable { activeSubTab = DiagnosticSubTab.GUIDES }
+                                        .testTag("diag_tab_guides")
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Lightbulb,
-                                        contentDescription = null,
-                                        tint = if (guidesSelected) Color.White else InkSecondary,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = "Guías (${DiagnosticCategory.entries.size})",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (guidesSelected) Color.White else InkSecondary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Lightbulb,
+                                            contentDescription = null,
+                                            tint = if (guidesSelected) Color.White else InkSecondary,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Text(
+                                            text = "Guías (${DiagnosticCategory.entries.size})",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (guidesSelected) Color.White else InkSecondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+
+                                val frpSelected = activeSubTab == DiagnosticSubTab.FRP
+                                Surface(
+                                    color = if (frpSelected) CobaltPrimary else Color.Transparent,
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable { activeSubTab = DiagnosticSubTab.FRP }
+                                        .testTag("diag_tab_frp_recovery")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Security,
+                                            contentDescription = null,
+                                            tint = if (frpSelected) Color.White else CobaltPrimary,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Text(
+                                            text = "Recup. FRP",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (frpSelected) Color.White else InkPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
                             }
 
-                            val frpSelected = activeSubTab == DiagnosticSubTab.FRP
-                            Surface(
-                                color = if (frpSelected) CobaltPrimary else Color.Transparent,
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 48.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable { activeSubTab = DiagnosticSubTab.FRP }
-                                    .testTag("diag_tab_frp_recovery")
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
-                                    horizontalArrangement = Arrangement.Center,
-                                    verticalAlignment = Alignment.CenterVertically
+                                val codesSelected = activeSubTab == DiagnosticSubTab.CODES_IMEI
+                                Surface(
+                                    color = if (codesSelected) CobaltPrimary else Color.Transparent,
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable { activeSubTab = DiagnosticSubTab.CODES_IMEI }
+                                        .testTag("diag_tab_codes_imei")
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Security,
-                                        contentDescription = null,
-                                        tint = if (frpSelected) Color.White else CobaltPrimary,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = "Recup. FRP",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (frpSelected) Color.White else InkPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Dialpad,
+                                            contentDescription = null,
+                                            tint = if (codesSelected) Color.White else CobaltPrimary,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Text(
+                                            text = "Códigos/IMEI",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (codesSelected) Color.White else InkPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
-                            }
 
-                            val codesSelected = activeSubTab == DiagnosticSubTab.CODES_IMEI
-                            Surface(
-                                color = if (codesSelected) CobaltPrimary else Color.Transparent,
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier
-                                    .weight(1.1f)
-                                    .heightIn(min = 48.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable { activeSubTab = DiagnosticSubTab.CODES_IMEI }
-                                    .testTag("diag_tab_codes_imei")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
-                                    horizontalArrangement = Arrangement.Center,
-                                    verticalAlignment = Alignment.CenterVertically
+                                val modelIdSelected = activeSubTab == DiagnosticSubTab.MODEL_IDENTIFIER
+                                Surface(
+                                    color = if (modelIdSelected) CobaltPrimary else Color.Transparent,
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable { activeSubTab = DiagnosticSubTab.MODEL_IDENTIFIER }
+                                        .testTag("diag_tab_model_identifier")
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Dialpad,
-                                        contentDescription = null,
-                                        tint = if (codesSelected) Color.White else CobaltPrimary,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = "Códigos/IMEI",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (codesSelected) Color.White else InkPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.QrCodeScanner,
+                                            contentDescription = null,
+                                            tint = if (modelIdSelected) Color.White else CobaltPrimary,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Text(
+                                            text = "Identificar Modelo",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (modelIdSelected) Color.White else InkPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -596,6 +650,18 @@ fun DiagnosticScreen(
                     DiagnosticSubTab.CODES_IMEI -> {
                         item {
                             SecretCodesAndImeiSection(orders = orders)
+                        }
+                    }
+                    DiagnosticSubTab.MODEL_IDENTIFIER -> {
+                        item {
+                            ModelIdentifierPanel(
+                                geminiApiKey = geminiApiKey,
+                                aiIdentifyState = aiIdentifyState,
+                                onAnalyzePhoto = onAnalyzeModelPhoto,
+                                onResetAiState = onResetAiModelSearch,
+                                onOpenSettings = onOpenSettingsClick,
+                                onUseModel = onUseModelInNewOrder
+                            )
                         }
                     }
                     DiagnosticSubTab.GUIDES -> {

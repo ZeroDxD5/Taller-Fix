@@ -1057,8 +1057,11 @@
   }
 
   // ==================== Supabase Offline-First Cloud Sync & Account/VIP ====================
-  const APP_VERSION = '1.7.0';
+  const APP_VERSION = '1.8.0';
   const LAST_SEEN_VERSION_STORAGE_KEY = 'last_seen_version';
+  const GEMINI_PHOTO_API_KEY_STORAGE_KEY = 'tallerfix_gemini_photo_api_key_v1';
+  const GEMINI_PHOTO_MODEL = 'gemini-2.5-flash';
+  const GOOGLE_AI_STUDIO_APIKEY_URL = 'https://aistudio.google.com/apikey';
   const CLOUD_SYNC_STORAGE_KEY = 'tallerfix_cloud_sync_v1';
   const AUTH_SESSION_STORAGE_KEY = 'tallerfix_auth_session_v1';
   const VIP_LICENSE_STORAGE_KEY = 'tallerfix_vip_license_v1';
@@ -1193,11 +1196,21 @@
         'Busca códigos de taller por marca (test hardware, batería, menú ingeniero) para copiar al instante y valida IMEIs de 15 dígitos con Luhn antes de consultar en ENACOM.'
     },
     {
+      id: 'full_model_identifier',
+      tab: 'guides',
+      guidesSubTab: 'model_id',
+      selectors: ['#model-identifier-hero-card', '[data-guides-subtab="model_id"]'],
+      badge: '10 · Identificador',
+      title: 'Identificador de Modelo (Código y Foto IA)',
+      description:
+        'Busca el modelo comercial exacto (4G vs 5G) desde el código técnico de la tapa trasera o bandeja SIM, o sube una foto para identificarlo con Gemini IA.'
+    },
+    {
       id: 'full_cashflow_reports',
       tab: 'reports',
       reportsSubTab: 'cash',
       selectors: ['[data-rep-tab="cash"]'],
-      badge: '10 · Caja y Reportes',
+      badge: '11 · Caja y Reportes',
       title: 'Caja, Gastos y Reportes Mensuales',
       description:
         'Controla el saldo real de tu caja registrando ingresos extra y gastos del taller, y visualiza estadísticas Top 5 y reportes imprimibles.'
@@ -1206,7 +1219,7 @@
       id: 'full_cloud_vip',
       tab: 'orders',
       selectors: ['#topbar-account-vip-btn', '#dashboard-account-vip-strip'],
-      badge: '11 · Nube y VIP',
+      badge: '12 · Nube y VIP',
       title: 'Respaldo en la Nube y Prueba VIP',
       description:
         'Crea tu cuenta para sincronizar tus órdenes entre celular y PC en tiempo real, activa tu prueba VIP de 15 días o canjea un código de licencia.'
@@ -1214,44 +1227,53 @@
     {
       id: 'full_settings',
       tab: 'settings',
-      selectors: ['#open-tutorial-btn', '#settings-feedback-card'],
-      badge: '12 · Ajustes',
-      title: 'Ajustes, Respaldos .json y Tour Completo',
+      selectors: ['#open-tutorial-btn', '#settings-gemini-api-card', '#settings-feedback-card'],
+      badge: '13 · Ajustes',
+      title: 'Ajustes, API Key Gemini y Tour Completo',
       description:
-        'Exporta copias locales (.json), reporta fallas o sugerencias al desarrollador y vuelve a iniciar este Tour Guiado Interactivo cuando quieras.'
+        'Configura tu API Key gratuita de Gemini para fotos IA, exporta copias locales (.json), reporta fallas o reinicia este Tour Guiado cuando quieras.'
     }
   ];
 
   const WEB_CHANGELOG = [
     {
-      version: '1.7.0',
-      headline: 'Nuevo directorio de Códigos Secretos por marca y Verificador Rápido de IMEI (ENACOM)',
+      version: '1.8.0',
+      headline: 'Nuevo Identificador de Modelo por Código Técnico offline y Foto con Gemini IA',
       fixes: [
-        'Sección de Guías y Diagnóstico unificada con pestañas rápidas para Guías, Recuperación FRP y Códigos/IMEI.',
-        'Tour Guiado Spotlight actualizado con recorrido directo hacia la nueva herramienta de Códigos e IMEI.'
+        'Botón "¿No sabés el modelo?" integrado dentro de Crear / Editar Orden para identificar el equipo sin salir de la boleta.',
+        'Pestañas de Guías y Diagnóstico reorganizadas en cuadrícula 2×2 para acceder sin cortes a Guías, FRP, Códigos/IMEI e Identificar Modelo.'
       ],
       features: [
-        'Buscador de Códigos Secretos de Taller organizado por Samsung, Motorola, Xiaomi/Redmi/POCO, iPhone y Universal.',
-        'Advertencias claras en códigos destructivos y botón rápido para copiar cada código al portapapeles.',
-        'Verificador Rápido de IMEI (15 dígitos) con validación automática mediante algoritmo de Luhn y copia desde órdenes.',
-        'Botón directo "Consultar en ENACOM Oficial" que copia el IMEI y abre enacom.gob.ar/imei.'
+        'Base offline de códigos técnicos frecuentes (Samsung, Motorola, Xiaomi/Redmi/POCO e iPhone) con búsqueda con o sin guiones y diferencia 4G vs 5G.',
+        'Identificación visual por foto (cámara o galería) con Gemini 2.5 Flash devolviendo los 3 modelos más probables y pistas de verificación.',
+        'Nuevo campo opcional "API Key Gemini (Identificador por Foto)" en Ajustes con acceso directo a Google AI Studio.'
       ],
       locationChanges: [
         {
-          title: 'Códigos Secretos e IMEI (ENACOM)',
-          fromLocation: 'Consulta externa',
-          toLocation: 'Guías → Códigos / IMEI',
-          targetAction: 'guides_codes_imei'
+          title: 'Identificador de Modelo (Código y Foto IA)',
+          fromLocation: 'Búsqueda manual',
+          toLocation: 'Guías → Identificar Modelo (y botón dentro de Nueva Orden)',
+          targetAction: 'guides_model_identifier'
         }
       ],
       tourSteps: [
+        {
+          id: 'wn_model_identifier',
+          tab: 'guides',
+          guidesSubTab: 'model_id',
+          selectors: ['#model-identifier-hero-card', '[data-guides-subtab="model_id"]'],
+          badge: 'Novedad 1 · Identificador',
+          title: 'Identificador de Modelo (Código y Foto IA)',
+          description:
+            'Busca por código técnico (SM-A145M, XT2343, 23129, A2633) o analiza una foto trasera con Gemini 2.5 Flash y úsalo directo en una nueva orden.'
+        },
         {
           id: 'wn_codes_imei',
           tab: 'guides',
           guidesSubTab: 'codes_imei',
           codesImeiInnerTab: 'codes',
           selectors: ['#codes-imei-hero-card', '[data-guides-subtab="codes_imei"]'],
-          badge: 'Novedad 1 · Códigos e IMEI',
+          badge: 'Novedad 2 · Códigos e IMEI',
           title: 'Códigos Secretos e IMEI (ENACOM)',
           description:
             'Filtra códigos secretos por marca o función (test hardware, batería, ingeniero) y verifica IMEIs con Luhn antes de abrir ENACOM.'
@@ -1261,7 +1283,7 @@
           tab: 'orders',
           prepareStep: 'open_tracking_link_or_btn',
           selectors: ['.tracking-link-box', '#dashboard-open-tracking-btn', '#topbar-track-order-btn'],
-          badge: 'Novedad 2 · Mostrador',
+          badge: 'Novedad 3 · Mostrador',
           title: 'Seguimiento Público para Clientes',
           description:
             'Consulta cualquier orden sin iniciar sesión desde "Consultar mi Reparación" o comparte el link público de la orden por WhatsApp.'
@@ -1271,7 +1293,7 @@
           tab: 'orders',
           prepareStep: 'open_signature_preview',
           selectors: ['#form-open-sign-btn', '#form-signature-preview'],
-          badge: 'Novedad 3 · Firma PDF',
+          badge: 'Novedad 4 · Firma PDF',
           title: 'Firma del Cliente en Pantalla',
           description:
             'Captura la firma digital al recibir o entregar el equipo. Queda respaldada en la nube e impresa en el comprobante PDF.'
@@ -1280,7 +1302,7 @@
           id: 'wn_budget_calculator',
           tab: 'orders',
           selectors: ['#dashboard-open-calc-btn'],
-          badge: 'Novedad 4 · Cuotas',
+          badge: 'Novedad 5 · Cuotas',
           title: 'Calculadora Rápida de Presupuestos',
           description:
             'Calcula comisiones de Mercado Pago, débito y 3/6/12 cuotas sin perder margen y envía la cotización por WhatsApp.'
@@ -1289,7 +1311,7 @@
           id: 'wn_vip_trial',
           tab: 'orders',
           selectors: ['#topbar-account-vip-btn', '#dashboard-account-vip-strip'],
-          badge: 'Novedad 5 · 15 Días VIP',
+          badge: 'Novedad 6 · 15 Días VIP',
           title: 'Prueba Gratuita VIP y Cuenta Nube',
           description:
             'Accede a 15 días de prueba VIP automática para respaldo en la nube, reportes mensuales y comparador de repuestos.'
@@ -1297,16 +1319,16 @@
         {
           id: 'wn_settings_tour',
           tab: 'settings',
-          selectors: ['#open-tutorial-btn'],
-          badge: 'Novedad 6 · Ayuda',
-          title: 'Tour Guiado Completo en Ajustes',
+          selectors: ['#settings-gemini-api-card', '#open-tutorial-btn'],
+          badge: 'Novedad 7 · Ayuda',
+          title: 'API Key Gemini y Tour en Ajustes',
           description:
-            'Desde Ajustes puedes reiniciar este Tour Guiado Interactivo por todas las funciones de TallerFix cuando lo necesites.'
+            'En Ajustes cargas tu API Key gratuita de Gemini para fotos IA o reinicias el Tour Guiado Completo cuando lo necesites.'
         }
       ]
     },
     {
-      version: '1.6.0',
+      version: '1.7.0',
       headline: 'Tour Interactivo con Spotlight, Seguimiento Público, Firma Digital PDF y Calculadora de Cuotas',
       fixes: [
         'Tutorial estático reemplazado por un Tour Guiado Interactivo con spotlight que resalta cada botón en pantalla.',
@@ -3125,6 +3147,215 @@
     return Array.from(new Set(matches));
   }
 
+  // ==================== Identificador de Modelo (Código Técnico + Foto Gemini IA) ====================
+  const MODEL_TECH_BRANDS = [
+    { id: 'SAMSUNG', label: 'Samsung' },
+    { id: 'MOTOROLA', label: 'Motorola' },
+    { id: 'XIAOMI', label: 'Xiaomi / Redmi / POCO' },
+    { id: 'IPHONE', label: 'iPhone' }
+  ];
+
+  const MODEL_TECH_CATALOG = [
+    // Samsung
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A035M', commercialName: 'Samsung Galaxy A03 (4G)', variantNote: 'Módulo distinto al A03s (SM-A037M) y A03 Core (SM-A032M)', keywords: 'a03 a035 sm-a035m' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A037M', commercialName: 'Samsung Galaxy A03s', variantNote: 'Lector de huella lateral y USB-C; distinto al A03 normal', keywords: 'a03s a037 sm-a037m' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A042M', commercialName: 'Samsung Galaxy A04e', variantNote: '2 cámaras traseras sin huella; verificar flex de módulo', keywords: 'a04e a042 sm-a042m' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A045M', commercialName: 'Samsung Galaxy A04 (4G)', variantNote: 'Distinto flex y cámara al A04s (SM-A047M) y A04e', keywords: 'a04 a045 sm-a045m' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A047M', commercialName: 'Samsung Galaxy A04s', variantNote: 'Triple cámara trasera + huella lateral', keywords: 'a04s a047 sm-a047m' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A055M', commercialName: 'Samsung Galaxy A05 (4G)', variantNote: 'Módulo 6.7" sin huella lateral; distinto al A05s', keywords: 'a05 a055 sm-a055m' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A057M', commercialName: 'Samsung Galaxy A05s', variantNote: 'FHD+ 90Hz con huella lateral y triple cámara', keywords: 'a05s a057 sm-a057m' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A125M', commercialName: 'Samsung Galaxy A12 (MediaTek)', variantNote: 'Verificar versión de flex antes de pedir módulo (A125 vs A127)', keywords: 'a12 a125 sm-a125m' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A127M', commercialName: 'Samsung Galaxy A12 Nacho (Exynos)', variantNote: 'Placa Exynos; módulo compatible verificando revisión', keywords: 'a12 nacho a127 sm-a127m' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A135M', commercialName: 'Samsung Galaxy A13 (4G)', variantNote: '4G: 4 cámaras traseras; módulo distinto al A13 5G (SM-A136M)', keywords: 'a13 4g a135 sm-a135m' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A136M', commercialName: 'Samsung Galaxy A13 (5G)', variantNote: '5G: 3 cámaras traseras; repuestos distintos al A13 4G', keywords: 'a13 5g a136 sm-a136m' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A145M', commercialName: 'Samsung Galaxy A14 (4G)', variantNote: '4G: distinto flex de carga y módulo respecto al A14 5G (SM-A146M)', keywords: 'a14 4g a145 sm-a145m' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A146M', commercialName: 'Samsung Galaxy A14 (5G)', variantNote: '5G: verificar versión de placa y módulo distinto al 4G', keywords: 'a14 5g a146 sm-a146m' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A155M', commercialName: 'Samsung Galaxy A15 (4G)', variantNote: '4G: pantalla Super AMOLED 90Hz; verificar marco 4G vs 5G', keywords: 'a15 4g a155 sm-a155m' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A156M', commercialName: 'Samsung Galaxy A15 (5G)', variantNote: '5G: placa y sub-placa distintas al A15 4G', keywords: 'a15 5g a156 sm-a156m' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A225M', commercialName: 'Samsung Galaxy A22 (4G)', variantNote: '4G: pantalla AMOLED 6.4" (incompatible con A22 5G LCD)', keywords: 'a22 4g a225 sm-a225m' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A226B', commercialName: 'Samsung Galaxy A22 (5G)', variantNote: '5G: pantalla LCD IPS 6.6" (incompatible con A22 4G)', keywords: 'a22 5g a226 sm-a226b' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A235M', commercialName: 'Samsung Galaxy A23 (4G)', variantNote: '4G: verificar pin de carga y módulo distinto al A23 5G', keywords: 'a23 4g a235 sm-a235m' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A236M', commercialName: 'Samsung Galaxy A23 (5G)', variantNote: '5G: distinto flex principal respecto al A23 4G', keywords: 'a23 5g a236 sm-a236m' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A245M', commercialName: 'Samsung Galaxy A24 (4G)', variantNote: 'Super AMOLED 6.5"; cámara triple vertical', keywords: 'a24 4g a245 sm-a245m' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A256E', commercialName: 'Samsung Galaxy A25 (5G)', variantNote: 'Super AMOLED 120Hz con diseño Key Island', keywords: 'a25 5g a256 sm-a256e' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A325M', commercialName: 'Samsung Galaxy A32 (4G)', variantNote: '4G: AMOLED 6.4" con huella en pantalla (distinto al 5G)', keywords: 'a32 4g a325 sm-a325m' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A326B', commercialName: 'Samsung Galaxy A32 (5G)', variantNote: '5G: LCD TFT 6.5" con huella lateral (incompatible con 4G)', keywords: 'a32 5g a326 sm-a326b' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A346M', commercialName: 'Samsung Galaxy A34 (5G)', variantNote: 'Super AMOLED 6.6" 120Hz; verificar versión M/E/B en flex', keywords: 'a34 5g a346 sm-a346m' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A356E', commercialName: 'Samsung Galaxy A35 (5G)', variantNote: 'Vidrio trasero + Key Island; distinto al A55', keywords: 'a35 5g a356 sm-a356e' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A525M', commercialName: 'Samsung Galaxy A52 (4G)', variantNote: '4G: verificar versión de placa frente a A52 5G / A52s (SM-A528B)', keywords: 'a52 4g a525 sm-a525m' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A528B', commercialName: 'Samsung Galaxy A52s (5G)', variantNote: '5G 120Hz; flex y sub-placa específicos del A52s', keywords: 'a52s 5g a528 sm-a528b' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A536E', commercialName: 'Samsung Galaxy A53 (5G)', variantNote: 'Super AMOLED 6.5" 120Hz; sin jack 3.5mm', keywords: 'a53 5g a536 sm-a536e' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A546E', commercialName: 'Samsung Galaxy A54 (5G)', variantNote: 'Tapa de vidrio trasera y 3 lentes sueltos sin isla', keywords: 'a54 5g a546 sm-a546e' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-A556E', commercialName: 'Samsung Galaxy A55 (5G)', variantNote: 'Marco de aluminio con Key Island; distinto al A54', keywords: 'a55 5g a556 sm-a556e' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-G991B', commercialName: 'Samsung Galaxy S21 (5G)', variantNote: 'Exynos global; módulo plano 6.2"', keywords: 's21 5g g991 sm-g991b' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-G990E', commercialName: 'Samsung Galaxy S21 FE (5G)', variantNote: 'Fan Edition 6.4"; distinto al S21 estándar', keywords: 's21 fe g990 sm-g990e' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-S918B', commercialName: 'Samsung Galaxy S23 Ultra', variantNote: 'Con S-Pen integrado y bordes curvos sutiles', keywords: 's23 ultra s918 sm-s918b' },
+    { brand: 'SAMSUNG', brandLabel: 'Samsung', technicalCode: 'SM-S928B', commercialName: 'Samsung Galaxy S24 Ultra', variantNote: 'Marco de titanio y pantalla plana con S-Pen', keywords: 's24 ultra s928 sm-s928b' },
+    // Motorola
+    { brand: 'MOTOROLA', brandLabel: 'Motorola', technicalCode: 'XT2053', commercialName: 'Moto E6s', variantNote: 'Micro-USB, doble cámara y huella trasera en logo M', keywords: 'moto e6s xt2053' },
+    { brand: 'MOTOROLA', brandLabel: 'Motorola', technicalCode: 'XT2095', commercialName: 'Moto G9 Power', variantNote: 'Batería 6000mAh; módulo grande 6.8"', keywords: 'moto g9 power xt2095' },
+    { brand: 'MOTOROLA', brandLabel: 'Motorola', technicalCode: 'XT2127', commercialName: 'Moto G10 / Moto G10 Power', variantNote: 'Verificar variante (XT2127-1 / XT2127-2); trasera texturizada', keywords: 'moto g10 power xt2127' },
+    { brand: 'MOTOROLA', brandLabel: 'Motorola', technicalCode: 'XT2129', commercialName: 'Moto G30', variantNote: 'Cámara 64MP cuádruple y huella trasera', keywords: 'moto g30 xt2129' },
+    { brand: 'MOTOROLA', brandLabel: 'Motorola', technicalCode: 'XT2163', commercialName: 'Moto G31', variantNote: 'Pantalla OLED 6.4"; distinto al G41 en cámara/estabilizador', keywords: 'moto g31 xt2163' },
+    { brand: 'MOTOROLA', brandLabel: 'Motorola', technicalCode: 'XT2173', commercialName: 'Moto G22', variantNote: 'IPS 90Hz con 4 cámaras; ojo con XT2239/E32s parecidos', keywords: 'moto g22 xt2173' },
+    { brand: 'MOTOROLA', brandLabel: 'Motorola', technicalCode: 'XT2221', commercialName: 'Moto G52', variantNote: 'pOLED 6.6" 90Hz muy delgado; incompatible con G32', keywords: 'moto g52 xt2221' },
+    { brand: 'MOTOROLA', brandLabel: 'Motorola', technicalCode: 'XT2235', commercialName: 'Moto G32', variantNote: 'LCD IPS 6.5" 90Hz; distinto al G52 aunque el cuerpo sea similar', keywords: 'moto g32 xt2235' },
+    { brand: 'MOTOROLA', brandLabel: 'Motorola', technicalCode: 'XT2239', commercialName: 'Moto E22 / Moto E22i', variantNote: 'Doble cámara rectangular y altavoces Dolby Atmos', keywords: 'moto e22 e22i xt2239' },
+    { brand: 'MOTOROLA', brandLabel: 'Motorola', technicalCode: 'XT2335', commercialName: 'Moto G23 / Moto G13', variantNote: 'XT2335-1/2 suele ser G23 (50MP); XT2331 es G13', keywords: 'moto g23 g13 xt2335' },
+    { brand: 'MOTOROLA', brandLabel: 'Motorola', technicalCode: 'XT2343', commercialName: 'Moto G54 (5G)', variantNote: '5G con eSIM/5G; módulo 6.5" 120Hz', keywords: 'moto g54 5g xt2343' },
+    { brand: 'MOTOROLA', brandLabel: 'Motorola', technicalCode: 'XT2417', commercialName: 'Moto G24 / Moto G24 Power', variantNote: 'Verificar variante Power (batería 6000mAh más gruesa)', keywords: 'moto g24 power xt2417' },
+    { brand: 'MOTOROLA', brandLabel: 'Motorola', technicalCode: 'XT2429', commercialName: 'Moto G85 (5G)', variantNote: 'Pantalla pOLED curva 6.67" con huella en pantalla', keywords: 'moto g85 5g xt2429' },
+    // Xiaomi / Redmi / POCO
+    { brand: 'XIAOMI', brandLabel: 'Xiaomi / Redmi / POCO', technicalCode: 'M2006C3LG', commercialName: 'Xiaomi Redmi 9A', variantNote: 'Micro-USB, una cámara trasera; distinto al 9C (huella)', keywords: 'redmi 9a m2006c3lg' },
+    { brand: 'XIAOMI', brandLabel: 'Xiaomi / Redmi / POCO', technicalCode: 'M2006C3MG', commercialName: 'Xiaomi Redmi 9C', variantNote: 'Micro-USB con lector de huellas trasero', keywords: 'redmi 9c m2006c3mg' },
+    { brand: 'XIAOMI', brandLabel: 'Xiaomi / Redmi / POCO', technicalCode: 'M2010J19CG', commercialName: 'POCO M3 / Redmi 9T', variantNote: 'M2010J19CG = POCO M3 (6000mAh); J19SY = Redmi 9T', keywords: 'poco m3 redmi 9t m2010j19cg' },
+    { brand: 'XIAOMI', brandLabel: 'Xiaomi / Redmi / POCO', technicalCode: '21061119AG', commercialName: 'Xiaomi Redmi 10 (4G)', variantNote: 'MediaTek Helio G88; distinto al Redmi 10 2022 / 10C', keywords: 'redmi 10 21061119ag' },
+    { brand: 'XIAOMI', brandLabel: 'Xiaomi / Redmi / POCO', technicalCode: '2201117TG', commercialName: 'Xiaomi Redmi Note 11 (4G)', variantNote: 'AMOLED 6.43" (no confundir con Note 11S ni Note 11 Pro 5G)', keywords: 'redmi note 11 4g 2201117tg' },
+    { brand: 'XIAOMI', brandLabel: 'Xiaomi / Redmi / POCO', technicalCode: '2201116TG', commercialName: 'Xiaomi Redmi Note 11 Pro (5G)', variantNote: 'AMOLED 6.67" 120Hz; distinto tamaño al Note 11 normal', keywords: 'redmi note 11 pro 5g 2201116tg' },
+    { brand: 'XIAOMI', brandLabel: 'Xiaomi / Redmi / POCO', technicalCode: '220333QAG', commercialName: 'Xiaomi Redmi 10C', variantNote: 'Isla cuadrada grande con huella incluida dentro del módulo', keywords: 'redmi 10c 220333qag' },
+    { brand: 'XIAOMI', brandLabel: 'Xiaomi / Redmi / POCO', technicalCode: '22120RN86G', commercialName: 'Xiaomi Redmi 12C', variantNote: 'Micro-USB y huella dentro del módulo trasero rayado', keywords: 'redmi 12c 22120rn86g' },
+    { brand: 'XIAOMI', brandLabel: 'Xiaomi / Redmi / POCO', technicalCode: '23021RAA2Y', commercialName: 'Xiaomi Redmi Note 12 (4G)', variantNote: '4G Snapdragon 685; distinto al Note 12 5G en placa/cámara', keywords: 'redmi note 12 4g 23021raa2y' },
+    { brand: 'XIAOMI', brandLabel: 'Xiaomi / Redmi / POCO', technicalCode: '23053RN02A', commercialName: 'Xiaomi Redmi 12 (4G)', variantNote: 'Tapa trasera de vidrio y lentes sueltos sin isla', keywords: 'redmi 12 4g 23053rn02a' },
+    { brand: 'XIAOMI', brandLabel: 'Xiaomi / Redmi / POCO', technicalCode: '23106RN0DA', commercialName: 'Xiaomi Redmi 13C / POCO C65', variantNote: 'USB-C, 50MP; comparten repuestos base 13C y C65', keywords: 'redmi 13c poco c65 23106rn0da' },
+    { brand: 'XIAOMI', brandLabel: 'Xiaomi / Redmi / POCO', technicalCode: '23129RAA4G', commercialName: 'Xiaomi Redmi Note 13 (4G)', variantNote: '4G: huella en pantalla AMOLED; distinto al Note 13 5G (huella lateral)', keywords: 'redmi note 13 4g 23129raa4g' },
+    { brand: 'XIAOMI', brandLabel: 'Xiaomi / Redmi / POCO', technicalCode: '2312DRA50G', commercialName: 'Xiaomi Redmi Note 13 Pro (5G)', variantNote: 'Cámara 200MP y pantalla 1.5K; distinto al 4G', keywords: 'redmi note 13 pro 5g 2312dra50g' },
+    // iPhone
+    { brand: 'IPHONE', brandLabel: 'iPhone', technicalCode: 'A1865', commercialName: 'iPhone X (Global / Qualcomm)', variantNote: 'También A1901 (GSM); revisar bandeja SIM para confirmar', keywords: 'iphone x a1865 a1901' },
+    { brand: 'IPHONE', brandLabel: 'iPhone', technicalCode: 'A1901', commercialName: 'iPhone X (GSM)', variantNote: 'Módulo OLED 5.8" idéntico al A1865; distinta placa base', keywords: 'iphone x gsm a1901' },
+    { brand: 'IPHONE', brandLabel: 'iPhone', technicalCode: 'A2101', commercialName: 'iPhone XS Max', variantNote: 'OLED 6.5"; no compatible con 11 Pro Max', keywords: 'iphone xs max a2101' },
+    { brand: 'IPHONE', brandLabel: 'iPhone', technicalCode: 'A2105', commercialName: 'iPhone XR', variantNote: 'LCD 6.1" con 1 cámara trasera; distinto al iPhone 11', keywords: 'iphone xr a2105' },
+    { brand: 'IPHONE', brandLabel: 'iPhone', technicalCode: 'A2111', commercialName: 'iPhone 11 (USA / América)', variantNote: 'LCD 6.1" con doble cámara vertical en isla cuadrada', keywords: 'iphone 11 a2111 a2221' },
+    { brand: 'IPHONE', brandLabel: 'iPhone', technicalCode: 'A2221', commercialName: 'iPhone 11 (Global)', variantNote: 'Comparte pantalla y batería con A2111', keywords: 'iphone 11 global a2221' },
+    { brand: 'IPHONE', brandLabel: 'iPhone', technicalCode: 'A2403', commercialName: 'iPhone 12 (Global)', variantNote: 'Bordes rectos + OLED 6.1"; batería distinta al 12 Pro', keywords: 'iphone 12 a2403' },
+    { brand: 'IPHONE', brandLabel: 'iPhone', technicalCode: 'A2407', commercialName: 'iPhone 12 Pro (Global)', variantNote: 'Triple cámara + LiDAR y marco de acero inoxidable', keywords: 'iphone 12 pro a2407' },
+    { brand: 'IPHONE', brandLabel: 'iPhone', technicalCode: 'A2633', commercialName: 'iPhone 13 (Global)', variantNote: '2 cámaras en diagonal y notch más angosto que el iPhone 12', keywords: 'iphone 13 a2633' },
+    { brand: 'IPHONE', brandLabel: 'iPhone', technicalCode: 'A2638', commercialName: 'iPhone 13 Pro (Global)', variantNote: 'ProMotion 120Hz con 3 lentes grandes + LiDAR', keywords: 'iphone 13 pro a2638' },
+    { brand: 'IPHONE', brandLabel: 'iPhone', technicalCode: 'A2882', commercialName: 'iPhone 14 (Global)', variantNote: 'Tapa trasera desmontable por separado (a diferencia del 13)', keywords: 'iphone 14 a2882' },
+    { brand: 'IPHONE', brandLabel: 'iPhone', technicalCode: 'A2890', commercialName: 'iPhone 14 Pro (Global)', variantNote: 'Dynamic Island y cámara 48MP', keywords: 'iphone 14 pro a2890' },
+    { brand: 'IPHONE', brandLabel: 'iPhone', technicalCode: 'A3090', commercialName: 'iPhone 15 (Global)', variantNote: 'Puerto USB-C y Dynamic Island con vidrio trasero mate', keywords: 'iphone 15 a3090' },
+    { brand: 'IPHONE', brandLabel: 'iPhone', technicalCode: 'A3106', commercialName: 'iPhone 15 Pro Max (Global)', variantNote: 'Marco de titanio, USB-C y botón de Acción', keywords: 'iphone 15 pro max a3106' }
+  ];
+
+  function normalizeModelCode(raw) {
+    return String(raw || '')
+      .trim()
+      .toUpperCase()
+      .replace(/[-\s]/g, '');
+  }
+
+  function searchModelCatalog(query, brandFilter) {
+    const codeQuery = normalizeModelCode(query);
+    const textQuery = String(query || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .trim();
+    const activeBrand = brandFilter && brandFilter !== 'ALL' ? String(brandFilter).toUpperCase() : 'ALL';
+
+    return MODEL_TECH_CATALOG.filter((item) => {
+      if (activeBrand !== 'ALL' && item.brand !== activeBrand) return false;
+      if (!codeQuery) return true;
+      const itemCodeNorm = normalizeModelCode(item.technicalCode);
+      const commercialNorm = item.commercialName
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase();
+      const keywordsNorm = item.keywords
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase();
+      const variantNorm = item.variantNote
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase();
+      return (
+        itemCodeNorm.includes(codeQuery) ||
+        commercialNorm.includes(textQuery) ||
+        keywordsNorm.includes(textQuery) ||
+        normalizeModelCode(item.keywords).includes(codeQuery) ||
+        variantNorm.includes(textQuery) ||
+        item.brandLabel.toLowerCase().includes(textQuery)
+      );
+    });
+  }
+
+  const GEMINI_MODEL_IDENTIFY_PROMPT = [
+    'Eres un técnico experto en reparación de celulares en Argentina y Latinoamérica.',
+    'Analiza la foto del teléfono (parte trasera, módulo de cámaras, marco lateral, bandeja o frente) e identifica los 3 modelos comerciales MÁS PROBABLES.',
+    'Diferencia explícitamente versiones 4G vs 5G o variantes parecidas cuando afecten repuestos (módulo/pantalla/pin de carga).',
+    'Responde EXCLUSIVAMENTE con un JSON válido (sin texto adicional) con esta estructura exacta:',
+    '{"candidates":[{"brand":"Samsung","commercialName":"Samsung Galaxy A14 (4G)","technicalCode":"SM-A145M","confidence":"Alta","visualCues":"3 lentes verticales sin isla, flash lateral y huella en botón lateral."}]}',
+    'Devuelve siempre exactamente 3 opciones ordenadas de mayor a menor probabilidad en español técnico.'
+  ].join(' ');
+
+  function parseGeminiModelCandidates(rawText) {
+    let text = String(rawText || '').trim();
+    if (!text) return [];
+    if (text.startsWith('```')) {
+      text = text.replace(/^```(?:json|JSON)?\s*/i, '');
+      const endFence = text.lastIndexOf('```');
+      if (endFence >= 0) text = text.slice(0, endFence);
+      text = text.trim();
+    }
+    if (!text.startsWith('{') && !text.startsWith('[')) {
+      const firstObj = text.indexOf('{');
+      const firstArr = text.indexOf('[');
+      const starts = [firstObj, firstArr].filter((i) => i >= 0);
+      if (starts.length) {
+        text = text.slice(Math.min(...starts)).trim();
+      }
+    }
+    let parsed;
+    try {
+      parsed = JSON.parse(text);
+    } catch (_e) {
+      return [];
+    }
+    const list = Array.isArray(parsed)
+      ? parsed
+      : parsed && Array.isArray(parsed.candidates)
+        ? parsed.candidates
+        : [];
+    return list
+      .map((item) => {
+        if (!item || !item.commercialName) return null;
+        return {
+          brand: String(item.brand || 'Equipo').trim() || 'Equipo',
+          commercialName: String(item.commercialName || '').trim(),
+          technicalCode: String(item.technicalCode || 'Verificar etiqueta').trim() || 'Verificar etiqueta',
+          confidence: String(item.confidence || 'Media').trim() || 'Media',
+          visualCues: String(item.visualCues || 'Verifica posición de cámaras, flash y sensor de huella.').trim()
+        };
+      })
+      .filter(Boolean)
+      .slice(0, 3);
+  }
+
+  function loadGeminiPhotoApiKey() {
+    try {
+      if (typeof localStorage === 'undefined') return '';
+      return String(localStorage.getItem(GEMINI_PHOTO_API_KEY_STORAGE_KEY) || '').trim();
+    } catch (_e) {
+      return '';
+    }
+  }
+
+  function saveGeminiPhotoApiKey(apiKey) {
+    const clean = String(apiKey || '').trim();
+    try {
+      if (typeof localStorage !== 'undefined') {
+        if (clean) {
+          localStorage.setItem(GEMINI_PHOTO_API_KEY_STORAGE_KEY, clean);
+        } else {
+          localStorage.removeItem(GEMINI_PHOTO_API_KEY_STORAGE_KEY);
+        }
+      }
+    } catch (_e) {
+      // ignore storage errors
+    }
+    return clean;
+  }
+
   // ==================== Node Test Exports ====================
   const exportedApi = {
     formatearTelefonoWhatsApp,
@@ -3196,6 +3427,9 @@
     buildShareVipCodeWhatsAppUrl,
     APP_VERSION,
     LAST_SEEN_VERSION_STORAGE_KEY,
+    GEMINI_PHOTO_API_KEY_STORAGE_KEY,
+    GEMINI_PHOTO_MODEL,
+    GOOGLE_AI_STUDIO_APIKEY_URL,
     REPORT_CATEGORIES,
     WEB_CHANGELOG,
     FULL_SPOTLIGHT_TOUR_STEPS,
@@ -3248,7 +3482,15 @@
     sanitizeImeiDigits,
     computeImeiLuhnCheckDigit,
     validateImeiLuhn,
-    extractImeisFromText
+    extractImeisFromText,
+    MODEL_TECH_BRANDS,
+    MODEL_TECH_CATALOG,
+    normalizeModelCode,
+    searchModelCatalog,
+    GEMINI_MODEL_IDENTIFY_PROMPT,
+    parseGeminiModelCandidates,
+    loadGeminiPhotoApiKey,
+    saveGeminiPhotoApiKey
   };
 
   if (typeof module !== 'undefined' && module.exports) {
@@ -3328,11 +3570,20 @@
     cashDayInput: toDateInputValue(Date.now()),
     activeGuideId: 'BATTERY',
     guideSearch: '',
-    guidesSubTab: 'diagnostics', // 'diagnostics' | 'frp' | 'codes_imei'
+    guidesSubTab: 'diagnostics', // 'diagnostics' | 'frp' | 'codes_imei' | 'model_id'
     codesImeiInnerTab: 'codes', // 'codes' | 'imei'
     secretCodeSearch: '',
     secretCodeBrand: 'ALL',
     imeiCheckInput: '',
+    modelIdInnerTab: 'code', // 'code' | 'photo'
+    modelIdCodeSearch: '',
+    modelIdBrand: 'ALL',
+    modelIdPhotoPreviewUrl: '',
+    modelIdPhotoBase64: '',
+    modelIdAiBusy: false,
+    modelIdAiError: '',
+    modelIdAiMissingKey: false,
+    modelIdAiResults: [],
     frpStepIndex: 0,
     frpCompletedSteps: [],
     frpWhatsappPhone: '',
@@ -4851,7 +5102,7 @@
   }
 
   // ==================== Screen: New / Edit Order Form ====================
-  function startNewOrder(prefillClient, prefillQuote) {
+  function startNewOrder(prefillClient, prefillQuote, prefillDeviceModel) {
     if (!canCreateNewOrder(state.orders, vipLicense, Date.now(), testerBetaMode)) {
       openAccountVipModal('vip', 'Órdenes ilimitadas (superaste las 15 activas del Plan Gratuito)');
       return;
@@ -4864,7 +5115,7 @@
       orderCode: generateOrderCode(existingCodes),
       clientName: prefillClient ? prefillClient.clientName : '',
       clientPhone: prefillClient ? prefillClient.clientPhone : '',
-      deviceModel: '',
+      deviceModel: prefillDeviceModel ? String(prefillDeviceModel) : '',
       reportedIssue: prefillQuote && prefillQuote.reportedIssue ? String(prefillQuote.reportedIssue) : '',
       estimatedDeliveryMillis: Date.now() + 86400000,
       estimatedBudget:
@@ -4960,6 +5211,9 @@
             <div class="form-group">
               <label class="form-label" for="f-device-model">Modelo del celular *</label>
               <input id="f-device-model" class="input" required placeholder="Ej. Samsung A20s / iPhone 13" value="${escapeHtml(d.deviceModel)}" />
+              <button type="button" class="btn btn-outline-primary btn-compact" id="form-identify-model-btn" style="margin-top:6px;width:100%;">
+                🔎 ¿No sabés el modelo? Identificar por código o foto
+              </button>
             </div>
             <div class="form-group">
               <label class="form-label" for="f-delivery-date">Fecha estimada de entrega *</label>
@@ -5190,6 +5444,17 @@
       refreshSuggestions();
     });
     document.getElementById('f-device-model').addEventListener('input', (e) => (d.deviceModel = e.target.value));
+    const identifyModelBtn = document.getElementById('form-identify-model-btn');
+    if (identifyModelBtn) {
+      identifyModelBtn.addEventListener('click', () => {
+        openModelIdentifierModal((pickedModel) => {
+          d.deviceModel = pickedModel;
+          const devEl = document.getElementById('f-device-model');
+          if (devEl) devEl.value = pickedModel;
+          showToast(`Modelo seleccionado: ${pickedModel}`, 'success');
+        });
+      });
+    }
     document.getElementById('f-delivery-date').addEventListener('change', (e) => (d.estimatedDeliveryMillis = fromDateInputValue(e.target.value)));
     document.getElementById('f-reported-issue').addEventListener('input', (e) => (d.reportedIssue = e.target.value));
     document.getElementById('f-pin').addEventListener('input', (e) => (d.unlockPinOrPassword = e.target.value));
@@ -7361,6 +7626,401 @@
     `;
   }
 
+  function renderModelCatalogCardsHtml(entries, buttonLabel) {
+    if (!entries || !entries.length) {
+      return `
+        <div class="card stack" style="text-align:center;">
+          <div style="font-weight:800;">No encontramos ese código en el catálogo offline.</div>
+          <div class="muted">Prueba sin sufijos finales o cambia a la pestaña "Por Foto (IA)" para identificarlo visualmente.</div>
+          <button type="button" class="btn btn-outline-primary" id="model-id-switch-photo-btn">✨ Probar Identificar por Foto (IA)</button>
+        </div>
+      `;
+    }
+    return entries
+      .map(
+        (entry, idx) => `
+      <div class="model-id-card stack">
+        <div class="card-header-row" style="gap:8px;flex-wrap:wrap;">
+          <span class="badge badge-diagnostico">${escapeHtml(entry.brandLabel)}</span>
+          <span class="model-tech-code-pill">${escapeHtml(entry.technicalCode)}</span>
+        </div>
+        <div style="font-weight:800;font-size:1rem;color:var(--ink);">${escapeHtml(entry.commercialName)}</div>
+        ${entry.variantNote ? `<div class="muted" style="font-size:0.82rem;">${escapeHtml(entry.variantNote)}</div>` : ''}
+        <button type="button" class="btn btn-primary btn-full" data-use-tech-model="${idx}">
+          ➕ ${escapeHtml(buttonLabel)}
+        </button>
+      </div>
+    `
+      )
+      .join('');
+  }
+
+  function renderModelIdentifierPanelHtml(buttonLabel) {
+    const apiKey = loadGeminiPhotoApiKey();
+    const filteredModels = searchModelCatalog(ui.modelIdCodeSearch, ui.modelIdBrand);
+    return `
+      <div class="stack">
+        <div class="card frp-hero-card stack" id="model-identifier-hero-card">
+          <div>
+            <div class="section-title" style="color:#1E3A8A;">🔎 Identificador de Modelo</div>
+            <div class="muted">Busca por código técnico de tapa trasera / bandeja SIM o analiza una foto del equipo con Gemini IA.</div>
+          </div>
+          <div class="segmented" style="width:100%;display:grid;grid-template-columns:1fr 1fr;">
+            <button type="button" class="segmented-btn ${ui.modelIdInnerTab !== 'photo' ? 'active' : ''}" data-model-id-inner="code">🔍 Por Código</button>
+            <button type="button" class="segmented-btn ${ui.modelIdInnerTab === 'photo' ? 'active' : ''}" data-model-id-inner="photo">✨ Por Foto (IA)</button>
+          </div>
+        </div>
+
+        ${
+          ui.modelIdInnerTab === 'photo'
+            ? `
+          ${
+            !apiKey
+              ? `
+            <div class="card stack" id="model-id-missing-key-card" style="background:#FFFBEB;border-color:#F59E0B;">
+              <div style="font-weight:800;color:#78350F;">⚠️ Falta configurar tu API Key de Gemini</div>
+              <div style="font-size:0.84rem;color:#78350F;">
+                Para analizar fotos con Gemini 2.5 Flash, pega tu clave gratuita de Google AI Studio en <strong>Ajustes → API Key Gemini (Identificador por Foto)</strong>.
+              </div>
+              <div class="grid-2">
+                <button type="button" class="btn btn-primary" id="model-id-go-settings-btn">⚙️ Ir a Ajustes</button>
+                <a class="btn btn-outline-primary" href="${escapeHtml(GOOGLE_AI_STUDIO_APIKEY_URL)}" target="_blank" rel="noopener noreferrer">🔗 Obtener clave gratis</a>
+              </div>
+            </div>
+          `
+              : ''
+          }
+          <div class="card stack">
+            <div style="font-weight:800;">Saca o sube una foto clara del equipo (módulo de cámaras, tapa o marco)</div>
+            <div class="grid-2">
+              <label class="btn btn-primary" style="cursor:pointer;">
+                📷 Tomar foto
+                <input type="file" id="model-photo-camera-input" accept="image/*" capture="environment" style="display:none;" />
+              </label>
+              <label class="btn btn-outline-primary" style="cursor:pointer;">
+                🖼️ Galería
+                <input type="file" id="model-photo-gallery-input" accept="image/*" style="display:none;" />
+              </label>
+            </div>
+            ${
+              ui.modelIdPhotoPreviewUrl
+                ? `
+              <div class="model-photo-preview-wrap">
+                <img src="${escapeHtml(ui.modelIdPhotoPreviewUrl)}" alt="Foto del equipo a identificar" class="model-photo-preview-img" />
+              </div>
+              <button type="button" class="btn btn-emerald btn-full" id="model-id-analyze-photo-btn" ${ui.modelIdAiBusy ? 'disabled' : ''}>
+                ${ui.modelIdAiBusy ? '⏳ Analizando con Gemini 2.5 Flash...' : '✨ Identificar modelo con IA'}
+              </button>
+            `
+                : ''
+            }
+          </div>
+
+          ${
+            ui.modelIdAiBusy
+              ? `<div class="sync-feedback">⏳ Comprimiendo imagen y consultando a Gemini 2.5 Flash...</div>`
+              : ui.modelIdAiError
+                ? `<div class="sync-feedback sync-feedback-err stack" style="gap:8px;">
+                     <div>${escapeHtml(ui.modelIdAiError)}</div>
+                     ${ui.modelIdAiMissingKey ? '<button type="button" class="btn btn-primary btn-compact" id="model-id-err-settings-btn">⚙️ Configurar API Key en Ajustes</button>' : ''}
+                   </div>`
+                : ui.modelIdAiResults && ui.modelIdAiResults.length
+                  ? `
+                <div style="font-weight:800;">Top ${ui.modelIdAiResults.length} modelos probables (verifica los detalles visuales):</div>
+                <div class="stack">
+                  ${ui.modelIdAiResults
+                    .map(
+                      (c, idx) => `
+                    <div class="model-id-card stack" style="${idx === 0 ? 'border-color:var(--emerald);' : ''}">
+                      <div class="card-header-row" style="gap:8px;flex-wrap:wrap;">
+                        <span class="badge ${idx === 0 ? 'badge-listo' : 'badge-diagnostico'}">#${idx + 1} · ${escapeHtml(c.brand)} (${escapeHtml(c.confidence)})</span>
+                        <span class="model-tech-code-pill">${escapeHtml(c.technicalCode)}</span>
+                      </div>
+                      <div style="font-weight:800;font-size:1rem;color:var(--ink);">📱 ${escapeHtml(c.commercialName)}</div>
+                      <div class="muted" style="font-size:0.83rem;">Cómo confirmarlo: ${escapeHtml(c.visualCues)}</div>
+                      <button type="button" class="btn ${idx === 0 ? 'btn-emerald' : 'btn-primary'} btn-full" data-use-ai-model="${idx}">
+                        ➕ ${escapeHtml(buttonLabel)}
+                      </button>
+                    </div>
+                  `
+                    )
+                    .join('')}
+                </div>
+              `
+                  : ''
+          }
+        `
+            : `
+          <div class="card stack">
+            <input
+              type="search"
+              id="model-id-code-search"
+              class="input"
+              placeholder="Código técnico o modelo (ej. SM-A145M, sma145, XT2343, 23129, A2633...)"
+              value="${escapeHtml(ui.modelIdCodeSearch)}"
+            />
+            <div class="chip-row">
+              <button type="button" class="filter-chip ${ui.modelIdBrand === 'ALL' ? 'active' : ''}" data-model-brand="ALL">
+                Todas (${searchModelCatalog(ui.modelIdCodeSearch, 'ALL').length})
+              </button>
+              ${MODEL_TECH_BRANDS.map(
+                (b) =>
+                  `<button type="button" class="filter-chip ${ui.modelIdBrand === b.id ? 'active' : ''}" data-model-brand="${b.id}">${escapeHtml(b.label)}</button>`
+              ).join('')}
+            </div>
+            <div class="muted" id="model-id-results-count">${filteredModels.length} modelo(s) en catálogo offline (sin guiones ni mayúsculas requeridas)</div>
+          </div>
+          <div class="stack" id="model-id-catalog-results">
+            ${renderModelCatalogCardsHtml(filteredModels, buttonLabel)}
+          </div>
+        `
+        }
+      </div>
+    `;
+  }
+
+  function compressImageFileToJpegBase64(file, maxDim = 1024, quality = 0.78) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('No se pudo leer la foto seleccionada.'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('El archivo seleccionado no es una imagen válida.'));
+        img.onload = () => {
+          let w = img.naturalWidth || img.width || 800;
+          let h = img.naturalHeight || img.height || 600;
+          if (w > maxDim || h > maxDim) {
+            const ratio = Math.min(maxDim / w, maxDim / h);
+            w = Math.max(1, Math.round(w * ratio));
+            h = Math.max(1, Math.round(h * ratio));
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, w, h);
+          const dataUrl = canvas.toDataURL('image/jpeg', quality);
+          const base64 = dataUrl.replace(/^data:image\/jpeg;base64,/i, '');
+          resolve({ dataUrl, base64 });
+        };
+        img.src = String(reader.result || '');
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function identifyDeviceModelWithGemini(base64Jpeg, rerenderFn) {
+    const apiKey = loadGeminiPhotoApiKey();
+    if (!apiKey) {
+      ui.modelIdAiBusy = false;
+      ui.modelIdAiMissingKey = true;
+      ui.modelIdAiError = 'Configura tu API Key gratuita de Gemini en Ajustes para analizar fotos.';
+      ui.modelIdAiResults = [];
+      rerenderFn();
+      return;
+    }
+
+    ui.modelIdAiBusy = true;
+    ui.modelIdAiMissingKey = false;
+    ui.modelIdAiError = '';
+    ui.modelIdAiResults = [];
+    rerenderFn();
+
+    try {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_PHOTO_MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [
+            {
+              parts: [
+                { text: GEMINI_MODEL_IDENTIFY_PROMPT },
+                { inline_data: { mime_type: 'image/jpeg', data: base64Jpeg } }
+              ]
+            }
+          ],
+          generationConfig: {
+            responseMimeType: 'application/json',
+            temperature: 0.2
+          }
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const msg = (data && data.error && data.error.message) || `HTTP ${res.status}`;
+        const isKeyErr = res.status === 400 || res.status === 401 || res.status === 403;
+        ui.modelIdAiBusy = false;
+        ui.modelIdAiMissingKey = isKeyErr;
+        ui.modelIdAiError =
+          res.status === 429
+            ? 'Se alcanzó el límite temporal gratuito de Gemini. Intenta nuevamente en unos segundos.'
+            : isKeyErr
+              ? `API Key de Gemini inválida o sin permisos (${msg}). Verifícala en Ajustes.`
+              : `No se pudo consultar Gemini (${msg}).`;
+        rerenderFn();
+        return;
+      }
+
+      const rawText =
+        data &&
+        data.candidates &&
+        data.candidates[0] &&
+        data.candidates[0].content &&
+        Array.isArray(data.candidates[0].content.parts)
+          ? (data.candidates[0].content.parts.find((p) => p && p.text) || {}).text || ''
+          : '';
+      const models = parseGeminiModelCandidates(rawText);
+      ui.modelIdAiBusy = false;
+      if (!models.length) {
+        ui.modelIdAiError = 'Gemini no devolvió modelos reconocibles para esta foto. Intenta con más luz o enfocando las cámaras.';
+        ui.modelIdAiResults = [];
+      } else {
+        ui.modelIdAiError = '';
+        ui.modelIdAiResults = models;
+      }
+    } catch (err) {
+      ui.modelIdAiBusy = false;
+      ui.modelIdAiError = `Error de conexión al analizar la foto: ${(err && err.message) || 'verifica tu internet'}`;
+    }
+    rerenderFn();
+  }
+
+  function bindModelIdentifierEvents(rootEl, buttonLabel, onUseModel, rerenderFn, onNavigateSettings) {
+    if (!rootEl) return;
+
+    const bindCatalogActions = () => {
+      const list = searchModelCatalog(ui.modelIdCodeSearch, ui.modelIdBrand);
+      rootEl.querySelectorAll('[data-use-tech-model]').forEach((btn) =>
+        btn.addEventListener('click', () => {
+          const entry = list[Number(btn.getAttribute('data-use-tech-model'))];
+          if (entry && typeof onUseModel === 'function') {
+            onUseModel(entry.commercialName);
+          }
+        })
+      );
+      const switchPhotoBtn = rootEl.querySelector('#model-id-switch-photo-btn');
+      if (switchPhotoBtn) {
+        switchPhotoBtn.addEventListener('click', () => {
+          ui.modelIdInnerTab = 'photo';
+          rerenderFn();
+        });
+      }
+    };
+
+    rootEl.querySelectorAll('[data-model-id-inner]').forEach((b) =>
+      b.addEventListener('click', () => {
+        ui.modelIdInnerTab = b.getAttribute('data-model-id-inner') || 'code';
+        rerenderFn();
+      })
+    );
+
+    const searchEl = rootEl.querySelector('#model-id-code-search');
+    if (searchEl) {
+      searchEl.addEventListener('input', (e) => {
+        ui.modelIdCodeSearch = e.target.value;
+        const filtered = searchModelCatalog(ui.modelIdCodeSearch, ui.modelIdBrand);
+        const resultsEl = rootEl.querySelector('#model-id-catalog-results');
+        const countEl = rootEl.querySelector('#model-id-results-count');
+        if (resultsEl) {
+          resultsEl.innerHTML = renderModelCatalogCardsHtml(filtered, buttonLabel);
+          bindCatalogActions();
+        }
+        if (countEl) {
+          countEl.textContent = `${filtered.length} modelo(s) en catálogo offline (sin guiones ni mayúsculas requeridas)`;
+        }
+      });
+    }
+
+    rootEl.querySelectorAll('[data-model-brand]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const picked = b.getAttribute('data-model-brand') || 'ALL';
+        ui.modelIdBrand = ui.modelIdBrand === picked && picked !== 'ALL' ? 'ALL' : picked;
+        rerenderFn();
+      })
+    );
+
+    bindCatalogActions();
+
+    const goSettings = () => {
+      if (typeof onNavigateSettings === 'function') {
+        onNavigateSettings();
+      } else {
+        switchNav('settings');
+      }
+    };
+    const goSettingsBtn = rootEl.querySelector('#model-id-go-settings-btn');
+    if (goSettingsBtn) goSettingsBtn.addEventListener('click', goSettings);
+    const errSettingsBtn = rootEl.querySelector('#model-id-err-settings-btn');
+    if (errSettingsBtn) errSettingsBtn.addEventListener('click', goSettings);
+
+    const handleFilePicked = async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      try {
+        const { dataUrl, base64 } = await compressImageFileToJpegBase64(file);
+        ui.modelIdPhotoPreviewUrl = dataUrl;
+        ui.modelIdPhotoBase64 = base64;
+        ui.modelIdAiError = '';
+        ui.modelIdAiMissingKey = false;
+        ui.modelIdAiResults = [];
+        if (loadGeminiPhotoApiKey()) {
+          await identifyDeviceModelWithGemini(base64, rerenderFn);
+        } else {
+          rerenderFn();
+        }
+      } catch (err) {
+        showToast((err && err.message) || 'No se pudo procesar la imagen.', 'error');
+      }
+      e.target.value = '';
+    };
+
+    const cameraInput = rootEl.querySelector('#model-photo-camera-input');
+    if (cameraInput) cameraInput.addEventListener('change', handleFilePicked);
+    const galleryInput = rootEl.querySelector('#model-photo-gallery-input');
+    if (galleryInput) galleryInput.addEventListener('change', handleFilePicked);
+
+    const analyzeBtn = rootEl.querySelector('#model-id-analyze-photo-btn');
+    if (analyzeBtn) {
+      analyzeBtn.addEventListener('click', () => {
+        if (!ui.modelIdPhotoBase64) return;
+        identifyDeviceModelWithGemini(ui.modelIdPhotoBase64, rerenderFn);
+      });
+    }
+
+    rootEl.querySelectorAll('[data-use-ai-model]').forEach((btn) =>
+      btn.addEventListener('click', () => {
+        const item = (ui.modelIdAiResults || [])[Number(btn.getAttribute('data-use-ai-model'))];
+        if (item && typeof onUseModel === 'function') {
+          onUseModel(item.commercialName);
+        }
+      })
+    );
+  }
+
+  function openModelIdentifierModal(onSelectModel) {
+    openModal('¿No sabés el modelo?', '<div id="model-id-modal-shell"></div>', (bodyEl) => {
+      const shell = bodyEl.querySelector('#model-id-modal-shell') || bodyEl;
+      function paintModal() {
+        shell.innerHTML = renderModelIdentifierPanelHtml('Usar este modelo');
+        bindModelIdentifierEvents(
+          shell,
+          'Usar este modelo',
+          (chosen) => {
+            closeModal();
+            if (typeof onSelectModel === 'function') onSelectModel(chosen);
+          },
+          paintModal,
+          () => {
+            closeModal();
+            switchNav('settings');
+          }
+        );
+      }
+      paintModal();
+    });
+  }
+
   function renderGuides(container) {
     const guides = window.TALLERFIX_DIAGNOSTIC_GUIDES || [];
     const q = ui.guideSearch.trim().toLowerCase();
@@ -7372,10 +8032,11 @@
 
     container.innerHTML = `
       <div class="stack">
-        <div class="segmented" style="width:100%;display:grid;grid-template-columns:repeat(3, minmax(0, 1fr));">
+        <div class="segmented" style="width:100%;display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:4px;">
           <button type="button" class="segmented-btn ${ui.guidesSubTab === 'diagnostics' ? 'active' : ''}" data-guides-subtab="diagnostics">💡 Guías (${guides.length})</button>
           <button type="button" class="segmented-btn ${ui.guidesSubTab === 'frp' ? 'active' : ''}" data-guides-subtab="frp">🔐 Recup. FRP</button>
           <button type="button" class="segmented-btn ${ui.guidesSubTab === 'codes_imei' ? 'active' : ''}" data-guides-subtab="codes_imei">📟 Códigos/IMEI</button>
+          <button type="button" class="segmented-btn ${ui.guidesSubTab === 'model_id' ? 'active' : ''}" data-guides-subtab="model_id">🔎 Identificar Modelo</button>
         </div>
 
         <div class="card card-header-row">
@@ -7391,7 +8052,9 @@
             ? renderFrpRecoverySection()
             : ui.guidesSubTab === 'codes_imei'
               ? renderSecretCodesAndImeiSection()
-              : `
+              : ui.guidesSubTab === 'model_id'
+                ? `<div id="guides-model-id-shell">${renderModelIdentifierPanelHtml('Usar en Nueva Orden')}</div>`
+                : `
         <div class="card stack">
           <div class="card-header-row">
             <div>
@@ -7711,6 +8374,18 @@
       return;
     }
 
+    if (ui.guidesSubTab === 'model_id') {
+      const shell = document.getElementById('guides-model-id-shell') || container;
+      bindModelIdentifierEvents(
+        shell,
+        'Usar en Nueva Orden',
+        (chosenModel) => startNewOrder(null, null, chosenModel),
+        () => renderGuides(container),
+        () => switchNav('settings')
+      );
+      return;
+    }
+
     const openFrpFromSoft = document.getElementById('open-frp-from-software-btn');
     if (openFrpFromSoft) {
       openFrpFromSoft.addEventListener('click', () => {
@@ -7853,6 +8528,44 @@
           <div class="grid-2">
             <button type="button" class="btn btn-primary" id="open-whatsnew-btn">✨ Ver novedades de esta versión</button>
             <button type="button" class="btn btn-outline-primary" id="open-tutorial-btn">🎯 Iniciar Tour Guiado Completo</button>
+          </div>
+        </div>
+
+        <div class="card stack" id="settings-gemini-api-card">
+          <div class="card-header-row">
+            <div>
+              <h2 class="section-title">API Key Gemini (Identificador por Foto)</h2>
+              <p class="muted" style="margin:2px 0 0;">
+                Opcional: permite identificar celulares sin etiqueta mediante foto con Gemini 2.5 Flash.
+              </p>
+            </div>
+            <span class="badge badge-diagnostico">IA Foto</span>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="settings-gemini-api-key">API Key Gemini (Identificador por Foto)</label>
+            <input
+              id="settings-gemini-api-key"
+              class="input mono"
+              type="password"
+              autocomplete="off"
+              placeholder="AIzaSy..."
+              value="${escapeHtml(loadGeminiPhotoApiKey())}"
+            />
+          </div>
+          <div class="grid-2">
+            <button type="button" class="btn btn-primary" id="settings-save-gemini-key-btn">💾 Guardar clave</button>
+            <a
+              href="${escapeHtml(GOOGLE_AI_STUDIO_APIKEY_URL)}"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="btn btn-outline-primary"
+              id="settings-open-aistudio-btn"
+            >
+              🔗 Google AI Studio
+            </a>
+          </div>
+          <div class="muted" style="font-size:0.78rem;">
+            Obtén tu clave gratuita en Google AI Studio; se guarda localmente solo en este navegador.
           </div>
         </div>
 
@@ -8284,6 +8997,20 @@
           openAdminReportsModal();
         });
       }
+    }
+
+    const saveGeminiKeyBtn = document.getElementById('settings-save-gemini-key-btn');
+    if (saveGeminiKeyBtn) {
+      saveGeminiKeyBtn.addEventListener('click', () => {
+        const inputEl = document.getElementById('settings-gemini-api-key');
+        const saved = saveGeminiPhotoApiKey(inputEl ? inputEl.value : '');
+        showToast(
+          saved
+            ? 'API Key de Gemini guardada en este navegador ✓'
+            : 'API Key de Gemini eliminada.',
+          'success'
+        );
+      });
     }
 
     const reportCatSelect = document.getElementById('report-category-select');
@@ -9023,6 +9750,12 @@
           el.scrollIntoView({ behavior: 'smooth', block: 'center' });
         }
       }, 60);
+      return;
+    }
+    if (targetAction === 'guides_model_identifier') {
+      ui.activeTab = 'guides';
+      ui.guidesSubTab = 'model_id';
+      render();
       return;
     }
     if (targetAction === 'guides_codes_imei') {

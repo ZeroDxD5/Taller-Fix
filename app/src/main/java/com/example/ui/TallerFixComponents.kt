@@ -138,10 +138,12 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import com.example.model.FeedbackCategory
+import com.example.model.GeminiModelIdentifierPrompt
 import com.example.model.UrgentReportWhatsAppHelper
 import com.example.sync.ReportSubmitUiState
 import com.example.ui.theme.WhatsAppGreen
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -452,6 +454,8 @@ fun SettingsDialog(
     onSubmitProblemReport: (String, String, String, String, String) -> Unit = { _, _, _, _, _ -> },
     onResetReportSubmitState: () -> Unit = {},
     onOpenAdminUserReports: (String, String, String) -> Unit = { _, _, _ -> },
+    geminiPhotoApiKey: String = "",
+    onSaveGeminiPhotoApiKey: (String) -> Unit = {},
     onCheckUpdates: () -> Unit
 ) {
     val context = LocalContext.current
@@ -476,6 +480,10 @@ fun SettingsDialog(
     var vipPurchaseUrlInput by remember(cloudSyncConfig.vipPurchaseUrl) {
         mutableStateOf(cloudSyncConfig.vipPurchaseUrl)
     }
+    var geminiApiKeyInput by remember(geminiPhotoApiKey) {
+        mutableStateOf(geminiPhotoApiKey)
+    }
+    var geminiKeySavedFeedback by remember { mutableStateOf<String?>(null) }
     val hasValidLicense = vipLicense.isCurrentlyActive()
     val hasActiveTrial = !hasValidLicense && vipTrial.isCurrentlyActive()
     val isVipActive = hasValidLicense || hasActiveTrial || isTesterBetaMode
@@ -1076,6 +1084,133 @@ fun SettingsDialog(
                         fontWeight = FontWeight.SemiBold,
                         color = CobaltPrimary
                     )
+                }
+
+                HorizontalDivider(color = InkOutline.copy(alpha = 0.6f))
+
+                Surface(
+                    color = SlateNeutralContainer,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, InkOutline.copy(alpha = 0.6f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_gemini_api_card")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.AutoAwesome,
+                                contentDescription = null,
+                                tint = CobaltPrimary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "API Key Gemini (Identificador por Foto)",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = InkPrimary
+                                )
+                                Text(
+                                    text = "Opcional: habilita la identificación visual de modelos con IA (Gemini 2.5 Flash).",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = InkSecondary
+                                )
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = geminiApiKeyInput,
+                            onValueChange = {
+                                geminiApiKeyInput = it
+                                geminiKeySavedFeedback = null
+                            },
+                            label = { Text("API Key Gemini (Identificador por Foto)") },
+                            placeholder = { Text("AIzaSy...") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_gemini_api_key_input")
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                onClick = {
+                                    onSaveGeminiPhotoApiKey(geminiApiKeyInput.trim())
+                                    geminiKeySavedFeedback = if (geminiApiKeyInput.trim().isBlank()) {
+                                        "API Key eliminada."
+                                    } else {
+                                        "API Key guardada en este dispositivo ✓"
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = CobaltPrimary,
+                                    contentColor = Color.White
+                                ),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("settings_save_gemini_key_btn")
+                            ) {
+                                Text("Guardar clave", fontWeight = FontWeight.Bold, color = Color.White)
+                            }
+
+                            OutlinedButton(
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(
+                                                Intent.ACTION_VIEW,
+                                                Uri.parse(GeminiModelIdentifierPrompt.GOOGLE_AI_STUDIO_APIKEY_URL)
+                                            )
+                                        )
+                                    }.onFailure {
+                                        Toast.makeText(
+                                            context,
+                                            "No se pudo abrir Google AI Studio",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                },
+                                border = BorderStroke(1.dp, CobaltPrimary),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("settings_open_aistudio_link_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.OpenInBrowser,
+                                    contentDescription = null,
+                                    tint = CobaltPrimary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Google AI Studio", fontWeight = FontWeight.Bold, color = CobaltPrimary)
+                            }
+                        }
+
+                        if (!geminiKeySavedFeedback.isNullOrBlank()) {
+                            Text(
+                                text = geminiKeySavedFeedback.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Bold,
+                                color = EmeraldGreen
+                            )
+                        }
+                    }
                 }
 
                 HorizontalDivider(color = InkOutline.copy(alpha = 0.6f))

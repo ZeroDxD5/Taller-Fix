@@ -24,9 +24,13 @@ import com.example.model.FeedbackCategory
 import com.example.model.FrameVariantTag
 import com.example.model.FrequentClientSuggester
 import com.example.model.FrpRecoveryGuide
+import com.example.model.GeminiModelPhotoParser
 import com.example.model.GuidedTourCatalog
 import com.example.model.ImeiValidationStatus
 import com.example.model.ImeiValidator
+import com.example.model.ModelTechnicalBrand
+import com.example.model.ModelTechnicalCatalog
+import com.example.model.ModelTechnicalSearchHelper
 import com.example.model.OWNERSHIP_DECLARATION_CHECKBOX_LABEL
 import com.example.model.OWNERSHIP_FRP_DISCLAIMER_TEXT
 import com.example.model.OrderCodeGenerator
@@ -1136,6 +1140,7 @@ class TallerFixUnitTest {
         private val deviceIdState = MutableStateFlow(initialDeviceId)
         private val testerBetaState = MutableStateFlow(initialTesterBeta)
         private val lastSeenVersionState = MutableStateFlow(initialLastSeenVersion)
+        private val geminiPhotoApiKeyState = MutableStateFlow("")
         private var queue = PendingSyncQueue()
 
         override val configFlow: Flow<CloudSyncConfig> = configState
@@ -1145,6 +1150,7 @@ class TallerFixUnitTest {
         override val deviceIdFlow: Flow<String> = deviceIdState
         override val testerBetaModeFlow: Flow<Boolean> = testerBetaState
         override val lastSeenVersionFlow: Flow<String> = lastSeenVersionState
+        override val geminiPhotoApiKeyFlow: Flow<String> = geminiPhotoApiKeyState
 
         override suspend fun getConfig(): CloudSyncConfig = configState.value
 
@@ -1211,6 +1217,12 @@ class TallerFixUnitTest {
 
         override suspend fun saveLastSeenVersion(version: String) {
             lastSeenVersionState.value = version.trim()
+        }
+
+        override suspend fun getGeminiPhotoApiKey(): String = geminiPhotoApiKeyState.value
+
+        override suspend fun saveGeminiPhotoApiKey(apiKey: String) {
+            geminiPhotoApiKeyState.value = apiKey.trim()
         }
 
         override suspend fun getPendingQueue(): PendingSyncQueue = queue
@@ -2587,8 +2599,8 @@ class TallerFixUnitTest {
     @Test
     fun guidedTourCatalog_andChangelog160_coverAllAppAndWhatsNewSpotlightSteps() {
         val fullSteps = GuidedTourCatalog.fullTourSteps
-        assertEquals(12, fullSteps.size)
-        assertEquals(12, fullSteps.map { it.id }.distinct().size)
+        assertEquals(13, fullSteps.size)
+        assertEquals(13, fullSteps.map { it.id }.distinct().size)
         assertEquals(SpotlightTargetId.entries.size, fullSteps.map { it.spotlightTarget }.distinct().size)
         fullSteps.forEach { step ->
             assertTrue(step.badge.isNotBlank())
@@ -2605,12 +2617,14 @@ class TallerFixUnitTest {
         assertTrue(joinedTitles.contains("Tarifario"))
         assertTrue(joinedTitles.contains("Hardware"))
         assertTrue(joinedTitles.contains("Códigos Secretos e IMEI"))
+        assertTrue(joinedTitles.contains("Identificador de Modelo"))
         assertTrue(joinedTitles.contains("Caja"))
         assertTrue(joinedTitles.contains("Nube"))
         assertTrue(joinedTitles.contains("Ajustes"))
 
         val whatsNewSteps = GuidedTourCatalog.whatsNewTourSteps
-        assertEquals(6, whatsNewSteps.size)
+        assertEquals(7, whatsNewSteps.size)
+        assertTrue(whatsNewSteps.any { it.title.contains("Identificador de Modelo") })
         assertTrue(whatsNewSteps.any { it.title.contains("Códigos Secretos e IMEI") })
         whatsNewSteps.forEach { step ->
             assertTrue(step.badge.isNotBlank())
@@ -2635,6 +2649,14 @@ class TallerFixUnitTest {
         assertTrue(notes170.features.any { it.contains("ENACOM") })
         assertTrue(notes170.locationChanges.isNotEmpty())
         assertTrue(notes170.tourSteps.all { it.spotlightTarget != null })
+
+        val notes180 = WorkshopChangelog.resolveNotesForVersion("v1.8.0")
+        assertEquals("1.8.0", notes180.version)
+        assertTrue(notes180.features.any { it.contains("Gemini") })
+        assertTrue(notes180.features.any { it.contains("4G vs 5G") })
+        assertTrue(notes180.locationChanges.isNotEmpty())
+        assertTrue(notes180.tourSteps.isNotEmpty())
+        assertTrue(notes180.tourSteps.all { it.spotlightTarget != null })
     }
 
     @Test
@@ -2711,5 +2733,92 @@ class TallerFixUnitTest {
         val destructive = SecretWorkshopCodeCatalog.entries.filter { it.risk == SecretCodeRisk.WARNING_DATA_RESET }
         assertTrue(destructive.isNotEmpty())
         assertTrue(destructive.all { it.risk.isDestructive })
+    }
+
+    @Test
+    fun modelTechnicalSearch_normalizesHyphensAndDifferentiates4GAnd5G() {
+        val presentBrands = ModelTechnicalCatalog.entries.map { it.brand }.toSet()
+        assertEquals(ModelTechnicalBrand.entries.toSet(), presentBrands)
+
+        assertEquals("SMA145M", ModelTechnicalSearchHelper.normalizeCode(" sm-a145m "))
+        assertEquals("XT2343", ModelTechnicalSearchHelper.normalizeCode("xt 2343"))
+
+        // Flexible query without hyphen/prefix matches Samsung A14 (4G), distinct from A14 (5G)
+        val a145Matches = ModelTechnicalSearchHelper.search("sma145")
+        assertTrue(a145Matches.any { it.technicalCode == "SM-A145M" && it.commercialName == "Samsung Galaxy A14 (4G)" })
+        val a146Matches = ModelTechnicalSearchHelper.search("SM-A146M")
+        assertTrue(a146Matches.any { it.technicalCode == "SM-A146M" && it.commercialName == "Samsung Galaxy A14 (5G)" })
+
+        // Motorola, Xiaomi/Redmi/POCO, iPhone lookups & brand filter
+        val motoMatches = ModelTechnicalSearchHelper.search("xt2343", ModelTechnicalBrand.MOTOROLA)
+        assertTrue(motoMatches.any { it.commercialName.contains("Moto G54") })
+
+        val xiaomiMatches = ModelTechnicalSearchHelper.search("23129raa4g", ModelTechnicalBrand.XIAOMI)
+        assertTrue(xiaomiMatches.any { it.commercialName.contains("Redmi Note 13 (4G)") })
+
+        val iphoneMatches = ModelTechnicalSearchHelper.search("a2633", ModelTechnicalBrand.IPHONE)
+        assertTrue(iphoneMatches.any { it.commercialName.contains("iPhone 13") })
+
+        // Cross-brand filter excludes other brands
+        assertTrue(ModelTechnicalSearchHelper.search("SM-A145M", ModelTechnicalBrand.MOTOROLA).isEmpty())
+    }
+
+    @Test
+    fun geminiModelPhotoParser_extractsTop3CandidatesFromMarkdownFencedOrRawJson() {
+        val fencedResponse = """
+            ```json
+            {
+              "candidates": [
+                {
+                  "brand": "Samsung",
+                  "commercialName": "Samsung Galaxy A14 (4G)",
+                  "technicalCode": "SM-A145M",
+                  "confidence": "Alta",
+                  "visualCues": "3 lentes verticales sin isla y lector lateral"
+                },
+                {
+                  "brand": "Samsung",
+                  "commercialName": "Samsung Galaxy A14 (5G)",
+                  "technicalCode": "SM-A146M",
+                  "confidence": "Media",
+                  "visualCues": "Mismo módulo trasero, verificar etiqueta SM-A146M"
+                },
+                {
+                  "brand": "Samsung",
+                  "commercialName": "Samsung Galaxy A04s",
+                  "technicalCode": "SM-A047M",
+                  "confidence": "Baja",
+                  "visualCues": "Triple cámara sin borde de isla"
+                },
+                {
+                  "brand": "Samsung",
+                  "commercialName": "Modelo Extra 4",
+                  "technicalCode": "SM-X000",
+                  "confidence": "Baja",
+                  "visualCues": "Debe ignorarse al limitar a 3"
+                }
+              ]
+            }
+            ```
+        """.trimIndent()
+
+        val parsedFenced = GeminiModelPhotoParser.parseCandidatesJson(fencedResponse)
+        assertEquals(3, parsedFenced.size)
+        assertEquals("Samsung Galaxy A14 (4G)", parsedFenced[0].commercialName)
+        assertEquals("SM-A145M", parsedFenced[0].technicalCode)
+        assertEquals("Alta", parsedFenced[0].confidence)
+
+        val rawArrayResponse = """
+            [
+              {"brand":"Motorola","commercialName":"Moto G54 5G","technicalCode":"XT2343","confidence":"Alta","visualCues":"Isla rectangular con 2 lentes y OIS"},
+              {"brand":"","commercialName":"   ","technicalCode":"","confidence":"","visualCues":""}
+            ]
+        """.trimIndent()
+
+        val parsedArray = GeminiModelPhotoParser.parseCandidatesJson(rawArrayResponse)
+        assertEquals(1, parsedArray.size)
+        assertEquals("Motorola", parsedArray[0].brand)
+        assertEquals("Moto G54 5G", parsedArray[0].commercialName)
+        assertEquals("XT2343", parsedArray[0].technicalCode)
     }
 }

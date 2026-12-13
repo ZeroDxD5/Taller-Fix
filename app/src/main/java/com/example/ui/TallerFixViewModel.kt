@@ -33,6 +33,7 @@ import com.example.model.DiagnosticKnowledgeBase
 import com.example.model.DiagnosticMatcher
 import com.example.model.FrequentClient
 import com.example.model.FrequentClientSuggester
+import com.example.model.GeminiModelIdentifyUiState
 import com.example.model.MonthlyReportSummary
 import com.example.model.OrderLabel
 import com.example.model.OrderStatus
@@ -60,6 +61,8 @@ import com.example.sync.AuthUiState
 import com.example.sync.CloudSyncConfig
 import com.example.sync.CloudSyncStore
 import com.example.sync.CloudSyncUiState
+import com.example.sync.GeminiPhotoIdentifierClient
+import com.example.sync.GeminiPhotoIdentifyResult
 import com.example.sync.LicenseUiState
 import com.example.sync.PlanLimits
 import com.example.sync.ReportSubmitUiState
@@ -192,7 +195,8 @@ class TallerFixViewModel(
     private val tarifarioRepository: TarifarioRepository? = null,
     private val searchEngine: SupplierSearchEngine = SupplierSearchEngine(),
     private val updater: GitHubUpdater = GitHubUpdater(),
-    private val syncManager: SupabaseSyncManager? = null
+    private val syncManager: SupabaseSyncManager? = null,
+    private val geminiPhotoClient: GeminiPhotoIdentifierClient = GeminiPhotoIdentifierClient()
 ) : ViewModel() {
 
     init {
@@ -453,6 +457,16 @@ class TallerFixViewModel(
     private val _adminReportsState = MutableStateFlow<AdminReportsUiState>(AdminReportsUiState.Idle)
     val adminReportsState: StateFlow<AdminReportsUiState> = _adminReportsState.asStateFlow()
 
+    val geminiPhotoApiKey: StateFlow<String> = (syncManager?.geminiPhotoApiKeyFlow ?: flowOf(""))
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = ""
+        )
+
+    private val _aiModelSearchState = MutableStateFlow<GeminiModelIdentifyUiState>(GeminiModelIdentifyUiState.Idle)
+    val aiModelSearchState: StateFlow<GeminiModelIdentifyUiState> = _aiModelSearchState.asStateFlow()
+
     private var hasEvaluatedWhatsNewStartup = false
 
     private suspend fun runQuietStartupSync() {
@@ -680,6 +694,46 @@ class TallerFixViewModel(
 
     fun resetAdminReportsState() {
         _adminReportsState.value = AdminReportsUiState.Idle
+    }
+
+    fun saveGeminiPhotoApiKey(apiKey: String) {
+        viewModelScope.launch {
+            syncManager?.saveGeminiPhotoApiKey(apiKey)
+        }
+    }
+
+    fun identifyDeviceModelFromPhoto(
+        context: Context,
+        imageUri: Uri,
+        overrideApiKey: String? = null
+    ) {
+        if (_aiModelSearchState.value is GeminiModelIdentifyUiState.Analyzing) return
+        viewModelScope.launch {
+            val resolvedKey = (overrideApiKey ?: syncManager?.getGeminiPhotoApiKey() ?: geminiPhotoApiKey.value).trim()
+            if (resolvedKey.isBlank()) {
+                _aiModelSearchState.value = GeminiModelIdentifyUiState.MissingApiKey(
+                    "Configura tu API Key gratuita de Gemini en Ajustes para identificar celulares por foto."
+                )
+                return@launch
+            }
+            _aiModelSearchState.value = GeminiModelIdentifyUiState.Analyzing
+            when (val res = geminiPhotoClient.identifyFromUri(context.applicationContext, imageUri, resolvedKey)) {
+                is GeminiPhotoIdentifyResult.Success -> {
+                    _aiModelSearchState.value = GeminiModelIdentifyUiState.Success(res.candidates)
+                }
+                is GeminiPhotoIdentifyResult.Failure -> {
+                    _aiModelSearchState.value = if (res.isAuthOrKeyError) {
+                        GeminiModelIdentifyUiState.MissingApiKey(res.message)
+                    } else {
+                        GeminiModelIdentifyUiState.Error(res.message)
+                    }
+                }
+            }
+        }
+    }
+
+    fun resetAiModelSearch() {
+        _aiModelSearchState.value = GeminiModelIdentifyUiState.Idle
     }
 
     private val _diagnosticMeta = MutableStateFlow(DiagnosticContextMeta())

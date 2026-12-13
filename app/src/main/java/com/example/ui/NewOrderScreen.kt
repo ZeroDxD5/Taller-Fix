@@ -1,7 +1,9 @@
 package com.example.ui
 
+import android.content.Context
 import android.net.Uri
 import android.widget.Toast
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -81,11 +83,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.CheckItemKey
 import com.example.model.CheckStatus
 import com.example.model.FrequentClient
 import com.example.model.FrequentClientSuggester
+import com.example.model.GeminiModelIdentifyUiState
 import com.example.model.OWNERSHIP_DECLARATION_CHECKBOX_LABEL
 import com.example.model.OWNERSHIP_FRP_DISCLAIMER_TEXT
 import com.example.model.OrderCodeGenerator
@@ -139,6 +143,13 @@ fun NewOrderScreen(
     onConsumePrefilledPart: () -> Unit = {},
     prefilledBudgetQuote: PrefilledBudgetQuote? = null,
     onConsumePrefilledBudgetQuote: () -> Unit = {},
+    prefilledDeviceModel: String? = null,
+    onConsumePrefilledDeviceModel: () -> Unit = {},
+    geminiApiKey: String = "",
+    aiIdentifyState: GeminiModelIdentifyUiState = GeminiModelIdentifyUiState.Idle,
+    onAnalyzeModelPhoto: (Context, Uri) -> Unit = { _, _ -> },
+    onResetAiModelSearch: () -> Unit = {},
+    onOpenSettingsClick: (() -> Unit)? = null,
     generateUniqueCode: suspend () -> String,
     onSaveOrder: (
         orderCode: String,
@@ -184,7 +195,11 @@ fun NewOrderScreen(
 
     var clientName by remember { mutableStateOf(prefilledClient?.clientName.orEmpty()) }
     var clientPhone by remember { mutableStateOf(prefilledClient?.clientPhone.orEmpty()) }
-    var deviceModel by remember { mutableStateOf(prefilledPart?.queryHint.orEmpty()) }
+    var deviceModel by remember {
+        mutableStateOf(
+            prefilledDeviceModel?.takeIf { it.isNotBlank() } ?: prefilledPart?.queryHint.orEmpty()
+        )
+    }
     var reportedIssue by remember {
         mutableStateOf(
             prefilledBudgetQuote?.let { quote ->
@@ -224,10 +239,18 @@ fun NewOrderScreen(
     var selectedSparePart by remember { mutableStateOf<SparePart?>(null) }
     var showSparePartPicker by remember { mutableStateOf(false) }
     var showTarifarioPicker by remember { mutableStateOf(false) }
+    var showModelIdentifierDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(prefilledPart) {
         if (prefilledPart != null) {
             onConsumePrefilledPart()
+        }
+    }
+
+    LaunchedEffect(prefilledDeviceModel) {
+        if (!prefilledDeviceModel.isNullOrBlank()) {
+            deviceModel = prefilledDeviceModel
+            onConsumePrefilledDeviceModel()
         }
     }
 
@@ -708,6 +731,43 @@ fun NewOrderScreen(
                             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                             modifier = Modifier.testTag("device_model_input")
                         )
+
+                        OutlinedButton(
+                            onClick = { showModelIdentifierDialog = true },
+                            border = BorderStroke(1.dp, CobaltPrimary),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("new_order_identify_model_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.QrCodeScanner,
+                                contentDescription = null,
+                                tint = CobaltPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "¿No sabés el modelo? Identificar por código o foto",
+                                fontWeight = FontWeight.Bold,
+                                color = CobaltPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        if (showModelIdentifierDialog) {
+                            ModelIdentifierPickerDialog(
+                                geminiApiKey = geminiApiKey,
+                                aiIdentifyState = aiIdentifyState,
+                                onAnalyzePhoto = onAnalyzeModelPhoto,
+                                onResetAiState = onResetAiModelSearch,
+                                onOpenSettings = onOpenSettingsClick,
+                                onSelectModel = { picked -> deviceModel = picked },
+                                onDismiss = { showModelIdentifierDialog = false }
+                            )
+                        }
 
                         WorkshopTextField(
                             value = reportedIssue,

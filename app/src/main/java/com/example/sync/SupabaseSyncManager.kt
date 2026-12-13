@@ -104,6 +104,7 @@ class SupabaseSyncManager(
     val deviceIdFlow: Flow<String> = store.deviceIdFlow
     val testerBetaModeFlow: Flow<Boolean> = store.testerBetaModeFlow
     val lastSeenVersionFlow: Flow<String> = store.lastSeenVersionFlow
+    val geminiPhotoApiKeyFlow: Flow<String> = store.geminiPhotoApiKeyFlow
 
     suspend fun getConfig(): CloudSyncConfig = store.getConfig()
 
@@ -125,6 +126,12 @@ class SupabaseSyncManager(
 
     suspend fun saveLastSeenVersion(version: String) {
         store.saveLastSeenVersion(version)
+    }
+
+    suspend fun getGeminiPhotoApiKey(): String = store.getGeminiPhotoApiKey()
+
+    suspend fun saveGeminiPhotoApiKey(apiKey: String) {
+        store.saveGeminiPhotoApiKey(apiKey)
     }
 
     suspend fun isVipActiveNow(nowMillis: Long = System.currentTimeMillis()): Boolean =
