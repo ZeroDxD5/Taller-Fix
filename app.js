@@ -1057,8 +1057,24 @@
   }
 
   // ==================== Supabase Offline-First Cloud Sync & Account/VIP ====================
-  const APP_VERSION = '1.8.0';
+  const APP_VERSION = '1.9.0';
   const LAST_SEEN_VERSION_STORAGE_KEY = 'last_seen_version';
+  const AI_ENGINE_SETTINGS_STORAGE_KEY = 'tallerfix_ai_engine_settings_v1';
+  const DEFAULT_OLLAMA_BASE_URL = 'http://192.168.1.100:11434';
+  const WEB_OFFLINE_MODELS = [
+    {
+      id: 'Qwen2.5-0.5B-Instruct-q4f16_1-MLC',
+      name: 'Qwen 2.5 0.5B (WebLLM WebGPU)',
+      sizeLabel: '~380 MB',
+      transformersId: 'onnx-community/Qwen2.5-0.5B-Instruct'
+    },
+    {
+      id: 'Llama-3.2-1B-Instruct-q4f16_1-MLC',
+      name: 'Llama 3.2 1B (WebLLM WebGPU)',
+      sizeLabel: '~700 MB',
+      transformersId: 'onnx-community/Llama-3.2-1B-Instruct'
+    }
+  ];
   const GEMINI_PHOTO_API_KEY_STORAGE_KEY = 'tallerfix_gemini_photo_api_key_v1';
   const GEMINI_PHOTO_MODEL = 'gemini-2.5-flash';
   const GEMINI_PHOTO_FALLBACK_MODEL = 'gemini-flash-latest';
@@ -1214,11 +1230,21 @@
         'Busca el modelo comercial exacto (4G vs 5G) desde el código técnico de la tapa trasera o bandeja SIM, o sube una foto para identificarlo con Gemini IA.'
     },
     {
+      id: 'full_ai_assistant',
+      tab: 'guides',
+      guidesSubTab: 'ai_assistant',
+      selectors: ['#ai-assistant-hero-card', '[data-guides-subtab="ai_assistant"]'],
+      badge: '11 · Asistente IA',
+      title: 'Asistente Técnico IA y Presupuestos WhatsApp',
+      description:
+        'Consulta fallas de hardware o software y redacta presupuestos profesionales para WhatsApp usando IA Offline en navegador, Ollama local en tu PC o Gemini Nube.'
+    },
+    {
       id: 'full_cashflow_reports',
       tab: 'reports',
       reportsSubTab: 'cash',
       selectors: ['[data-rep-tab="cash"]'],
-      badge: '11 · Caja y Reportes',
+      badge: '12 · Caja y Reportes',
       title: 'Caja, Gastos y Reportes Mensuales',
       description:
         'Controla el saldo real de tu caja registrando ingresos extra y gastos del taller, y visualiza estadísticas Top 5 y reportes imprimibles.'
@@ -1227,7 +1253,7 @@
       id: 'full_cloud_vip',
       tab: 'orders',
       selectors: ['#topbar-account-vip-btn', '#dashboard-account-vip-strip'],
-      badge: '12 · Nube y VIP',
+      badge: '13 · Nube y VIP',
       title: 'Respaldo en la Nube y Prueba VIP',
       description:
         'Crea tu cuenta para sincronizar tus órdenes entre celular y PC en tiempo real, activa tu prueba VIP de 15 días o canjea un código de licencia.'
@@ -1235,15 +1261,122 @@
     {
       id: 'full_settings',
       tab: 'settings',
-      selectors: ['#open-tutorial-btn', '#settings-gemini-api-card', '#settings-feedback-card'],
-      badge: '13 · Ajustes',
-      title: 'Ajustes, API Key Gemini y Tour Completo',
+      selectors: ['#open-tutorial-btn', '#settings-ai-engine-card', '#settings-feedback-card'],
+      badge: '14 · Ajustes',
+      title: 'Ajustes, Motor de IA y Tour Completo',
       description:
-        'Configura tu API Key gratuita de Gemini para fotos IA, exporta copias locales (.json), reporta fallas o reinicia este Tour Guiado cuando quieras.'
+        'Elige tu motor de IA (Offline navegador, Ollama local o Gemini), exporta copias locales (.json), reporta fallas o reinicia este Tour Guiado cuando quieras.'
     }
   ];
 
   const WEB_CHANGELOG = [
+    {
+      version: '1.9.0',
+      headline: 'IA Multi-Motor (Offline en navegador, Ollama Local y Gemini) + Asistente Técnico IA',
+      fixes: [
+        'Selector unificado en Ajustes para alternar entre IA Offline integrada, Ollama en la PC del taller o Gemini Nube sin límites ni bloqueos.',
+        'Autodetección automática de modelos disponibles en Ollama (/api/tags) y Gemini (/v1beta/models) con respaldo /api/generate.'
+      ],
+      features: [
+        'IA Offline en navegador mediante WebLLM / Transformers.js con descarga en caché y respaldo técnico inteligente sin conexión.',
+        'Conexión directa a Ollama Local por red Wi-Fi (http://192.168.x.x:11434) para usar Llama, Qwen o DeepSeek locales sin costo.',
+        'Nuevo Asistente Técnico IA en Guías y en cada Orden: chat guiado de fallas (cortos VBAT, mojado, no carga, EDL/DFU) y redactor de presupuestos para WhatsApp.'
+      ],
+      locationChanges: [
+        {
+          title: 'Asistente Técnico IA y Presupuestos WhatsApp',
+          fromLocation: 'Redacción manual',
+          toLocation: 'Guías → ✨ Asistente Técnico IA (y botón dentro del detalle de cada Orden)',
+          targetAction: 'guides_ai_assistant'
+        },
+        {
+          title: 'Selector de Motor de IA (Offline / Ollama / Gemini)',
+          fromLocation: 'Solo API Key Gemini',
+          toLocation: 'Ajustes → Inteligencia Artificial Multi-Motor',
+          targetAction: 'settings_ai_engine'
+        }
+      ],
+      tourSteps: [
+        {
+          id: 'wn_ai_assistant',
+          tab: 'guides',
+          guidesSubTab: 'ai_assistant',
+          selectors: ['#ai-assistant-hero-card', '[data-guides-subtab="ai_assistant"]'],
+          badge: 'Novedad 1 · Asistente IA',
+          title: 'Asistente Técnico IA (Diagnóstico y WhatsApp)',
+          description:
+            'Consulta fallas de microsoldadura, cortos o carga y genera presupuestos listos para enviar por WhatsApp con tu motor de IA activo.'
+        },
+        {
+          id: 'wn_ai_settings',
+          tab: 'settings',
+          selectors: ['#settings-ai-engine-card', '#open-tutorial-btn'],
+          badge: 'Novedad 2 · Motor IA',
+          title: 'Elige tu Motor de IA (Offline / Ollama / Gemini)',
+          description:
+            'Configura IA Offline en navegador (WebLLM / Transformers.js), Ollama Local en tu PC o Gemini Nube y reinicia el Tour cuando quieras.'
+        },
+        {
+          id: 'wn_model_identifier',
+          tab: 'guides',
+          guidesSubTab: 'model_id',
+          selectors: ['#model-identifier-hero-card', '[data-guides-subtab="model_id"]'],
+          badge: 'Novedad 3 · Identificador',
+          title: 'Identificador de Modelo (Código y Foto IA)',
+          description:
+            'Busca por código técnico (SM-A145M, XT2343, 23129, A2633) con ficha visual trasera o analiza una foto con Gemini.'
+        },
+        {
+          id: 'wn_codes_imei',
+          tab: 'guides',
+          guidesSubTab: 'codes_imei',
+          codesImeiInnerTab: 'codes',
+          selectors: ['#codes-imei-hero-card', '[data-guides-subtab="codes_imei"]'],
+          badge: 'Novedad 4 · Códigos e IMEI',
+          title: 'Códigos Secretos e IMEI (ENACOM)',
+          description:
+            'Filtra códigos secretos por marca o función (test hardware, batería, ingeniero) y verifica IMEIs con Luhn antes de abrir ENACOM.'
+        },
+        {
+          id: 'wn_public_tracking',
+          tab: 'orders',
+          prepareStep: 'open_tracking_link_or_btn',
+          selectors: ['.tracking-link-box', '#dashboard-open-tracking-btn', '#topbar-track-order-btn'],
+          badge: 'Novedad 5 · Mostrador',
+          title: 'Seguimiento Público para Clientes',
+          description:
+            'Consulta cualquier orden sin iniciar sesión desde "Consultar mi Reparación" o comparte el link público de la orden por WhatsApp.'
+        },
+        {
+          id: 'wn_client_signature',
+          tab: 'orders',
+          prepareStep: 'open_signature_preview',
+          selectors: ['#form-open-sign-btn', '#form-signature-preview'],
+          badge: 'Novedad 6 · Firma PDF',
+          title: 'Firma del Cliente en Pantalla',
+          description:
+            'Captura la firma digital al recibir o entregar el equipo. Queda respaldada en la nube e impresa en el comprobante PDF.'
+        },
+        {
+          id: 'wn_budget_calculator',
+          tab: 'orders',
+          selectors: ['#dashboard-open-calc-btn'],
+          badge: 'Novedad 7 · Cuotas',
+          title: 'Calculadora Rápida de Presupuestos',
+          description:
+            'Calcula comisiones de Mercado Pago, débito y 3/6/12 cuotas sin perder margen y envía la cotización por WhatsApp.'
+        },
+        {
+          id: 'wn_vip_trial',
+          tab: 'orders',
+          selectors: ['#topbar-account-vip-btn', '#dashboard-account-vip-strip'],
+          badge: 'Novedad 8 · 15 Días VIP',
+          title: 'Prueba Gratuita VIP y Cuenta Nube',
+          description:
+            'Accede a 15 días de prueba VIP automática para respaldo en la nube, reportes mensuales y comparador de repuestos.'
+        }
+      ]
+    },
     {
       version: '1.8.0',
       headline: 'Nuevo Identificador de Modelo por Código Técnico offline y Foto con Gemini IA',
@@ -3373,6 +3506,389 @@
     return clean;
   }
 
+  // ==================== Multi-Engine AI Helpers (Offline WebLLM/Transformers + Ollama + Gemini) ====================
+  const WORKSHOP_AI_SYSTEM_PROMPT =
+    'Eres un técnico especialista senior en reparación de celulares (microsoldadura, diagnóstico de líneas VBAT/VCC_MAIN, PMIC, carga, backlight, humedad y software Android/iOS). Responde en español técnico claro, directo y estructurado por pasos de medición y precaución.';
+
+  const WHATSAPP_QUOTE_SYSTEM_PROMPT =
+    'Eres el encargado de atención al cliente de un taller profesional de reparación de celulares. Redacta mensajes de presupuesto cordiales, breves y claros para enviar por WhatsApp en español rioplatense/latinoamericano. Incluye el equipo, reparación sugerida, repuesto si aplica, precio, demora estimada y garantía. No inventes datos que no estén en el pedido.';
+
+  function normalizeOllamaBaseUrl(rawUrl) {
+    let trimmed = String(rawUrl || '').trim();
+    if (!trimmed) return DEFAULT_OLLAMA_BASE_URL;
+    if (!/^https?:\/\//i.test(trimmed)) {
+      trimmed = `http://${trimmed}`;
+    }
+    return trimmed.replace(/\/+$/, '');
+  }
+
+  function loadAiEngineSettings() {
+    const defaults = {
+      mode: 'offline_web', // 'offline_web' | 'ollama' | 'gemini'
+      offlineModelId: WEB_OFFLINE_MODELS[0].id,
+      ollamaBaseUrl: DEFAULT_OLLAMA_BASE_URL,
+      ollamaModelName: '',
+      geminiApiKey: loadGeminiPhotoApiKey()
+    };
+    try {
+      if (typeof localStorage === 'undefined') return defaults;
+      const raw = localStorage.getItem(AI_ENGINE_SETTINGS_STORAGE_KEY);
+      if (!raw) return defaults;
+      const parsed = JSON.parse(raw);
+      const mode =
+        parsed && (parsed.mode === 'offline_web' || parsed.mode === 'ollama' || parsed.mode === 'gemini')
+          ? parsed.mode
+          : 'offline_web';
+      return {
+        mode,
+        offlineModelId: String((parsed && parsed.offlineModelId) || WEB_OFFLINE_MODELS[0].id).trim() || WEB_OFFLINE_MODELS[0].id,
+        ollamaBaseUrl: normalizeOllamaBaseUrl(parsed && parsed.ollamaBaseUrl),
+        ollamaModelName: String((parsed && parsed.ollamaModelName) || '').trim(),
+        geminiApiKey: loadGeminiPhotoApiKey()
+      };
+    } catch (_e) {
+      return defaults;
+    }
+  }
+
+  function saveAiEngineSettings(patch) {
+    const current = loadAiEngineSettings();
+    const next = {
+      ...current,
+      ...(patch || {}),
+      ollamaBaseUrl: normalizeOllamaBaseUrl((patch && patch.ollamaBaseUrl) != null ? patch.ollamaBaseUrl : current.ollamaBaseUrl)
+    };
+    if (patch && patch.geminiApiKey !== undefined) {
+      next.geminiApiKey = saveGeminiPhotoApiKey(patch.geminiApiKey);
+    }
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(
+          AI_ENGINE_SETTINGS_STORAGE_KEY,
+          JSON.stringify({
+            mode: next.mode,
+            offlineModelId: next.offlineModelId,
+            ollamaBaseUrl: next.ollamaBaseUrl,
+            ollamaModelName: next.ollamaModelName
+          })
+        );
+      }
+    } catch (_e) {
+      // ignore storage errors
+    }
+    return next;
+  }
+
+  function getAiEngineDisplayBadge(settings) {
+    const cfg = settings || loadAiEngineSettings();
+    if (cfg.mode === 'ollama') {
+      return cfg.ollamaModelName ? `Ollama (${cfg.ollamaModelName})` : 'Ollama Local';
+    }
+    if (cfg.mode === 'gemini') {
+      return 'Gemini Nube';
+    }
+    return 'IA Offline Web';
+  }
+
+  function buildDiagnosticChatPrompt(deviceModel, reportedIssue, question) {
+    const parts = [];
+    if (String(deviceModel || '').trim()) parts.push(`Equipo: ${String(deviceModel).trim()}`);
+    if (String(reportedIssue || '').trim()) parts.push(`Falla reportada: ${String(reportedIssue).trim()}`);
+    parts.push(`Consulta del técnico: ${String(question || '').trim()}`);
+    return parts.join('\n');
+  }
+
+  function buildWhatsAppQuotePrompt(input) {
+    const src = input || {};
+    const lines = [
+      'Redacta un presupuesto profesional listo para copiar o enviar por WhatsApp con estos datos:',
+      `- Cliente: ${String(src.clientName || '').trim() || 'Estimado/a cliente'}`,
+      `- Equipo: ${String(src.deviceModel || '').trim() || 'tu equipo'}`,
+      `- Falla / reparación: ${String(src.repairSummary || '').trim() || 'Revisión y reparación técnica'}`
+    ];
+    if (String(src.sparePartName || '').trim()) {
+      lines.push(`- Repuesto a utilizar: ${String(src.sparePartName).trim()}`);
+    }
+    lines.push(`- Presupuesto estimado: ${String(src.totalPriceLabel || '').trim() || 'A confirmar tras diagnóstico'}`);
+    lines.push(`- Demora aproximada: ${String(src.estimatedDelay || '').trim() || '24 a 48 hs hábiles'}`);
+    lines.push(`- Garantía del trabajo: ${Math.max(0, Number(src.warrantyDays || 30))} días`);
+    lines.push('Formato: saludo amable, resumen claro en 3 o 4 líneas, precio y demora, y cierre preguntando si confirma para avanzar.');
+    return lines.join('\n');
+  }
+
+  function buildFallbackWhatsAppQuote(input) {
+    const src = input || {};
+    const client = String(src.clientName || '').trim() || 'Hola';
+    const device = String(src.deviceModel || '').trim() || 'tu equipo';
+    const repair = String(src.repairSummary || '').trim() || 'revisión y reparación técnica';
+    const part = String(src.sparePartName || '').trim();
+    const price = String(src.totalPriceLabel || '').trim() || 'A confirmar';
+    const delay = String(src.estimatedDelay || '').trim() || '24 a 48 hs';
+    const warranty = Math.max(0, Number(src.warrantyDays != null ? src.warrantyDays : 30));
+
+    const lines = [
+      client === 'Hola' ? '¡Hola! Te acercamos el presupuesto desde el taller:' : `¡Hola ${client}! Te acercamos el presupuesto desde el taller:`,
+      `• Equipo: ${device}`,
+      `• Trabajo / falla: ${repair}`
+    ];
+    if (part) lines.push(`• Repuesto: ${part}`);
+    lines.push(`• Total estimado: ${price}`);
+    lines.push(`• Demora aproximada: ${delay}`);
+    if (warranty > 0) lines.push(`• Garantía escrita: ${warranty} días sobre el trabajo realizado.`);
+    lines.push('¿Confirmás el presupuesto así avanzamos con la reparación? ¡Muchas gracias!');
+    return lines.join('\n');
+  }
+
+  function buildOfflineWorkshopDiagnosticReply(deviceModel, reportedIssue, question) {
+    const contextText = `${deviceModel || ''} ${reportedIssue || ''} ${question || ''}`.toLowerCase();
+    const header = deviceModel ? `📋 Guía rápida para ${String(deviceModel).trim()}` : '📋 Guía técnica de taller';
+
+    if (contextText.includes('vbat') || contextText.includes('corto') || contextText.includes('consumo')) {
+      return `${header}\n1) Medición inicial: desconecta batería y flex secundarios; mide caída de tensión (escala diodo) en el conector FPC de batería y VBUS.\n2) Fuente de laboratorio: inyecta 3.8V–4.0V con límite 1.5A en VBAT; si hay consumo inicial sin presionar Power, revisa condensadores cerámicos cercanos al PMIC y RF con cámara térmica o alcohol/rosin.\n3) Si el consumo aparece solo al presionar Power (ej. 80–150 mA fijo), verifica líneas secundarias LDO, reloj o comunicación I2C/PMIC.`;
+    }
+    if (contextText.includes('mojado') || contextText.includes('agua') || contextText.includes('humedad') || contextText.includes('backlight')) {
+      return `${header}\n1) ¡No conectar cargador ni batería hasta limpiar! Desarma completo y lava la placa con alcohol isopropílico o cuba ultrasónica.\n2) Backlight / imagen: inspecciona bajo microscopio el conector FPC del display (pines sulfatados), bobina elevadora, diodo Schottky y condensador de salida ánodo (~15V–24V).\n3) Revisa también el circuito de carga/OVP por sulfatación en pines de VBUS.`;
+    }
+    if (contextText.includes('carga') || contextText.includes('0.00') || contextText.includes('usb') || contextText.includes('pin')) {
+      return `${header}\n1) Test USB-C / Pin: mide con USB tester (debería pasar de 0.00A a ~0.45A–1.8A). Verifica voltaje VBUS (5V) en el test point de la subplaca.\n2) Mide caída de tensión en líneas D+, D- y CC1/CC2 respecto a masa; si una línea marca OL (abierta) o 0.00V, el daño está en el flex main, pin de carga o filtro/IC OVP.\n3) Prueba con una batería cargada al >3.8V antes de reemplazar el IC de carga.`;
+    }
+    if (contextText.includes('edl') || contextText.includes('download') || contextText.includes('dfu') || contextText.includes('software') || contextText.includes('bootloop')) {
+      return `${header}\n1) Samsung (Download Mode): apaga el equipo, mantén Vol+ y Vol- juntos y conecta el cable USB a la PC (en chips recientes).\n2) Qualcomm (EDL 9008): si no entra por ADB ('adb reboot edl'), utiliza cable EDL o puente en los Test Points dedicados de la placa sin batería.\n3) iPhone (DFU): varía según generación (en iPhone 8 o superior: Vol+ rápido, Vol- rápido, mantén Power hasta pantalla negra y combina Power + Vol- 5s, suelta Power y sostén Vol- 10s).`;
+    }
+    return `${header}\n1) Inspección visual y consumo: registra consumo en fuente regulada al conectar (sin Power) y al dar pulso de encendido.\n2) Descarta periféricos: desconecta cámaras, subplaca y flex de pantalla para aislar si el bloqueo viene de placa madre o módulo externo.\n3) Verifica voltajes básicos: batería (>3.75V), VBUS (5.0V en puerto) y líneas de encendido PWRKEY.\n💡 Consejo: si deseas respuestas con LLM completo en este navegador, descarga el modelo WebLLM en Ajustes → IA o conecta Ollama / Gemini.`;
+  }
+
+  async function fetchOllamaTags(fetchFn, rawBaseUrl) {
+    const baseUrl = normalizeOllamaBaseUrl(rawBaseUrl);
+    const res = await fetchFn(`${baseUrl}/api/tags`, { method: 'GET' });
+    const text = await res.text();
+    if (!res.ok) {
+      throw new Error(`Ollama respondió HTTP ${res.status}${text ? `: ${text.slice(0, 100)}` : ''}`);
+    }
+    const parsed = JSON.parse(text || '{}');
+    const models = Array.isArray(parsed.models) ? parsed.models : [];
+    return models
+      .map((m) => ({
+        name: String((m && m.name) || '').trim(),
+        sizeMb: m && m.size ? Math.round(Number(m.size) / (1024 * 1024)) : 0
+      }))
+      .filter((m) => m.name);
+  }
+
+  async function askOllamaChat(fetchFn, rawBaseUrl, modelName, systemPrompt, userPrompt, history = []) {
+    const baseUrl = normalizeOllamaBaseUrl(rawBaseUrl);
+    const cleanModel = String(modelName || '').trim();
+    if (!cleanModel) {
+      throw new Error('Selecciona o escribe un modelo instalado en Ollama (ej. llama3.2, qwen2.5:3b).');
+    }
+    const messages = [{ role: 'system', content: systemPrompt }];
+    (history || []).slice(-6).forEach((msg) => {
+      if (msg && msg.text) {
+        messages.push({ role: msg.role === 'user' ? 'user' : 'assistant', content: String(msg.text) });
+      }
+    });
+    messages.push({ role: 'user', content: String(userPrompt || '') });
+
+    const chatRes = await fetchFn(`${baseUrl}/api/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: cleanModel, messages, stream: false })
+    });
+    if (chatRes.status === 404) {
+      const combinedPrompt = `${systemPrompt}\n\n${messages
+        .filter((m) => m.role !== 'system')
+        .map((m) => `${m.role === 'user' ? 'Técnico' : 'Asistente'}: ${m.content}`)
+        .join('\n')}\nAsistente:`;
+      const genRes = await fetchFn(`${baseUrl}/api/generate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model: cleanModel, prompt: combinedPrompt, stream: false })
+      });
+      const genData = await genRes.json().catch(() => ({}));
+      if (!genRes.ok) {
+        throw new Error(genData.error || `Ollama /api/generate HTTP ${genRes.status}`);
+      }
+      const reply = String(genData.response || '').trim();
+      if (!reply) throw new Error('Ollama devolvió una respuesta vacía.');
+      return { text: reply, engineLabel: `Ollama (${cleanModel})` };
+    }
+
+    const chatData = await chatRes.json().catch(() => ({}));
+    if (!chatRes.ok) {
+      throw new Error(chatData.error || `Ollama /api/chat HTTP ${chatRes.status}`);
+    }
+    const reply = String((chatData.message && chatData.message.content) || chatData.response || '').trim();
+    if (!reply) throw new Error('Ollama devolvió una respuesta vacía.');
+    return { text: reply, engineLabel: `Ollama (${cleanModel})` };
+  }
+
+  async function askGeminiText(fetchFn, apiKey, systemPrompt, userPrompt, history = []) {
+    const cleanKey = String(apiKey || '').trim();
+    if (!cleanKey) {
+      throw new Error('Configura tu API Key gratuita de Gemini en Ajustes → Inteligencia Artificial.');
+    }
+    const contents = [];
+    (history || []).slice(-6).forEach((msg) => {
+      if (msg && msg.text) {
+        contents.push({
+          role: msg.role === 'user' ? 'user' : 'model',
+          parts: [{ text: String(msg.text) }]
+        });
+      }
+    });
+    contents.push({ role: 'user', parts: [{ text: String(userPrompt || '') }] });
+
+    const { res, data } = await requestGeminiPhotoWithFallback(fetchFn, cleanKey, {
+      systemInstruction: { parts: [{ text: systemPrompt }] },
+      contents,
+      generationConfig: { temperature: 0.35 }
+    });
+    if (!res.ok) {
+      const msg = (data && data.error && data.error.message) || `HTTP ${res.status}`;
+      throw new Error(
+        res.status === 429
+          ? 'Se alcanzó el límite temporal gratuito de Gemini. Cambia a IA Offline u Ollama Local o espera unos segundos.'
+          : `Error Gemini (${msg})`
+      );
+    }
+    const reply =
+      data &&
+      data.candidates &&
+      data.candidates[0] &&
+      data.candidates[0].content &&
+      Array.isArray(data.candidates[0].content.parts)
+        ? (data.candidates[0].content.parts.find((p) => p && p.text) || {}).text || ''
+        : '';
+    if (!String(reply).trim()) {
+      throw new Error('Gemini no devolvió contenido legible.');
+    }
+    return { text: String(reply).trim(), engineLabel: 'Gemini Nube' };
+  }
+
+  const webOfflineRuntime = {
+    status: 'idle', // 'idle' | 'loading' | 'ready' | 'fallback' | 'error'
+    progressPct: 0,
+    progressText: '',
+    loadedModelId: '',
+    backendKind: '', // 'webllm' | 'transformers'
+    engine: null,
+    errorMessage: ''
+  };
+
+  function isWebGpuAvailable() {
+    return typeof navigator !== 'undefined' && Boolean(navigator.gpu);
+  }
+
+  async function preloadWebOfflineModel(modelId, onStatusChange) {
+    const spec = WEB_OFFLINE_MODELS.find((m) => m.id === modelId) || WEB_OFFLINE_MODELS[0];
+    webOfflineRuntime.status = 'loading';
+    webOfflineRuntime.progressPct = 5;
+    webOfflineRuntime.progressText = `Preparando ${spec.name}...`;
+    webOfflineRuntime.errorMessage = '';
+    if (typeof onStatusChange === 'function') onStatusChange();
+
+    if (isWebGpuAvailable()) {
+      try {
+        const webllm = await import('https://esm.run/@mlc-ai/web-llm');
+        const engine = await webllm.CreateMLCEngine(spec.id, {
+          initProgressCallback: (report) => {
+            const pct = report && typeof report.progress === 'number' ? Math.round(report.progress * 100) : webOfflineRuntime.progressPct;
+            webOfflineRuntime.progressPct = Math.max(5, Math.min(100, pct));
+            webOfflineRuntime.progressText = (report && report.text) || `Descargando ${spec.name} (${webOfflineRuntime.progressPct}%)`;
+            if (typeof onStatusChange === 'function') onStatusChange();
+          }
+        });
+        webOfflineRuntime.engine = engine;
+        webOfflineRuntime.backendKind = 'webllm';
+        webOfflineRuntime.loadedModelId = spec.id;
+        webOfflineRuntime.status = 'ready';
+        webOfflineRuntime.progressPct = 100;
+        webOfflineRuntime.progressText = `${spec.name} listo en caché (WebGPU) ✓`;
+        if (typeof onStatusChange === 'function') onStatusChange();
+        return true;
+      } catch (_webllmErr) {
+        // Fall through to Transformers.js attempt
+      }
+    }
+
+    try {
+      webOfflineRuntime.progressText = `Cargando ${spec.transformersId} con Transformers.js...`;
+      if (typeof onStatusChange === 'function') onStatusChange();
+      const transformers = await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.3.3');
+      const generator = await transformers.pipeline('text-generation', spec.transformersId, {
+        progress_callback: (info) => {
+          if (info && typeof info.progress === 'number') {
+            webOfflineRuntime.progressPct = Math.max(10, Math.min(99, Math.round(info.progress)));
+            webOfflineRuntime.progressText = `Descargando pesos en caché (${webOfflineRuntime.progressPct}%)`;
+            if (typeof onStatusChange === 'function') onStatusChange();
+          }
+        }
+      });
+      webOfflineRuntime.engine = generator;
+      webOfflineRuntime.backendKind = 'transformers';
+      webOfflineRuntime.loadedModelId = spec.id;
+      webOfflineRuntime.status = 'ready';
+      webOfflineRuntime.progressPct = 100;
+      webOfflineRuntime.progressText = 'Modelo Transformers.js listo en caché ✓';
+      if (typeof onStatusChange === 'function') onStatusChange();
+      return true;
+    } catch (tfErr) {
+      webOfflineRuntime.engine = null;
+      webOfflineRuntime.backendKind = '';
+      webOfflineRuntime.status = 'fallback';
+      webOfflineRuntime.progressPct = 0;
+      webOfflineRuntime.progressText =
+        'Tu navegador/conexión usará el respaldo técnico offline inteligente (o conecta Ollama / Gemini).';
+      webOfflineRuntime.errorMessage = (tfErr && tfErr.message) || 'No se pudo inicializar WebGPU/WASM.';
+      if (typeof onStatusChange === 'function') onStatusChange();
+      return false;
+    }
+  }
+
+  async function askWebOfflineModel(settings, systemPrompt, userPrompt, history, fallbackBuilder) {
+    if (webOfflineRuntime.engine && webOfflineRuntime.status === 'ready') {
+      if (webOfflineRuntime.backendKind === 'webllm') {
+        const messages = [{ role: 'system', content: systemPrompt }];
+        (history || []).slice(-4).forEach((m) => {
+          if (m && m.text) messages.push({ role: m.role === 'user' ? 'user' : 'assistant', content: String(m.text) });
+        });
+        messages.push({ role: 'user', content: String(userPrompt || '') });
+        const out = await webOfflineRuntime.engine.chat.completions.create({
+          messages,
+          temperature: 0.35,
+          max_tokens: 512
+        });
+        const text = String((out && out.choices && out.choices[0] && out.choices[0].message && out.choices[0].message.content) || '').trim();
+        if (text) {
+          return { text, engineLabel: 'WebLLM Offline (WebGPU)' };
+        }
+      } else if (webOfflineRuntime.backendKind === 'transformers') {
+        const prompt = `${systemPrompt}\n\nUsuario: ${userPrompt}\nAsistente:`;
+        const out = await webOfflineRuntime.engine(prompt, { max_new_tokens: 320, do_sample: false });
+        const generated = Array.isArray(out) && out[0] ? String(out[0].generated_text || '') : '';
+        const cleaned = generated.includes('Asistente:') ? generated.split('Asistente:').pop().trim() : generated.trim();
+        if (cleaned) {
+          return { text: cleaned, engineLabel: 'Transformers.js Offline' };
+        }
+      }
+    }
+    return {
+      text: fallbackBuilder(),
+      engineLabel: `IA Offline (Respaldo Taller${settings && settings.offlineModelId ? '' : ''})`
+    };
+  }
+
+  async function runMultiEngineAiRequest({ fetchFn = fetch, systemPrompt, userPrompt, history = [], fallbackBuilder }) {
+    const settings = loadAiEngineSettings();
+    if (settings.mode === 'ollama') {
+      return askOllamaChat(fetchFn, settings.ollamaBaseUrl, settings.ollamaModelName, systemPrompt, userPrompt, history);
+    }
+    if (settings.mode === 'gemini') {
+      return askGeminiText(fetchFn, settings.geminiApiKey || loadGeminiPhotoApiKey(), systemPrompt, userPrompt, history);
+    }
+    return askWebOfflineModel(settings, systemPrompt, userPrompt, history, fallbackBuilder);
+  }
+
   // ==================== Node Test Exports ====================
   const exportedApi = {
     formatearTelefonoWhatsApp,
@@ -3515,7 +4031,21 @@
     GEMINI_MODEL_IDENTIFY_PROMPT,
     parseGeminiModelCandidates,
     loadGeminiPhotoApiKey,
-    saveGeminiPhotoApiKey
+    saveGeminiPhotoApiKey,
+    AI_ENGINE_SETTINGS_STORAGE_KEY,
+    DEFAULT_OLLAMA_BASE_URL,
+    WEB_OFFLINE_MODELS,
+    normalizeOllamaBaseUrl,
+    loadAiEngineSettings,
+    saveAiEngineSettings,
+    getAiEngineDisplayBadge,
+    buildDiagnosticChatPrompt,
+    buildWhatsAppQuotePrompt,
+    buildFallbackWhatsAppQuote,
+    buildOfflineWorkshopDiagnosticReply,
+    fetchOllamaTags,
+    askOllamaChat,
+    askGeminiText
   };
 
   if (typeof module !== 'undefined' && module.exports) {
@@ -3595,7 +4125,29 @@
     cashDayInput: toDateInputValue(Date.now()),
     activeGuideId: 'BATTERY',
     guideSearch: '',
-    guidesSubTab: 'diagnostics', // 'diagnostics' | 'frp' | 'codes_imei' | 'model_id'
+    guidesSubTab: 'diagnostics', // 'diagnostics' | 'frp' | 'codes_imei' | 'model_id' | 'ai_assistant'
+    aiSubMode: 'chat', // 'chat' | 'whatsapp'
+    aiChatDevice: '',
+    aiChatIssue: '',
+    aiChatPrompt: '',
+    aiChatMessages: [],
+    aiChatBusy: false,
+    aiChatError: '',
+    aiWaClient: '',
+    aiWaPhone: '',
+    aiWaDevice: '',
+    aiWaRepair: '',
+    aiWaPart: '',
+    aiWaPrice: '',
+    aiWaDelay: '24 a 48 hs',
+    aiWaWarranty: '30',
+    aiWaDraft: '',
+    aiWaEngineLabel: '',
+    aiWaBusy: false,
+    aiWaError: '',
+    ollamaModels: [],
+    ollamaTestStatus: 'idle', // 'idle' | 'testing' | 'ok' | 'error'
+    ollamaTestMessage: '',
     codesImeiInnerTab: 'codes', // 'codes' | 'imei'
     secretCodeSearch: '',
     secretCodeBrand: 'ALL',
@@ -5761,6 +6313,9 @@
           <button type="button" class="btn btn-primary btn-full" id="detail-open-guide-btn">
             💡 Guía de Diagnóstico y Solución (${escapeHtml(detectedGuide ? detectedGuide.shortTitle : 'Ver guía')})
           </button>
+          <button type="button" class="btn btn-outline-primary btn-full" id="detail-open-ai-assistant-btn">
+            🧠 Asistente Técnico IA y Presupuesto WhatsApp
+          </button>
 
           <div class="profit-box">
             <div class="card-header-row">
@@ -5947,6 +6502,26 @@
       ui.selectedOrderId = null;
       render();
     });
+
+    const openAiAssistantBtn = document.getElementById('detail-open-ai-assistant-btn');
+    if (openAiAssistantBtn) {
+      openAiAssistantBtn.addEventListener('click', () => {
+        ui.guidesSubTab = 'ai_assistant';
+        ui.aiChatDevice = order.deviceModel || '';
+        ui.aiChatIssue = order.reportedIssue || '';
+        ui.aiWaClient = order.clientName || '';
+        ui.aiWaPhone = order.clientPhone || '';
+        ui.aiWaDevice = order.deviceModel || '';
+        ui.aiWaRepair = order.reportedIssue || '';
+        ui.aiWaPart = order.usedSparePartName || '';
+        ui.aiWaPrice = Number(order.estimatedBudget) > 0 ? formatCurrency(order.estimatedBudget, cur) : '';
+        ui.aiWaDraft = '';
+        ui.aiWaError = '';
+        ui.activeTab = 'guides';
+        ui.selectedOrderId = null;
+        render();
+      });
+    }
 
     const detailPickTarifarioBtn = document.getElementById('detail-pick-tarifario-btn');
     if (detailPickTarifarioBtn) {
@@ -8316,6 +8891,7 @@
           <button type="button" class="segmented-btn ${ui.guidesSubTab === 'frp' ? 'active' : ''}" data-guides-subtab="frp">🔐 Recup. FRP</button>
           <button type="button" class="segmented-btn ${ui.guidesSubTab === 'codes_imei' ? 'active' : ''}" data-guides-subtab="codes_imei">📟 Códigos/IMEI</button>
           <button type="button" class="segmented-btn ${ui.guidesSubTab === 'model_id' ? 'active' : ''}" data-guides-subtab="model_id">🔎 Identificar Modelo</button>
+          <button type="button" class="segmented-btn ${ui.guidesSubTab === 'ai_assistant' ? 'active' : ''}" data-guides-subtab="ai_assistant" style="grid-column:1 / -1;">✨ Asistente Técnico IA (Diagnóstico y WhatsApp)</button>
         </div>
 
         <div class="card card-header-row">
@@ -8333,7 +8909,9 @@
               ? renderSecretCodesAndImeiSection()
               : ui.guidesSubTab === 'model_id'
                 ? `<div id="guides-model-id-shell">${renderModelIdentifierPanelHtml('Usar en Nueva Orden')}</div>`
-                : `
+                : ui.guidesSubTab === 'ai_assistant'
+                  ? renderAiAssistantSectionHtml()
+                  : `
         <div class="card stack">
           <div class="card-header-row">
             <div>
@@ -8665,6 +9243,11 @@
       return;
     }
 
+    if (ui.guidesSubTab === 'ai_assistant') {
+      bindAiAssistantEvents(container);
+      return;
+    }
+
     const openFrpFromSoft = document.getElementById('open-frp-from-software-btn');
     if (openFrpFromSoft) {
       openFrpFromSoft.addEventListener('click', () => {
@@ -8718,6 +9301,370 @@
         renderGuides(container);
       });
     }
+  }
+
+  function renderAiAssistantSectionHtml() {
+    const aiCfg = loadAiEngineSettings();
+    const activeBadge = getAiEngineDisplayBadge(aiCfg);
+    const quickChips = [
+      { label: '⚡ Corto en línea VBAT', prompt: 'El equipo tiene consumo inicial o corto en la línea VBAT. ¿Cómo mido y ubico el componente en corto sin dañar la placa?' },
+      { label: '💧 Mojado sin backlight', prompt: 'Equipo mojado: enciende pero queda sin luz de fondo (backlight). ¿Qué líneas, diodo y bobina debo revisar?' },
+      { label: '🔌 No carga (0.00A)', prompt: 'Conecto el cargador y marca 0.00A en el tester USB. ¿Paso a paso para medir VBUS, D+/D-, OVP y PMIC?' },
+      { label: '📲 Modos EDL / Download / DFU', prompt: '¿Cómo forzar modo Download (Samsung), EDL 9008 (Qualcomm) o DFU (iPhone) paso a paso?' }
+    ];
+
+    return `
+      <div class="stack">
+        <div class="ai-assistant-hero stack" id="ai-assistant-hero-card">
+          <div class="card-header-row">
+            <div>
+              <h2 class="section-title" style="color:#1E3A8A;">🧠 Asistente Técnico IA de Taller</h2>
+              <div class="muted">Diagnóstico guiado de fallas y redacción de presupuestos WhatsApp.</div>
+            </div>
+            <span class="badge badge-diagnostico">${escapeHtml(activeBadge)}</span>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <button type="button" class="btn btn-outline-primary btn-compact" id="ai-open-settings-btn">⚙️ Cambiar motor de IA</button>
+            <div class="segmented" style="flex:1;min-width:220px;">
+              <button type="button" class="segmented-btn ${ui.aiSubMode === 'chat' ? 'active' : ''}" data-ai-submode="chat">🛠️ Diagnóstico IA</button>
+              <button type="button" class="segmented-btn ${ui.aiSubMode === 'whatsapp' ? 'active' : ''}" data-ai-submode="whatsapp">💬 Presupuesto WA</button>
+            </div>
+          </div>
+        </div>
+
+        ${
+          ui.aiSubMode === 'whatsapp'
+            ? `
+          <div class="card stack">
+            <div class="card-header-row">
+              <div>
+                <div class="section-title">Redactor de Presupuestos para WhatsApp</div>
+                <div class="muted">Genera un mensaje amable listo para enviar al cliente (o prellenado desde una orden).</div>
+              </div>
+              <button type="button" class="btn btn-outline btn-compact" id="ai-wa-clear-btn">Limpiar</button>
+            </div>
+            <div class="grid-2">
+              <div class="form-group">
+                <label class="form-label" for="ai-wa-client">Cliente</label>
+                <input id="ai-wa-client" class="input" placeholder="Ej. Juan Pérez" value="${escapeHtml(ui.aiWaClient)}" />
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="ai-wa-phone">WhatsApp (opcional)</label>
+                <input id="ai-wa-phone" class="input" placeholder="Ej. 1155667788" value="${escapeHtml(ui.aiWaPhone)}" />
+              </div>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="ai-wa-device">Equipo</label>
+              <input id="ai-wa-device" class="input" placeholder="Ej. Samsung Galaxy A54 (5G)" value="${escapeHtml(ui.aiWaDevice)}" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="ai-wa-repair">Falla / Trabajo a realizar</label>
+              <input id="ai-wa-repair" class="input" placeholder="Ej. Cambio de módulo OLED y limpieza de pin" value="${escapeHtml(ui.aiWaRepair)}" />
+            </div>
+            <div class="grid-2">
+              <div class="form-group">
+                <label class="form-label" for="ai-wa-part">Repuesto</label>
+                <input id="ai-wa-part" class="input" placeholder="Ej. Módulo OLED original" value="${escapeHtml(ui.aiWaPart)}" />
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="ai-wa-price">Precio total</label>
+                <input id="ai-wa-price" class="input" placeholder="Ej. $65.000" value="${escapeHtml(ui.aiWaPrice)}" />
+              </div>
+            </div>
+            <div class="grid-2">
+              <div class="form-group">
+                <label class="form-label" for="ai-wa-delay">Demora estimada</label>
+                <input id="ai-wa-delay" class="input" placeholder="Ej. En el día / 24 hs" value="${escapeHtml(ui.aiWaDelay)}" />
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="ai-wa-warranty">Garantía (días)</label>
+                <input id="ai-wa-warranty" class="input" type="number" min="0" value="${escapeHtml(ui.aiWaWarranty)}" />
+              </div>
+            </div>
+            <div class="grid-2">
+              <button type="button" class="btn btn-primary" id="ai-wa-generate-btn" ${ui.aiWaBusy ? 'disabled' : ''}>
+                ${ui.aiWaBusy ? '⏳ Redactando...' : '✨ Redactar con IA'}
+              </button>
+              <button type="button" class="btn btn-outline-primary" id="ai-wa-template-btn">⚡ Plantilla rápida</button>
+            </div>
+            ${ui.aiWaError ? `<div class="warning-box">⚠️ ${escapeHtml(ui.aiWaError)}</div>` : ''}
+            ${
+              ui.aiWaDraft
+                ? `<div class="card-subtle stack">
+                     <div class="card-header-row">
+                       <span class="meta-item-label">Borrador listo (${escapeHtml(ui.aiWaEngineLabel || activeBadge)})</span>
+                       <button type="button" class="btn btn-outline-primary btn-compact" id="ai-wa-copy-btn">📋 Copiar</button>
+                     </div>
+                     <textarea id="ai-wa-draft-area" class="textarea" rows="6">${escapeHtml(ui.aiWaDraft)}</textarea>
+                     <button type="button" class="btn btn-whatsapp btn-full" id="ai-wa-send-btn">💬 Enviar por WhatsApp</button>
+                   </div>`
+                : ''
+            }
+          </div>
+        `
+            : `
+          <div class="card stack">
+            <div class="card-header-row">
+              <div>
+                <div class="section-title">Guía Rápida de Diagnóstico (Hardware / Software)</div>
+                <div class="muted">Pregunta por cortos, mediciones, fallas de carga, humedad o flasheo.</div>
+              </div>
+              ${
+                ui.aiChatMessages.length
+                  ? `<button type="button" class="btn btn-outline btn-compact" id="ai-chat-clear-btn">Limpiar chat</button>`
+                  : ''
+              }
+            </div>
+            <div class="grid-2">
+              <div class="form-group">
+                <label class="form-label" for="ai-chat-device">Equipo (opcional)</label>
+                <input id="ai-chat-device" class="input" placeholder="Ej. Moto G54 / iPhone 13" value="${escapeHtml(ui.aiChatDevice)}" />
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="ai-chat-issue">Falla actual (opcional)</label>
+                <input id="ai-chat-issue" class="input" placeholder="Ej. No enciende / Mojado" value="${escapeHtml(ui.aiChatIssue)}" />
+              </div>
+            </div>
+            <div class="chip-row">
+              ${quickChips
+                .map(
+                  (c, idx) =>
+                    `<button type="button" class="filter-chip" data-ai-quick-idx="${idx}">${escapeHtml(c.label)}</button>`
+                )
+                .join('')}
+            </div>
+            ${
+              ui.aiChatMessages.length
+                ? `<div class="ai-chat-feed">
+                     ${ui.aiChatMessages
+                       .map(
+                         (msg, mIdx) => `
+                       <div class="ai-chat-bubble ${msg.role === 'user' ? 'role-user' : 'role-assistant'}">
+                         ${
+                           msg.role !== 'user'
+                             ? `<div class="ai-chat-meta-row">
+                                  <span>🤖 ${escapeHtml(msg.engineLabel || activeBadge)}</span>
+                                  <button type="button" class="btn btn-outline btn-compact" data-ai-copy-msg="${mIdx}" style="padding:2px 8px;min-height:28px;">📋 Copiar</button>
+                                </div>`
+                             : ''
+                         }
+                         <div>${escapeHtml(msg.text)}</div>
+                       </div>`
+                       )
+                       .join('')}
+                   </div>`
+                : `<div class="card-subtle muted">Toca una consulta rápida arriba o escribe tu duda técnica abajo para obtener los pasos de medición.</div>`
+            }
+            ${ui.aiChatError ? `<div class="warning-box">⚠️ ${escapeHtml(ui.aiChatError)}</div>` : ''}
+            <div style="display:flex;gap:8px;align-items:flex-end;">
+              <div class="form-group" style="flex:1;">
+                <label class="form-label" for="ai-chat-prompt">Consulta técnica</label>
+                <textarea id="ai-chat-prompt" class="textarea" rows="2" placeholder="Ej. Tiene 3.9V en batería pero 0.08A fijo al dar power...">${escapeHtml(ui.aiChatPrompt)}</textarea>
+              </div>
+              <button type="button" class="btn btn-primary" id="ai-chat-send-btn" ${ui.aiChatBusy ? 'disabled' : ''}>
+                ${ui.aiChatBusy ? '⏳' : 'Enviar'}
+              </button>
+            </div>
+          </div>
+        `
+        }
+      </div>
+    `;
+  }
+
+  function bindAiAssistantEvents(container) {
+    const openSettingsBtn = document.getElementById('ai-open-settings-btn');
+    if (openSettingsBtn) {
+      openSettingsBtn.addEventListener('click', () => {
+        switchNav('settings');
+        setTimeout(() => {
+          const el = document.getElementById('settings-ai-engine-card');
+          if (el && typeof el.scrollIntoView === 'function') {
+            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+        }, 60);
+      });
+    }
+
+    container.querySelectorAll('[data-ai-submode]').forEach((b) =>
+      b.addEventListener('click', () => {
+        ui.aiSubMode = b.getAttribute('data-ai-submode') || 'chat';
+        renderGuides(container);
+      })
+    );
+
+    if (ui.aiSubMode === 'whatsapp') {
+      const bindField = (id, key) => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener('input', (e) => { ui[key] = e.target.value; });
+      };
+      bindField('ai-wa-client', 'aiWaClient');
+      bindField('ai-wa-phone', 'aiWaPhone');
+      bindField('ai-wa-device', 'aiWaDevice');
+      bindField('ai-wa-repair', 'aiWaRepair');
+      bindField('ai-wa-part', 'aiWaPart');
+      bindField('ai-wa-price', 'aiWaPrice');
+      bindField('ai-wa-delay', 'aiWaDelay');
+      bindField('ai-wa-warranty', 'aiWaWarranty');
+      bindField('ai-wa-draft-area', 'aiWaDraft');
+
+      const getInputPayload = () => ({
+        clientName: ui.aiWaClient,
+        deviceModel: ui.aiWaDevice,
+        repairSummary: ui.aiWaRepair,
+        sparePartName: ui.aiWaPart,
+        totalPriceLabel: ui.aiWaPrice,
+        estimatedDelay: ui.aiWaDelay,
+        warrantyDays: Number(ui.aiWaWarranty) || 30
+      });
+
+      const clearWaBtn = document.getElementById('ai-wa-clear-btn');
+      if (clearWaBtn) {
+        clearWaBtn.addEventListener('click', () => {
+          ui.aiWaClient = '';
+          ui.aiWaPhone = '';
+          ui.aiWaDevice = '';
+          ui.aiWaRepair = '';
+          ui.aiWaPart = '';
+          ui.aiWaPrice = '';
+          ui.aiWaDraft = '';
+          ui.aiWaError = '';
+          renderGuides(container);
+        });
+      }
+
+      const tplBtn = document.getElementById('ai-wa-template-btn');
+      if (tplBtn) {
+        tplBtn.addEventListener('click', () => {
+          ui.aiWaDraft = buildFallbackWhatsAppQuote(getInputPayload());
+          ui.aiWaEngineLabel = 'Plantilla Instantánea';
+          ui.aiWaError = '';
+          renderGuides(container);
+        });
+      }
+
+      const genBtn = document.getElementById('ai-wa-generate-btn');
+      if (genBtn) {
+        genBtn.addEventListener('click', async () => {
+          const payload = getInputPayload();
+          ui.aiWaBusy = true;
+          ui.aiWaError = '';
+          renderGuides(container);
+          try {
+            const res = await runMultiEngineAiRequest({
+              systemPrompt: WHATSAPP_QUOTE_SYSTEM_PROMPT,
+              userPrompt: buildWhatsAppQuotePrompt(payload),
+              fallbackBuilder: () => buildFallbackWhatsAppQuote(payload)
+            });
+            ui.aiWaDraft = res.text;
+            ui.aiWaEngineLabel = res.engineLabel;
+          } catch (err) {
+            ui.aiWaDraft = buildFallbackWhatsAppQuote(payload);
+            ui.aiWaEngineLabel = 'Plantilla de respaldo';
+            ui.aiWaError = `${(err && err.message) || 'Error al consultar motor IA'} Se generó una plantilla lista para usar.`;
+          } finally {
+            ui.aiWaBusy = false;
+            renderGuides(container);
+          }
+        });
+      }
+
+      const copyWaBtn = document.getElementById('ai-wa-copy-btn');
+      if (copyWaBtn) {
+        copyWaBtn.addEventListener('click', () => {
+          copyTextToClipboard(ui.aiWaDraft || '', 'Presupuesto copiado al portapapeles ✓');
+        });
+      }
+
+      const sendWaBtn = document.getElementById('ai-wa-send-btn');
+      if (sendWaBtn) {
+        sendWaBtn.addEventListener('click', () => {
+          const msg = String(ui.aiWaDraft || '').trim();
+          if (!msg) return;
+          if (String(ui.aiWaPhone || '').trim()) {
+            openWhatsApp(ui.aiWaPhone, msg);
+          } else {
+            window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
+          }
+        });
+      }
+      return;
+    }
+
+    const deviceEl = document.getElementById('ai-chat-device');
+    if (deviceEl) deviceEl.addEventListener('input', (e) => { ui.aiChatDevice = e.target.value; });
+    const issueEl = document.getElementById('ai-chat-issue');
+    if (issueEl) issueEl.addEventListener('input', (e) => { ui.aiChatIssue = e.target.value; });
+    const promptEl = document.getElementById('ai-chat-prompt');
+    if (promptEl) promptEl.addEventListener('input', (e) => { ui.aiChatPrompt = e.target.value; });
+
+    const quickPrompts = [
+      'El equipo tiene consumo inicial o corto en la línea VBAT. ¿Cómo mido y ubico el componente en corto sin dañar la placa?',
+      'Equipo mojado: enciende pero queda sin luz de fondo (backlight). ¿Qué líneas, diodo y bobina debo revisar?',
+      'Conecto el cargador y marca 0.00A en el tester USB. ¿Paso a paso para medir VBUS, D+/D-, OVP y PMIC?',
+      '¿Cómo forzar modo Download (Samsung), EDL 9008 (Qualcomm) o DFU (iPhone) paso a paso?'
+    ];
+
+    const submitDiagnosticQuestion = async (rawQuestion) => {
+      const q = String(rawQuestion || '').trim();
+      if (!q || ui.aiChatBusy) return;
+      const userPrompt = buildDiagnosticChatPrompt(ui.aiChatDevice, ui.aiChatIssue, q);
+      const historyBefore = ui.aiChatMessages.slice();
+      ui.aiChatMessages.push({ role: 'user', text: q });
+      ui.aiChatPrompt = '';
+      ui.aiChatBusy = true;
+      ui.aiChatError = '';
+      renderGuides(container);
+
+      try {
+        const res = await runMultiEngineAiRequest({
+          systemPrompt: WORKSHOP_AI_SYSTEM_PROMPT,
+          userPrompt,
+          history: historyBefore,
+          fallbackBuilder: () => buildOfflineWorkshopDiagnosticReply(ui.aiChatDevice, ui.aiChatIssue, q)
+        });
+        ui.aiChatMessages.push({ role: 'assistant', text: res.text, engineLabel: res.engineLabel });
+      } catch (err) {
+        ui.aiChatError = (err && err.message) || 'No se pudo obtener respuesta del motor seleccionado.';
+      } finally {
+        ui.aiChatBusy = false;
+        renderGuides(container);
+      }
+    };
+
+    container.querySelectorAll('[data-ai-quick-idx]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const idx = Number(b.getAttribute('data-ai-quick-idx'));
+        if (quickPrompts[idx]) submitDiagnosticQuestion(quickPrompts[idx]);
+      })
+    );
+
+    const sendChatBtn = document.getElementById('ai-chat-send-btn');
+    if (sendChatBtn) {
+      sendChatBtn.addEventListener('click', () => {
+        const val = promptEl ? promptEl.value : ui.aiChatPrompt;
+        submitDiagnosticQuestion(val);
+      });
+    }
+
+    const clearChatBtn = document.getElementById('ai-chat-clear-btn');
+    if (clearChatBtn) {
+      clearChatBtn.addEventListener('click', () => {
+        ui.aiChatMessages = [];
+        ui.aiChatError = '';
+        renderGuides(container);
+      });
+    }
+
+    container.querySelectorAll('[data-ai-copy-msg]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const idx = Number(b.getAttribute('data-ai-copy-msg'));
+        const item = ui.aiChatMessages[idx];
+        if (item && item.text) {
+          copyTextToClipboard(item.text, 'Respuesta copiada ✓');
+        }
+      })
+    );
   }
 
   // ==================== Screen: Settings & JSON Backup ====================
@@ -8810,42 +9757,139 @@
           </div>
         </div>
 
-        <div class="card stack" id="settings-gemini-api-card">
-          <div class="card-header-row">
-            <div>
-              <h2 class="section-title">API Key Gemini (Identificador por Foto)</h2>
-              <p class="muted" style="margin:2px 0 0;">
-                Opcional: permite identificar celulares sin etiqueta mediante foto con Gemini 2.5 Flash.
-              </p>
-            </div>
-            <span class="badge badge-diagnostico">IA Foto</span>
-          </div>
-          <div class="form-group">
-            <label class="form-label" for="settings-gemini-api-key">API Key Gemini (Identificador por Foto)</label>
-            <input
-              id="settings-gemini-api-key"
-              class="input mono"
-              type="password"
-              autocomplete="off"
-              placeholder="AIzaSy..."
-              value="${escapeHtml(loadGeminiPhotoApiKey())}"
-            />
-          </div>
-          <div class="grid-2">
-            <button type="button" class="btn btn-primary" id="settings-save-gemini-key-btn">💾 Guardar clave</button>
-            <a
-              href="${escapeHtml(GOOGLE_AI_STUDIO_APIKEY_URL)}"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="btn btn-outline-primary"
-              id="settings-open-aistudio-btn"
-            >
-              🔗 Google AI Studio
-            </a>
-          </div>
-          <div class="muted" style="font-size:0.78rem;">
-            Obtén tu clave gratuita en Google AI Studio; se guarda localmente solo en este navegador.
-          </div>
+        <div class="card stack" id="settings-ai-engine-card">
+          ${(() => {
+            const aiCfg = loadAiEngineSettings();
+            const hasWebGpu = isWebGpuAvailable();
+            return `
+              <div class="card-header-row">
+                <div>
+                  <h2 class="section-title">Inteligencia Artificial Multi-Motor</h2>
+                  <p class="muted" style="margin:2px 0 0;">
+                    Sin límites ni bloqueos: elige IA Offline en navegador, Ollama local en tu PC o Gemini Nube.
+                  </p>
+                </div>
+                <span class="badge badge-diagnostico">${escapeHtml(getAiEngineDisplayBadge(aiCfg))}</span>
+              </div>
+
+              <div class="ai-mode-grid">
+                <button type="button" class="ai-mode-pill-btn ${aiCfg.mode === 'offline_web' ? 'active' : ''}" data-ai-mode="offline_web">
+                  <span>📱</span>
+                  <span>Offline App</span>
+                </button>
+                <button type="button" class="ai-mode-pill-btn ${aiCfg.mode === 'ollama' ? 'active' : ''}" data-ai-mode="ollama">
+                  <span>🖥️</span>
+                  <span>Ollama PC</span>
+                </button>
+                <button type="button" class="ai-mode-pill-btn ${aiCfg.mode === 'gemini' ? 'active' : ''}" data-ai-mode="gemini">
+                  <span>☁️</span>
+                  <span>Gemini Nube</span>
+                </button>
+              </div>
+
+              ${
+                aiCfg.mode === 'offline_web'
+                  ? `<div class="card-subtle stack">
+                       <div class="card-header-row">
+                         <strong style="font-size:0.88rem;">IA Offline en el Navegador (WebLLM / Transformers.js)</strong>
+                         <span class="badge ${hasWebGpu ? 'badge-listo' : 'badge-recibido'}">${hasWebGpu ? 'WebGPU OK' : 'Sin WebGPU (Respaldo)'}</span>
+                       </div>
+                       <div class="form-group">
+                         <label class="form-label" for="settings-ai-offline-model">Modelo local en caché del navegador</label>
+                         <select id="settings-ai-offline-model" class="select">
+                           ${WEB_OFFLINE_MODELS.map(
+                             (m) =>
+                               `<option value="${escapeHtml(m.id)}" ${aiCfg.offlineModelId === m.id ? 'selected' : ''}>${escapeHtml(m.name)} (${escapeHtml(m.sizeLabel)})</option>`
+                           ).join('')}
+                         </select>
+                       </div>
+                       <button type="button" class="btn btn-primary btn-full" id="settings-ai-download-offline-btn" ${webOfflineRuntime.status === 'loading' ? 'disabled' : ''}>
+                         ${webOfflineRuntime.status === 'loading' ? `⏳ Descargando (${webOfflineRuntime.progressPct}%)...` : '⬇️ Descargar / Cargar modelo en caché'}
+                       </button>
+                       ${
+                         webOfflineRuntime.status === 'loading'
+                           ? `<div class="ai-progress-track"><div class="ai-progress-fill" style="width:${webOfflineRuntime.progressPct}%;"></div></div>`
+                           : ''
+                       }
+                       ${
+                         webOfflineRuntime.progressText
+                           ? `<div class="muted" style="font-size:0.78rem;">${escapeHtml(webOfflineRuntime.progressText)}</div>`
+                           : `<div class="muted" style="font-size:0.78rem;">Si tu dispositivo no tiene WebGPU o aún no descargas pesos, el Asistente Técnico IA usa respaldo técnico automático sin internet.</div>`
+                       }
+                     </div>`
+                  : aiCfg.mode === 'ollama'
+                    ? `<div class="card-subtle stack">
+                         <strong style="font-size:0.88rem;">Ollama Local (PC del Taller vía Wi-Fi)</strong>
+                         <div class="form-group">
+                           <label class="form-label" for="settings-ai-ollama-url">URL de Ollama en red local</label>
+                           <input id="settings-ai-ollama-url" class="input mono" placeholder="http://192.168.1.100:11434" value="${escapeHtml(aiCfg.ollamaBaseUrl)}" />
+                         </div>
+                         <div class="grid-2">
+                           <button type="button" class="btn btn-primary" id="settings-ai-test-ollama-btn" ${ui.ollamaTestStatus === 'testing' ? 'disabled' : ''}>
+                             ${ui.ollamaTestStatus === 'testing' ? '⏳ Probando...' : '🔌 Probar Ollama'}
+                           </button>
+                           <button type="button" class="btn btn-outline-primary" id="settings-ai-save-ollama-btn">💾 Guardar URL/Modelo</button>
+                         </div>
+                         ${
+                           ui.ollamaTestMessage
+                             ? `<div class="${ui.ollamaTestStatus === 'error' ? 'warning-box' : 'trial-active-banner'}" style="font-size:0.8rem;">${escapeHtml(ui.ollamaTestMessage)}</div>`
+                             : ''
+                         }
+                         ${
+                           ui.ollamaModels.length
+                             ? `<div class="stack" style="gap:6px;">
+                                  <div class="form-label">Modelos detectados en tu PC (toca para elegir):</div>
+                                  <div class="chip-row">
+                                    ${ui.ollamaModels
+                                      .map(
+                                        (m) =>
+                                          `<button type="button" class="filter-chip ${aiCfg.ollamaModelName === m.name ? 'active' : ''}" data-ollama-pick-model="${escapeHtml(m.name)}">${escapeHtml(m.name)}${m.sizeMb ? ` (${m.sizeMb} MB)` : ''}</button>`
+                                      )
+                                      .join('')}
+                                  </div>
+                                </div>`
+                             : ''
+                         }
+                         <div class="form-group">
+                           <label class="form-label" for="settings-ai-ollama-model">Nombre del modelo en Ollama</label>
+                           <input id="settings-ai-ollama-model" class="input mono" placeholder="ej. llama3.2 o qwen2.5:3b" value="${escapeHtml(aiCfg.ollamaModelName)}" />
+                         </div>
+                         <div class="muted" style="font-size:0.75rem;">
+                           En tu PC ejecuta Ollama con <span class="mono">OLLAMA_ORIGINS="*" OLLAMA_HOST=0.0.0.0 ollama serve</span> para permitir conexión desde el navegador del taller.
+                         </div>
+                       </div>`
+                    : `<div class="card-subtle stack" id="settings-gemini-api-card">
+                         <strong style="font-size:0.88rem;">API Key Gemini Nube (Asistente + Fotos IA)</strong>
+                         <div class="form-group">
+                           <label class="form-label" for="settings-gemini-api-key">API Key Gemini (Identificador por Foto y Asistente)</label>
+                           <input
+                             id="settings-gemini-api-key"
+                             class="input mono"
+                             type="password"
+                             autocomplete="off"
+                             placeholder="AIzaSy..."
+                             value="${escapeHtml(loadGeminiPhotoApiKey())}"
+                           />
+                         </div>
+                         <div class="grid-2">
+                           <button type="button" class="btn btn-primary" id="settings-save-gemini-key-btn">💾 Guardar clave</button>
+                           <a
+                             href="${escapeHtml(GOOGLE_AI_STUDIO_APIKEY_URL)}"
+                             target="_blank"
+                             rel="noopener noreferrer"
+                             class="btn btn-outline-primary"
+                             id="settings-open-aistudio-btn"
+                           >
+                             🔗 Google AI Studio
+                           </a>
+                         </div>
+                         <div class="muted" style="font-size:0.78rem;">
+                           Obtén tu clave gratuita en Google AI Studio; se guarda localmente solo en este navegador.
+                         </div>
+                       </div>`
+              }
+            `;
+          })()}
         </div>
 
         <div class="card stack" id="settings-feedback-card">
@@ -9278,11 +10322,94 @@
       }
     }
 
+    container.querySelectorAll('[data-ai-mode]').forEach((btn) =>
+      btn.addEventListener('click', () => {
+        const mode = btn.getAttribute('data-ai-mode') || 'offline_web';
+        saveAiEngineSettings({ mode });
+        renderSettings(container);
+      })
+    );
+
+    const offlineModelSelect = document.getElementById('settings-ai-offline-model');
+    if (offlineModelSelect) {
+      offlineModelSelect.addEventListener('change', (e) => {
+        saveAiEngineSettings({ offlineModelId: e.target.value });
+        renderSettings(container);
+      });
+    }
+
+    const downloadOfflineBtn = document.getElementById('settings-ai-download-offline-btn');
+    if (downloadOfflineBtn) {
+      downloadOfflineBtn.addEventListener('click', async () => {
+        const cfg = loadAiEngineSettings();
+        await preloadWebOfflineModel(cfg.offlineModelId, () => {
+          if (ui.activeTab === 'settings') renderSettings(container);
+        });
+      });
+    }
+
+    const saveOllamaBtn = document.getElementById('settings-ai-save-ollama-btn');
+    if (saveOllamaBtn) {
+      saveOllamaBtn.addEventListener('click', () => {
+        const urlInput = document.getElementById('settings-ai-ollama-url');
+        const modelInput = document.getElementById('settings-ai-ollama-model');
+        saveAiEngineSettings({
+          mode: 'ollama',
+          ollamaBaseUrl: urlInput ? urlInput.value : DEFAULT_OLLAMA_BASE_URL,
+          ollamaModelName: modelInput ? modelInput.value : ''
+        });
+        showToast('Configuración de Ollama guardada ✓', 'success');
+        renderSettings(container);
+      });
+    }
+
+    const testOllamaBtn = document.getElementById('settings-ai-test-ollama-btn');
+    if (testOllamaBtn) {
+      testOllamaBtn.addEventListener('click', async () => {
+        const urlInput = document.getElementById('settings-ai-ollama-url');
+        const baseUrl = normalizeOllamaBaseUrl(urlInput ? urlInput.value : DEFAULT_OLLAMA_BASE_URL);
+        saveAiEngineSettings({ mode: 'ollama', ollamaBaseUrl: baseUrl });
+        ui.ollamaTestStatus = 'testing';
+        ui.ollamaTestMessage = 'Conectando con Ollama...';
+        renderSettings(container);
+        try {
+          const models = await fetchOllamaTags(fetch, baseUrl);
+          ui.ollamaModels = models;
+          if (models.length) {
+            const curCfg = loadAiEngineSettings();
+            if (!curCfg.ollamaModelName) {
+              saveAiEngineSettings({ ollamaModelName: models[0].name });
+            }
+            ui.ollamaTestStatus = 'ok';
+            ui.ollamaTestMessage = `Conexión OK ✓ · ${models.length} modelo(s) detectado(s).`;
+          } else {
+            ui.ollamaTestStatus = 'ok';
+            ui.ollamaTestMessage = 'Ollama respondió OK, pero no tiene modelos descargados aún (ejecuta "ollama pull qwen2.5:3b").';
+          }
+        } catch (err) {
+          ui.ollamaModels = [];
+          ui.ollamaTestStatus = 'error';
+          ui.ollamaTestMessage = `No se pudo conectar (${(err && err.message) || 'red/CORS'}). Verifica Wi-Fi y OLLAMA_ORIGINS="*".`;
+        }
+        renderSettings(container);
+      });
+    }
+
+    container.querySelectorAll('[data-ollama-pick-model]').forEach((chip) =>
+      chip.addEventListener('click', () => {
+        const modelName = chip.getAttribute('data-ollama-pick-model') || '';
+        saveAiEngineSettings({ mode: 'ollama', ollamaModelName: modelName });
+        showToast(`Modelo Ollama seleccionado: ${modelName}`, 'success');
+        renderSettings(container);
+      })
+    );
+
     const saveGeminiKeyBtn = document.getElementById('settings-save-gemini-key-btn');
     if (saveGeminiKeyBtn) {
       saveGeminiKeyBtn.addEventListener('click', () => {
         const inputEl = document.getElementById('settings-gemini-api-key');
         const saved = saveGeminiPhotoApiKey(inputEl ? inputEl.value : '');
+        saveAiEngineSettings({ geminiApiKey: saved });
         showToast(
           saved
             ? 'API Key de Gemini guardada en este navegador ✓'
@@ -10029,6 +11156,23 @@
           el.scrollIntoView({ behavior: 'smooth', block: 'center' });
         }
       }, 60);
+      return;
+    }
+    if (targetAction === 'settings_ai_engine') {
+      ui.activeTab = 'settings';
+      render();
+      setTimeout(() => {
+        const el = document.getElementById('settings-ai-engine-card');
+        if (el && typeof el.scrollIntoView === 'function') {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      }, 60);
+      return;
+    }
+    if (targetAction === 'guides_ai_assistant') {
+      ui.activeTab = 'guides';
+      ui.guidesSubTab = 'ai_assistant';
+      render();
       return;
     }
     if (targetAction === 'guides_model_identifier') {

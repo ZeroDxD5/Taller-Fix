@@ -204,6 +204,14 @@ class MainActivity : ComponentActivity() {
                 val adminReportsState by viewModel.adminReportsState.collectAsStateWithLifecycle()
                 val geminiPhotoApiKey by viewModel.geminiPhotoApiKey.collectAsStateWithLifecycle()
                 val aiIdentifyState by viewModel.aiModelSearchState.collectAsStateWithLifecycle()
+                val aiEngineSettings by viewModel.aiEngineSettings.collectAsStateWithLifecycle()
+                val offlineDownloadState by viewModel.offlineDownloadState.collectAsStateWithLifecycle()
+                val ollamaTestState by viewModel.ollamaTestState.collectAsStateWithLifecycle()
+                val ollamaInstalledModels by viewModel.ollamaInstalledModels.collectAsStateWithLifecycle()
+                val aiChatMessages by viewModel.aiChatMessages.collectAsStateWithLifecycle()
+                val aiChatReplyState by viewModel.aiChatReplyState.collectAsStateWithLifecycle()
+                val aiWhatsAppQuoteState by viewModel.aiWhatsAppQuoteState.collectAsStateWithLifecycle()
+                val aiWhatsAppQuoteDraftText by viewModel.aiWhatsAppQuoteDraftText.collectAsStateWithLifecycle()
 
                 var hasNotificationPermission by remember {
                     mutableStateOf(DeliveryAlertNotifier.hasNotificationPermission(context))
@@ -232,6 +240,7 @@ class MainActivity : ComponentActivity() {
                 var tourReportsCashflowTrigger by remember { mutableIntStateOf(0) }
                 var tourNewOrderSignatureTrigger by remember { mutableIntStateOf(0) }
                 var tourOrderDetailTrackingTrigger by remember { mutableIntStateOf(0) }
+                var pendingOrderDiagnosticSubTab by remember { mutableStateOf(DiagnosticSubTab.GUIDES) }
 
                 var showUpdateDialog by remember { mutableStateOf(false) }
                 var showSettingsDialog by remember { mutableStateOf(false) }
@@ -336,6 +345,10 @@ class MainActivity : ComponentActivity() {
                             }
                             WhatsNewNavigationTarget.DIAGNOSTIC -> {
                                 when (currentStep.diagnosticSubTab) {
+                                    "AI_ASSISTANT" -> {
+                                        tourDiagnosticSubTab = DiagnosticSubTab.AI_ASSISTANT
+                                        tourDiagnosticSubTabTrigger += 1
+                                    }
                                     "MODEL_IDENTIFIER" -> {
                                         tourDiagnosticSubTab = DiagnosticSubTab.MODEL_IDENTIFIER
                                         tourDiagnosticSubTabTrigger += 1
@@ -414,7 +427,7 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         WhatsNewNavigationTarget.DIAGNOSTIC -> {
-                            tourDiagnosticSubTab = DiagnosticSubTab.MODEL_IDENTIFIER
+                            tourDiagnosticSubTab = DiagnosticSubTab.AI_ASSISTANT
                             tourDiagnosticSubTabTrigger += 1
                             navController.navigate(ROUTE_DIAGNOSTIC) {
                                 popUpTo(navController.graph.findStartDestination().id) { saveState = true }
@@ -469,6 +482,14 @@ class MainActivity : ComponentActivity() {
                 ) { uri ->
                     if (uri != null) {
                         viewModel.loadBackupFromUri(context, uri)
+                    }
+                }
+
+                val pickOfflineModelLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.OpenDocument()
+                ) { uri ->
+                    if (uri != null) {
+                        viewModel.importOfflineModelFromUri(context, uri)
                     }
                 }
 
@@ -639,6 +660,22 @@ class MainActivity : ComponentActivity() {
                         },
                         geminiPhotoApiKey = geminiPhotoApiKey,
                         onSaveGeminiPhotoApiKey = viewModel::saveGeminiPhotoApiKey,
+                        aiEngineSettings = aiEngineSettings,
+                        offlineDownloadState = offlineDownloadState,
+                        ollamaTestState = ollamaTestState,
+                        ollamaInstalledModels = ollamaInstalledModels,
+                        onSelectAiEngineMode = viewModel::saveAiEngineMode,
+                        onSaveOfflineDownloadUrl = viewModel::saveOfflineDownloadUrl,
+                        onStartOfflineModelDownload = { url, fileName ->
+                            viewModel.startOfflineModelDownload(context, url, fileName)
+                        },
+                        onCancelOfflineModelDownload = viewModel::cancelOfflineModelDownload,
+                        onPickOfflineModelFile = {
+                            pickOfflineModelLauncher.launch(arrayOf("*/*"))
+                        },
+                        onDeleteOfflineModel = { viewModel.deleteOfflineModel(context) },
+                        onTestOllamaConnection = viewModel::testOllamaConnection,
+                        onSelectOllamaModel = viewModel::selectOllamaModel,
                         onCheckUpdates = {
                             showSettingsDialog = false
                             viewModel.clearAlertTestFeedback()
@@ -1023,6 +1060,16 @@ class MainActivity : ComponentActivity() {
                                     openAccountVipModal(AccountVipTab.VIP, ProLockedFeature.UNLIMITED_ORDERS)
                                 }
                             },
+                            aiEngineSettings = aiEngineSettings,
+                            aiChatMessages = aiChatMessages,
+                            aiChatReplyState = aiChatReplyState,
+                            aiQuoteState = aiWhatsAppQuoteState,
+                            aiQuoteDraftText = aiWhatsAppQuoteDraftText,
+                            onSendAiDiagnosticQuestion = viewModel::sendAiDiagnosticQuestion,
+                            onClearAiChat = viewModel::clearAiDiagnosticChat,
+                            onGenerateAiWhatsAppQuote = viewModel::generateWhatsAppQuoteDraft,
+                            onApplyInstantWhatsAppQuoteTemplate = viewModel::applyInstantWhatsAppQuoteTemplate,
+                            onUpdateAiQuoteDraftText = viewModel::updateWhatsAppQuoteDraftText,
                             tourFocusHardwareTrigger = tourDiagnosticHardwareTrigger,
                             tourSubTab = tourDiagnosticSubTab,
                             tourSubTabTrigger = tourDiagnosticSubTabTrigger,
@@ -1194,6 +1241,12 @@ class MainActivity : ComponentActivity() {
                                 }
                             },
                             onOpenDiagnosticGuide = { selectedOrder ->
+                                pendingOrderDiagnosticSubTab = DiagnosticSubTab.GUIDES
+                                viewModel.openDiagnosticAssistant(selectedOrder)
+                                navController.navigate("order_diagnostic/${selectedOrder.id}")
+                            },
+                            onOpenAiAssistant = { selectedOrder ->
+                                pendingOrderDiagnosticSubTab = DiagnosticSubTab.AI_ASSISTANT
                                 viewModel.openDiagnosticAssistant(selectedOrder)
                                 navController.navigate("order_diagnostic/${selectedOrder.id}")
                             },
@@ -1242,6 +1295,8 @@ class MainActivity : ComponentActivity() {
                             orders = dashboardState.orders,
                             orderClientPhone = order?.clientPhone.orEmpty(),
                             orderClientName = order?.clientName.orEmpty(),
+                            orderSparePartName = order?.usedSparePartName.orEmpty(),
+                            orderEstimatedBudget = order?.estimatedBudget ?: 0.0,
                             geminiApiKey = geminiPhotoApiKey,
                             aiIdentifyState = aiIdentifyState,
                             onAnalyzeModelPhoto = { ctx, uri -> viewModel.identifyDeviceModelFromPhoto(ctx, uri) },
@@ -1256,6 +1311,17 @@ class MainActivity : ComponentActivity() {
                                     openAccountVipModal(AccountVipTab.VIP, ProLockedFeature.UNLIMITED_ORDERS)
                                 }
                             },
+                            aiEngineSettings = aiEngineSettings,
+                            aiChatMessages = aiChatMessages,
+                            aiChatReplyState = aiChatReplyState,
+                            aiQuoteState = aiWhatsAppQuoteState,
+                            aiQuoteDraftText = aiWhatsAppQuoteDraftText,
+                            onSendAiDiagnosticQuestion = viewModel::sendAiDiagnosticQuestion,
+                            onClearAiChat = viewModel::clearAiDiagnosticChat,
+                            onGenerateAiWhatsAppQuote = viewModel::generateWhatsAppQuoteDraft,
+                            onApplyInstantWhatsAppQuoteTemplate = viewModel::applyInstantWhatsAppQuoteTemplate,
+                            onUpdateAiQuoteDraftText = viewModel::updateWhatsAppQuoteDraftText,
+                            initialSubTab = pendingOrderDiagnosticSubTab,
                             onOpenSettingsClick = { showSettingsDialog = true },
                             onBackClick = { navController.popBackStack() }
                         )

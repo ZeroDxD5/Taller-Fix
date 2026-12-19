@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tallerfix-pwa-v17';
+const CACHE_NAME = 'tallerfix-pwa-v18';
 
 const APP_SHELL_ASSETS = [
   './',

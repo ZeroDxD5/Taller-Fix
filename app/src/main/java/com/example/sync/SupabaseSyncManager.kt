@@ -4,6 +4,7 @@ import com.example.data.CashMovementRepository
 import com.example.data.RepairOrderRepository
 import com.example.data.SparePartRepository
 import com.example.data.TarifarioRepository
+import com.example.model.AiEngineSettings
 import com.example.model.CashMovement
 import com.example.model.CashMovementType
 import com.example.model.RepairOrder
@@ -105,6 +106,7 @@ class SupabaseSyncManager(
     val testerBetaModeFlow: Flow<Boolean> = store.testerBetaModeFlow
     val lastSeenVersionFlow: Flow<String> = store.lastSeenVersionFlow
     val geminiPhotoApiKeyFlow: Flow<String> = store.geminiPhotoApiKeyFlow
+    val aiEngineSettingsFlow: Flow<AiEngineSettings> = store.aiEngineSettingsFlow
 
     suspend fun getConfig(): CloudSyncConfig = store.getConfig()
 
@@ -132,6 +134,12 @@ class SupabaseSyncManager(
 
     suspend fun saveGeminiPhotoApiKey(apiKey: String) {
         store.saveGeminiPhotoApiKey(apiKey)
+    }
+
+    suspend fun getAiEngineSettings(): AiEngineSettings = store.getAiEngineSettings()
+
+    suspend fun saveAiEngineSettings(settings: AiEngineSettings) {
+        store.saveAiEngineSettings(settings)
     }
 
     suspend fun isVipActiveNow(nowMillis: Long = System.currentTimeMillis()): Boolean =

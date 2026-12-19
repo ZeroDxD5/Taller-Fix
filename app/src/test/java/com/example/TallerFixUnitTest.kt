@@ -63,6 +63,16 @@ import com.example.model.WARRANTY_CONDITIONS_TEXT
 import com.example.model.WarrantyCalculator
 import com.example.model.WarrantyStatus
 import com.example.model.WhatsNewNavigationTarget
+import com.example.ai.LocalOfflineLlmEngine
+import com.example.ai.MultiEngineAiResult
+import com.example.ai.MultiEngineAiService
+import com.example.model.AiChatMessage
+import com.example.model.AiChatRole
+import com.example.model.AiEngineMode
+import com.example.model.AiEngineSettings
+import com.example.model.OfflineModelCatalog
+import com.example.model.WhatsAppQuoteDraftInput
+import com.example.model.WorkshopAiPromptBuilder
 import com.example.model.WorkshopChangelog
 import com.example.model.WorkshopStatsCalculator
 import com.example.model.WorkshopTag
@@ -80,6 +90,10 @@ import com.example.sync.GeminiPhotoIdentifyResult
 import com.example.sync.LicenseValidationResult
 import com.example.sync.LicenseValidator
 import com.example.sync.LocalSyncDataSource
+import com.example.sync.OllamaChatMessageDto
+import com.example.sync.OllamaChatResult
+import com.example.sync.OllamaClient
+import com.example.sync.OllamaTagsResult
 import com.example.sync.PendingSyncQueue
 import com.example.sync.PlanLimits
 import com.example.sync.RemoteCashMovementDto
@@ -1148,6 +1162,7 @@ class TallerFixUnitTest {
         private val testerBetaState = MutableStateFlow(initialTesterBeta)
         private val lastSeenVersionState = MutableStateFlow(initialLastSeenVersion)
         private val geminiPhotoApiKeyState = MutableStateFlow("")
+        private val aiEngineSettingsState = MutableStateFlow(AiEngineSettings())
         private var queue = PendingSyncQueue()
 
         override val configFlow: Flow<CloudSyncConfig> = configState
@@ -1158,6 +1173,7 @@ class TallerFixUnitTest {
         override val testerBetaModeFlow: Flow<Boolean> = testerBetaState
         override val lastSeenVersionFlow: Flow<String> = lastSeenVersionState
         override val geminiPhotoApiKeyFlow: Flow<String> = geminiPhotoApiKeyState
+        override val aiEngineSettingsFlow: Flow<AiEngineSettings> = aiEngineSettingsState
 
         override suspend fun getConfig(): CloudSyncConfig = configState.value
 
@@ -1230,6 +1246,14 @@ class TallerFixUnitTest {
 
         override suspend fun saveGeminiPhotoApiKey(apiKey: String) {
             geminiPhotoApiKeyState.value = apiKey.trim()
+            aiEngineSettingsState.value = aiEngineSettingsState.value.copy(geminiApiKey = apiKey.trim())
+        }
+
+        override suspend fun getAiEngineSettings(): AiEngineSettings = aiEngineSettingsState.value
+
+        override suspend fun saveAiEngineSettings(settings: AiEngineSettings) {
+            aiEngineSettingsState.value = settings
+            geminiPhotoApiKeyState.value = settings.geminiApiKey.trim()
         }
 
         override suspend fun getPendingQueue(): PendingSyncQueue = queue
@@ -2606,8 +2630,8 @@ class TallerFixUnitTest {
     @Test
     fun guidedTourCatalog_andChangelog160_coverAllAppAndWhatsNewSpotlightSteps() {
         val fullSteps = GuidedTourCatalog.fullTourSteps
-        assertEquals(13, fullSteps.size)
-        assertEquals(13, fullSteps.map { it.id }.distinct().size)
+        assertEquals(14, fullSteps.size)
+        assertEquals(14, fullSteps.map { it.id }.distinct().size)
         assertEquals(SpotlightTargetId.entries.size, fullSteps.map { it.spotlightTarget }.distinct().size)
         fullSteps.forEach { step ->
             assertTrue(step.badge.isNotBlank())
@@ -2625,12 +2649,14 @@ class TallerFixUnitTest {
         assertTrue(joinedTitles.contains("Hardware"))
         assertTrue(joinedTitles.contains("Códigos Secretos e IMEI"))
         assertTrue(joinedTitles.contains("Identificador de Modelo"))
+        assertTrue(joinedTitles.contains("Asistente Técnico IA"))
         assertTrue(joinedTitles.contains("Caja"))
         assertTrue(joinedTitles.contains("Nube"))
         assertTrue(joinedTitles.contains("Ajustes"))
 
         val whatsNewSteps = GuidedTourCatalog.whatsNewTourSteps
-        assertEquals(7, whatsNewSteps.size)
+        assertEquals(8, whatsNewSteps.size)
+        assertTrue(whatsNewSteps.any { it.title.contains("Asistente Técnico IA") })
         assertTrue(whatsNewSteps.any { it.title.contains("Identificador de Modelo") })
         assertTrue(whatsNewSteps.any { it.title.contains("Códigos Secretos e IMEI") })
         whatsNewSteps.forEach { step ->
@@ -2664,6 +2690,13 @@ class TallerFixUnitTest {
         assertTrue(notes180.locationChanges.isNotEmpty())
         assertTrue(notes180.tourSteps.isNotEmpty())
         assertTrue(notes180.tourSteps.all { it.spotlightTarget != null })
+
+        val notes190 = WorkshopChangelog.resolveNotesForVersion("v1.9.0")
+        assertEquals("1.9.0", notes190.version)
+        assertTrue(notes190.features.any { it.contains("MediaPipe") })
+        assertTrue(notes190.features.any { it.contains("Ollama") })
+        assertTrue(notes190.locationChanges.isNotEmpty())
+        assertTrue(notes190.tourSteps.any { it.spotlightTarget == SpotlightTargetId.DIAGNOSTIC_AI_ASSISTANT_SECTION })
     }
 
     @Test
@@ -2962,5 +2995,171 @@ class TallerFixUnitTest {
         assertTrue((authErrResult as GeminiPhotoIdentifyResult.Failure).isAuthOrKeyError)
         assertEquals(1, calledRequests.size)
         assertTrue(calledRequests[0].startsWith("GET "))
+    }
+
+    @Test
+    fun workshopAiPromptBuilder_buildsTechnicalPromptAndFallbackWhatsAppQuote() {
+        assertTrue(OfflineModelCatalog.isSupportedModelFileName("Qwen2.5-0.5B.task"))
+        assertTrue(OfflineModelCatalog.isSupportedModelFileName("gemma-2b-it-gpu-int4.BIN"))
+        assertFalse(OfflineModelCatalog.isSupportedModelFileName("model.gguf"))
+
+        val prompt = WorkshopAiPromptBuilder.buildDiagnosticChatPrompt(
+            question = "Consumo de 0.08A al presionar power",
+            deviceModel = "Samsung A54",
+            reportedIssue = "No enciende",
+            history = listOf(
+                AiChatMessage(id = "1", role = AiChatRole.USER, text = "Revisé VBUS y marca 5V")
+            )
+        )
+        assertTrue(prompt.contains("Samsung A54"))
+        assertTrue(prompt.contains("No enciende"))
+        assertTrue(prompt.contains("Revisé VBUS y marca 5V"))
+        assertTrue(prompt.contains("Consumo de 0.08A"))
+
+        val waFallback = WorkshopAiPromptBuilder.buildFallbackWhatsAppQuote(
+            WhatsAppQuoteDraftInput(
+                clientName = "Carlos",
+                deviceModel = "Moto G54",
+                repairOrFault = "Cambio de módulo",
+                sparePartName = "Módulo Original",
+                priceText = "65000",
+                estimatedDelay = "24 hs",
+                warrantyText = "30 días de garantía"
+            )
+        )
+        assertTrue(waFallback.contains("¡Hola Carlos!"))
+        assertTrue(waFallback.contains("Moto G54"))
+        assertTrue(waFallback.contains("Módulo Original"))
+        assertTrue(waFallback.contains("$65000"))
+        assertTrue(waFallback.contains("24 hs"))
+    }
+
+    @Test
+    fun ollamaClient_fetchesTagsAndChatsWith404GenerateFallback() = runBlocking {
+        assertEquals("http://192.168.1.50:11434", OllamaClient.normalizeBaseUrl("192.168.1.50:11434/"))
+        assertEquals(OfflineModelCatalog.DEFAULT_OLLAMA_URL, OllamaClient.normalizeBaseUrl("   "))
+
+        val requestsSeen = mutableListOf<String>()
+        val mockHttp = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val req = chain.request()
+                val path = req.url.encodedPath
+                requestsSeen.add("${req.method} $path")
+                val (code, body) = when {
+                    req.method == "GET" && path == "/api/tags" -> {
+                        200 to """{"models":[{"name":"qwen2.5:3b","size":1900000000},{"name":"llama3.2:latest","size":2000000000}]}"""
+                    }
+                    req.method == "POST" && path == "/api/chat" -> {
+                        404 to """{"error":"not found"}"""
+                    }
+                    req.method == "POST" && path == "/api/generate" -> {
+                        200 to """{"response":"Medir caída de tensión en línea VBAT con multímetro en escala de diodo."}"""
+                    }
+                    else -> 500 to """{"error":"unexpected"}"""
+                }
+                Response.Builder()
+                    .request(req)
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(code)
+                    .message("Resp")
+                    .body(body.toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        val ollama = OllamaClient(client = mockHttp)
+        val tagsRes = ollama.fetchInstalledModels("192.168.1.50:11434")
+        assertTrue(tagsRes is OllamaTagsResult.Success)
+        assertEquals(listOf("qwen2.5:3b", "llama3.2:latest"), (tagsRes as OllamaTagsResult.Success).models)
+
+        val chatRes = ollama.generateChat(
+            baseUrl = "http://192.168.1.50:11434",
+            model = "qwen2.5:3b",
+            systemPrompt = "Eres técnico.",
+            messages = listOf(OllamaChatMessageDto(role = "user", content = "Corto VBAT"))
+        )
+        assertTrue(chatRes is OllamaChatResult.Success)
+        assertTrue((chatRes as OllamaChatResult.Success).text.contains("escala de diodo"))
+        assertEquals(listOf("GET /api/tags", "POST /api/chat", "POST /api/generate"), requestsSeen)
+    }
+
+    @Test
+    fun multiEngineAiService_routesAcrossOfflineOllamaAndGeminiModes() = runBlocking {
+        val fakeOfflineEngine = object : LocalOfflineLlmEngine {
+            override suspend fun generate(modelPath: String, prompt: String): Result<String> {
+                return if (modelPath == "/tmp/qwen.task") {
+                    Result.success("OFFLINE_OK: Revisar diodo y bobina de backlight.")
+                } else {
+                    Result.failure(IllegalStateException("Modelo no encontrado"))
+                }
+            }
+
+            override fun close() = Unit
+        }
+
+        val mockHttp = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val req = chain.request()
+                val fullUrl = req.url.toString()
+                val (code, body) = when {
+                    fullUrl.endsWith("/api/chat") -> {
+                        200 to """{"message":{"role":"assistant","content":"OLLAMA_OK: Medir 5V en VBUS."}}"""
+                    }
+                    req.method == "GET" && fullUrl.contains("/v1beta/models?key=AIzaMulti") -> {
+                        200 to """{"models":[{"name":"models/gemini-2.5-flash","supportedGenerationMethods":["generateContent"]}]}"""
+                    }
+                    req.method == "POST" && fullUrl.contains("gemini-2.5-flash:generateContent?key=AIzaMulti") -> {
+                        200 to """{"candidates":[{"content":{"parts":[{"text":"GEMINI_OK: Presupuesto redactado."}]}}]}"""
+                    }
+                    else -> 404 to """{"error":{"message":"not found"}}"""
+                }
+                Response.Builder()
+                    .request(req)
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(code)
+                    .message("OK")
+                    .body(body.toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        val service = MultiEngineAiService(
+            offlineEngine = fakeOfflineEngine,
+            ollamaClient = OllamaClient(client = mockHttp),
+            geminiClient = GeminiPhotoIdentifierClient(client = mockHttp)
+        )
+
+        val offlineReply = service.generateDiagnosticReply(
+            settings = AiEngineSettings(
+                mode = AiEngineMode.OFFLINE_LOCAL,
+                offlineModelPath = "/tmp/qwen.task",
+                offlineModelName = "Qwen 0.5B"
+            ),
+            question = "Sin backlight"
+        )
+        assertTrue(offlineReply is MultiEngineAiResult.Success)
+        assertTrue((offlineReply as MultiEngineAiResult.Success).text.startsWith("OFFLINE_OK"))
+        assertTrue(offlineReply.engineLabel.contains("Qwen 0.5B"))
+
+        val ollamaReply = service.generateDiagnosticReply(
+            settings = AiEngineSettings(
+                mode = AiEngineMode.OLLAMA_LOCAL,
+                ollamaBaseUrl = "http://192.168.1.99:11434",
+                ollamaModelName = "llama3.2"
+            ),
+            question = "No carga"
+        )
+        assertTrue(ollamaReply is MultiEngineAiResult.Success)
+        assertTrue((ollamaReply as MultiEngineAiResult.Success).text.startsWith("OLLAMA_OK"))
+
+        val geminiQuote = service.generateWhatsAppQuote(
+            settings = AiEngineSettings(
+                mode = AiEngineMode.GEMINI_CLOUD,
+                geminiApiKey = "AIzaMulti"
+            ),
+            input = WhatsAppQuoteDraftInput(clientName = "Ana", deviceModel = "iPhone 13", priceText = "80000")
+        )
+        assertTrue(geminiQuote is MultiEngineAiResult.Success)
+        assertEquals("GEMINI_OK: Presupuesto redactado.", (geminiQuote as MultiEngineAiResult.Success).text)
     }
 }

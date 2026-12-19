@@ -104,11 +104,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import android.content.Context
 import android.net.Uri
 import androidx.compose.ui.unit.dp
+import com.example.model.AiAssistantReplyState
+import com.example.model.AiChatMessage
+import com.example.model.AiEngineSettings
 import com.example.model.DiagnosticCategory
 import com.example.model.FrequentClient
 import com.example.model.GeminiModelIdentifyUiState
 import com.example.model.RepairOrder
 import com.example.model.TechnicianTip
+import com.example.model.WhatsAppQuoteDraftInput
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.QrCodeScanner
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.AmberWarningContainer
@@ -137,7 +143,8 @@ enum class DiagnosticSubTab {
     GUIDES,
     FRP,
     CODES_IMEI,
-    MODEL_IDENTIFIER
+    MODEL_IDENTIFIER,
+    AI_ASSISTANT
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -154,6 +161,8 @@ fun DiagnosticScreen(
     orders: List<RepairOrder> = emptyList(),
     orderClientPhone: String = "",
     orderClientName: String = "",
+    orderSparePartName: String = "",
+    orderEstimatedBudget: Double = 0.0,
     onBackClick: (() -> Unit)? = null,
     onOpenUpdatesClick: (() -> Unit)? = null,
     onOpenSettingsClick: (() -> Unit)? = null,
@@ -165,12 +174,23 @@ fun DiagnosticScreen(
     onAnalyzeModelPhoto: (Context, Uri) -> Unit = { _, _ -> },
     onResetAiModelSearch: () -> Unit = {},
     onUseModelInNewOrder: (String) -> Unit = {},
+    aiEngineSettings: AiEngineSettings = AiEngineSettings(),
+    aiChatMessages: List<AiChatMessage> = emptyList(),
+    aiChatReplyState: AiAssistantReplyState = AiAssistantReplyState.Idle,
+    aiQuoteState: AiAssistantReplyState = AiAssistantReplyState.Idle,
+    aiQuoteDraftText: String = "",
+    onSendAiDiagnosticQuestion: (Context, String, String, String) -> Unit = { _, _, _, _ -> },
+    onClearAiChat: () -> Unit = {},
+    onGenerateAiWhatsAppQuote: (Context, WhatsAppQuoteDraftInput) -> Unit = { _, _ -> },
+    onApplyInstantWhatsAppQuoteTemplate: (WhatsAppQuoteDraftInput) -> Unit = {},
+    onUpdateAiQuoteDraftText: (String) -> Unit = {},
+    initialSubTab: DiagnosticSubTab = DiagnosticSubTab.GUIDES,
     tourFocusHardwareTrigger: Int = 0,
     tourSubTab: DiagnosticSubTab? = null,
     tourSubTabTrigger: Int = 0,
     bottomBar: @Composable () -> Unit = {}
 ) {
-    var activeSubTab by remember(uiState.orderContextCode) { mutableStateOf(DiagnosticSubTab.GUIDES) }
+    var activeSubTab by remember(uiState.orderContextCode, initialSubTab) { mutableStateOf(initialSubTab) }
     var editingTip by remember { mutableStateOf<TechnicianTip?>(null) }
     var showTipDialog by remember { mutableStateOf(false) }
     var pendingDeleteTip by remember { mutableStateOf<TechnicianTip?>(null) }
@@ -563,6 +583,40 @@ fun DiagnosticScreen(
                                     }
                                 }
                             }
+
+                            val aiSelected = activeSubTab == DiagnosticSubTab.AI_ASSISTANT
+                            Surface(
+                                color = if (aiSelected) CobaltPrimary else CobaltContainer.copy(alpha = 0.5f),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { activeSubTab = DiagnosticSubTab.AI_ASSISTANT }
+                                    .testTag("diag_tab_ai_assistant")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Psychology,
+                                        contentDescription = null,
+                                        tint = if (aiSelected) Color.White else CobaltPrimary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "✨ Asistente Técnico IA (${aiEngineSettings.mode.shortLabel})",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (aiSelected) Color.White else OnCobaltContainer,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -661,6 +715,29 @@ fun DiagnosticScreen(
                                 onResetAiState = onResetAiModelSearch,
                                 onOpenSettings = onOpenSettingsClick,
                                 onUseModel = onUseModelInNewOrder
+                            )
+                        }
+                    }
+                    DiagnosticSubTab.AI_ASSISTANT -> {
+                        item {
+                            AiAssistantSection(
+                                aiEngineSettings = aiEngineSettings,
+                                chatMessages = aiChatMessages,
+                                chatReplyState = aiChatReplyState,
+                                quoteState = aiQuoteState,
+                                quoteDraftText = aiQuoteDraftText,
+                                initialClientName = orderClientName,
+                                initialClientPhone = orderClientPhone,
+                                initialDeviceModel = uiState.orderDeviceModel.orEmpty(),
+                                initialReportedIssue = uiState.orderReportedIssue.orEmpty(),
+                                initialSparePartName = orderSparePartName,
+                                initialEstimatedBudget = orderEstimatedBudget,
+                                onOpenSettings = onOpenSettingsClick,
+                                onSendDiagnosticQuestion = onSendAiDiagnosticQuestion,
+                                onClearChat = onClearAiChat,
+                                onGenerateWhatsAppQuote = onGenerateAiWhatsAppQuote,
+                                onApplyInstantQuoteTemplate = onApplyInstantWhatsAppQuoteTemplate,
+                                onUpdateQuoteDraftText = onUpdateAiQuoteDraftText
                             )
                         }
                     }

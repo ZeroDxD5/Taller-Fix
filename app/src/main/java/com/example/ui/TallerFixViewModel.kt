@@ -6,6 +6,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
+import com.example.ai.LocalOfflineLlmEngine
+import com.example.ai.MediaPipeOfflineLlmClient
+import com.example.ai.MultiEngineAiResult
+import com.example.ai.MultiEngineAiService
 import com.example.comparator.ComparatorFilterSorter
 import com.example.comparator.SupplierSearchEngine
 import com.example.data.CashMovementRepository
@@ -17,6 +21,11 @@ import com.example.data.SparePartRepository
 import com.example.data.SupplierRepository
 import com.example.data.TarifarioRepository
 import com.example.data.WorkshopTagRepository
+import com.example.model.AiAssistantReplyState
+import com.example.model.AiChatMessage
+import com.example.model.AiChatRole
+import com.example.model.AiEngineMode
+import com.example.model.AiEngineSettings
 import com.example.model.CashBalanceSummary
 import com.example.model.CashFilterMode
 import com.example.model.CashMovement
@@ -35,6 +44,9 @@ import com.example.model.FrequentClient
 import com.example.model.FrequentClientSuggester
 import com.example.model.GeminiModelIdentifyUiState
 import com.example.model.MonthlyReportSummary
+import com.example.model.OfflineModelCatalog
+import com.example.model.OfflineModelDownloadState
+import com.example.model.OllamaTestState
 import com.example.model.OrderLabel
 import com.example.model.OrderStatus
 import com.example.model.PaymentStatus
@@ -46,7 +58,9 @@ import com.example.model.TagColorOption
 import com.example.model.TarifarioItem
 import com.example.model.TechnicianTip
 import com.example.model.UrgentReportWhatsAppHelper
+import com.example.model.WhatsAppQuoteDraftInput
 import com.example.model.WhatsNewVersionNotes
+import com.example.model.WorkshopAiPromptBuilder
 import com.example.model.WorkshopChangelog
 import com.example.model.WorkshopStatsCalculator
 import com.example.model.WorkshopTag
@@ -64,6 +78,8 @@ import com.example.sync.CloudSyncUiState
 import com.example.sync.GeminiPhotoIdentifierClient
 import com.example.sync.GeminiPhotoIdentifyResult
 import com.example.sync.LicenseUiState
+import com.example.sync.OllamaClient
+import com.example.sync.OllamaTagsResult
 import com.example.sync.PlanLimits
 import com.example.sync.ReportSubmitUiState
 import com.example.sync.RepositoryLocalSyncDataSource
@@ -79,8 +95,11 @@ import com.example.updater.UpdateState
 import com.example.util.BackupManager
 import com.example.util.Formatters
 import java.util.Calendar
+import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -196,7 +215,9 @@ class TallerFixViewModel(
     private val searchEngine: SupplierSearchEngine = SupplierSearchEngine(),
     private val updater: GitHubUpdater = GitHubUpdater(),
     private val syncManager: SupabaseSyncManager? = null,
-    private val geminiPhotoClient: GeminiPhotoIdentifierClient = GeminiPhotoIdentifierClient()
+    private val geminiPhotoClient: GeminiPhotoIdentifierClient = GeminiPhotoIdentifierClient(),
+    private val ollamaClient: OllamaClient = OllamaClient(),
+    private val offlineEngineOverride: LocalOfflineLlmEngine? = null
 ) : ViewModel() {
 
     init {
@@ -467,7 +488,52 @@ class TallerFixViewModel(
     private val _aiModelSearchState = MutableStateFlow<GeminiModelIdentifyUiState>(GeminiModelIdentifyUiState.Idle)
     val aiModelSearchState: StateFlow<GeminiModelIdentifyUiState> = _aiModelSearchState.asStateFlow()
 
+    val aiEngineSettings: StateFlow<AiEngineSettings> = (syncManager?.aiEngineSettingsFlow ?: flowOf(AiEngineSettings()))
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = AiEngineSettings()
+        )
+
+    private val _offlineDownloadState = MutableStateFlow<OfflineModelDownloadState>(OfflineModelDownloadState.Idle)
+    val offlineDownloadState: StateFlow<OfflineModelDownloadState> = _offlineDownloadState.asStateFlow()
+
+    private val _ollamaTestState = MutableStateFlow<OllamaTestState>(OllamaTestState.Idle)
+    val ollamaTestState: StateFlow<OllamaTestState> = _ollamaTestState.asStateFlow()
+
+    private val _ollamaInstalledModels = MutableStateFlow<List<String>>(emptyList())
+    val ollamaInstalledModels: StateFlow<List<String>> = _ollamaInstalledModels.asStateFlow()
+
+    private val _aiChatMessages = MutableStateFlow<List<AiChatMessage>>(emptyList())
+    val aiChatMessages: StateFlow<List<AiChatMessage>> = _aiChatMessages.asStateFlow()
+
+    private val _aiChatReplyState = MutableStateFlow<AiAssistantReplyState>(AiAssistantReplyState.Idle)
+    val aiChatReplyState: StateFlow<AiAssistantReplyState> = _aiChatReplyState.asStateFlow()
+
+    private val _aiWhatsAppQuoteState = MutableStateFlow<AiAssistantReplyState>(AiAssistantReplyState.Idle)
+    val aiWhatsAppQuoteState: StateFlow<AiAssistantReplyState> = _aiWhatsAppQuoteState.asStateFlow()
+
+    private val _aiWhatsAppQuoteDraftText = MutableStateFlow("")
+    val aiWhatsAppQuoteDraftText: StateFlow<String> = _aiWhatsAppQuoteDraftText.asStateFlow()
+
+    private var cachedOfflineClient: MediaPipeOfflineLlmClient? = null
+    private var offlineDownloadJob: Job? = null
+
     private var hasEvaluatedWhatsNewStartup = false
+
+    @Synchronized
+    private fun getOrCreateOfflineClient(context: Context): MediaPipeOfflineLlmClient {
+        return cachedOfflineClient ?: MediaPipeOfflineLlmClient(context.applicationContext).also {
+            cachedOfflineClient = it
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        offlineDownloadJob?.cancel()
+        cachedOfflineClient?.close()
+        offlineEngineOverride?.close()
+    }
 
     private suspend fun runQuietStartupSync() {
         val mgr = syncManager ?: return
@@ -734,6 +800,286 @@ class TallerFixViewModel(
 
     fun resetAiModelSearch() {
         _aiModelSearchState.value = GeminiModelIdentifyUiState.Idle
+    }
+
+    fun saveAiEngineMode(mode: AiEngineMode) {
+        viewModelScope.launch {
+            val current = syncManager?.getAiEngineSettings() ?: aiEngineSettings.value
+            syncManager?.saveAiEngineSettings(current.copy(mode = mode))
+        }
+    }
+
+    fun saveOfflineDownloadUrl(url: String) {
+        viewModelScope.launch {
+            val current = syncManager?.getAiEngineSettings() ?: aiEngineSettings.value
+            val clean = url.trim().ifBlank { OfflineModelCatalog.DEFAULT_DOWNLOAD_URL }
+            syncManager?.saveAiEngineSettings(current.copy(offlineDownloadUrl = clean))
+        }
+    }
+
+    fun startOfflineModelDownload(
+        context: Context,
+        downloadUrl: String,
+        preferredFileName: String
+    ) {
+        if (_offlineDownloadState.value is OfflineModelDownloadState.Downloading) return
+        val cleanUrl = downloadUrl.trim().ifBlank { OfflineModelCatalog.DEFAULT_DOWNLOAD_URL }
+        val targetName = preferredFileName.trim().ifBlank { OfflineModelCatalog.DEFAULT_FILE_NAME }
+        val offlineClient = getOrCreateOfflineClient(context)
+
+        offlineDownloadJob = viewModelScope.launch {
+            val current = syncManager?.getAiEngineSettings() ?: aiEngineSettings.value
+            syncManager?.saveAiEngineSettings(current.copy(offlineDownloadUrl = cleanUrl))
+            _offlineDownloadState.value = OfflineModelDownloadState.Downloading(
+                percent = 0,
+                downloadedBytes = 0L,
+                totalBytes = 0L,
+                modelName = targetName
+            )
+            val result = offlineClient.downloadModel(
+                downloadUrl = cleanUrl,
+                preferredFileName = targetName
+            ) { percent, downloaded, total ->
+                _offlineDownloadState.value = OfflineModelDownloadState.Downloading(
+                    percent = percent,
+                    downloadedBytes = downloaded,
+                    totalBytes = total,
+                    modelName = targetName
+                )
+            }
+            result.fold(
+                onSuccess = { info ->
+                    val latest = syncManager?.getAiEngineSettings() ?: aiEngineSettings.value
+                    syncManager?.saveAiEngineSettings(
+                        latest.copy(
+                            mode = AiEngineMode.OFFLINE_LOCAL,
+                            offlineModelPath = info.absolutePath,
+                            offlineModelName = info.fileName,
+                            offlineModelSizeBytes = info.sizeBytes,
+                            offlineDownloadUrl = cleanUrl
+                        )
+                    )
+                    _offlineDownloadState.value = OfflineModelDownloadState.Ready(
+                        modelName = info.fileName,
+                        modelPath = info.absolutePath,
+                        sizeBytes = info.sizeBytes
+                    )
+                },
+                onFailure = { err ->
+                    if (err is CancellationException) {
+                        _offlineDownloadState.value = OfflineModelDownloadState.Idle
+                    } else {
+                        _offlineDownloadState.value = OfflineModelDownloadState.Error(
+                            err.localizedMessage ?: "No se pudo descargar el modelo offline."
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun cancelOfflineModelDownload() {
+        offlineDownloadJob?.cancel()
+        offlineDownloadJob = null
+        _offlineDownloadState.value = OfflineModelDownloadState.Idle
+    }
+
+    fun importOfflineModelFromUri(context: Context, uri: Uri) {
+        if (_offlineDownloadState.value is OfflineModelDownloadState.Downloading) return
+        val offlineClient = getOrCreateOfflineClient(context)
+        viewModelScope.launch {
+            _offlineDownloadState.value = OfflineModelDownloadState.Downloading(
+                percent = 0,
+                downloadedBytes = 0L,
+                totalBytes = 0L,
+                modelName = "Importando archivo local..."
+            )
+            offlineClient.importModelFromUri(uri).fold(
+                onSuccess = { info ->
+                    val latest = syncManager?.getAiEngineSettings() ?: aiEngineSettings.value
+                    syncManager?.saveAiEngineSettings(
+                        latest.copy(
+                            mode = AiEngineMode.OFFLINE_LOCAL,
+                            offlineModelPath = info.absolutePath,
+                            offlineModelName = info.fileName,
+                            offlineModelSizeBytes = info.sizeBytes
+                        )
+                    )
+                    _offlineDownloadState.value = OfflineModelDownloadState.Ready(
+                        modelName = info.fileName,
+                        modelPath = info.absolutePath,
+                        sizeBytes = info.sizeBytes
+                    )
+                },
+                onFailure = { err ->
+                    _offlineDownloadState.value = OfflineModelDownloadState.Error(
+                        err.localizedMessage ?: "No se pudo importar el archivo .task / .bin."
+                    )
+                }
+            )
+        }
+    }
+
+    fun deleteOfflineModel(context: Context) {
+        viewModelScope.launch {
+            val current = syncManager?.getAiEngineSettings() ?: aiEngineSettings.value
+            if (current.offlineModelPath.isNotBlank()) {
+                getOrCreateOfflineClient(context).deleteModelFile(current.offlineModelPath)
+            }
+            syncManager?.saveAiEngineSettings(
+                current.copy(
+                    offlineModelPath = "",
+                    offlineModelName = "",
+                    offlineModelSizeBytes = 0L
+                )
+            )
+            _offlineDownloadState.value = OfflineModelDownloadState.Idle
+        }
+    }
+
+    fun testOllamaConnection(baseUrl: String) {
+        if (_ollamaTestState.value is OllamaTestState.Testing) return
+        val normalized = OllamaClient.normalizeBaseUrl(baseUrl)
+        viewModelScope.launch {
+            val current = syncManager?.getAiEngineSettings() ?: aiEngineSettings.value
+            syncManager?.saveAiEngineSettings(current.copy(ollamaBaseUrl = normalized))
+            _ollamaTestState.value = OllamaTestState.Testing
+            when (val res = ollamaClient.fetchInstalledModels(normalized)) {
+                is OllamaTagsResult.Success -> {
+                    _ollamaInstalledModels.value = res.models
+                    val chosen = if (current.ollamaModelName in res.models) {
+                        current.ollamaModelName
+                    } else {
+                        res.models.firstOrNull().orEmpty()
+                    }
+                    syncManager?.saveAiEngineSettings(
+                        current.copy(
+                            ollamaBaseUrl = normalized,
+                            ollamaModelName = chosen
+                        )
+                    )
+                    _ollamaTestState.value = OllamaTestState.Success(
+                        models = res.models,
+                        message = "Conectado a Ollama ✓ (${res.models.size} modelo(s) en PC)"
+                    )
+                }
+                is OllamaTagsResult.Failure -> {
+                    _ollamaTestState.value = OllamaTestState.Error(res.message)
+                }
+            }
+        }
+    }
+
+    fun selectOllamaModel(baseUrl: String, modelName: String) {
+        viewModelScope.launch {
+            val current = syncManager?.getAiEngineSettings() ?: aiEngineSettings.value
+            syncManager?.saveAiEngineSettings(
+                current.copy(
+                    mode = AiEngineMode.OLLAMA_LOCAL,
+                    ollamaBaseUrl = OllamaClient.normalizeBaseUrl(baseUrl),
+                    ollamaModelName = modelName.trim()
+                )
+            )
+        }
+    }
+
+    fun sendAiDiagnosticQuestion(
+        context: Context,
+        question: String,
+        deviceModel: String = "",
+        reportedIssue: String = ""
+    ) {
+        val cleanQuestion = question.trim()
+        if (cleanQuestion.isBlank() || _aiChatReplyState.value is AiAssistantReplyState.Generating) return
+
+        viewModelScope.launch {
+            val settings = syncManager?.getAiEngineSettings() ?: aiEngineSettings.value
+            val userMsg = AiChatMessage(
+                id = UUID.randomUUID().toString(),
+                role = AiChatRole.USER,
+                text = cleanQuestion
+            )
+            val historyBefore = _aiChatMessages.value
+            _aiChatMessages.value = historyBefore + userMsg
+            _aiChatReplyState.value = AiAssistantReplyState.Generating(settings.activeEngineSummary)
+
+            val service = MultiEngineAiService(
+                offlineEngine = offlineEngineOverride ?: getOrCreateOfflineClient(context),
+                ollamaClient = ollamaClient,
+                geminiClient = geminiPhotoClient
+            )
+            when (val res = service.generateDiagnosticReply(
+                settings = settings,
+                question = cleanQuestion,
+                deviceModel = deviceModel,
+                reportedIssue = reportedIssue,
+                history = historyBefore
+            )) {
+                is MultiEngineAiResult.Success -> {
+                    val replyMsg = AiChatMessage(
+                        id = UUID.randomUUID().toString(),
+                        role = AiChatRole.ASSISTANT,
+                        text = res.text,
+                        engineLabel = res.engineLabel
+                    )
+                    _aiChatMessages.value = _aiChatMessages.value + replyMsg
+                    _aiChatReplyState.value = AiAssistantReplyState.Success(
+                        text = res.text,
+                        engineLabel = res.engineLabel
+                    )
+                }
+                is MultiEngineAiResult.Failure -> {
+                    _aiChatReplyState.value = AiAssistantReplyState.Error(res.message)
+                }
+            }
+        }
+    }
+
+    fun clearAiDiagnosticChat() {
+        _aiChatMessages.value = emptyList()
+        _aiChatReplyState.value = AiAssistantReplyState.Idle
+    }
+
+    fun generateWhatsAppQuoteDraft(context: Context, input: WhatsAppQuoteDraftInput) {
+        if (_aiWhatsAppQuoteState.value is AiAssistantReplyState.Generating) return
+        viewModelScope.launch {
+            val settings = syncManager?.getAiEngineSettings() ?: aiEngineSettings.value
+            _aiWhatsAppQuoteState.value = AiAssistantReplyState.Generating(settings.activeEngineSummary)
+            val service = MultiEngineAiService(
+                offlineEngine = offlineEngineOverride ?: getOrCreateOfflineClient(context),
+                ollamaClient = ollamaClient,
+                geminiClient = geminiPhotoClient
+            )
+            when (val res = service.generateWhatsAppQuote(settings, input)) {
+                is MultiEngineAiResult.Success -> {
+                    _aiWhatsAppQuoteDraftText.value = res.text
+                    _aiWhatsAppQuoteState.value = AiAssistantReplyState.Success(
+                        text = res.text,
+                        engineLabel = res.engineLabel
+                    )
+                }
+                is MultiEngineAiResult.Failure -> {
+                    _aiWhatsAppQuoteState.value = AiAssistantReplyState.Error(res.message)
+                }
+            }
+        }
+    }
+
+    fun applyInstantWhatsAppQuoteTemplate(input: WhatsAppQuoteDraftInput) {
+        val text = WorkshopAiPromptBuilder.buildFallbackWhatsAppQuote(input)
+        _aiWhatsAppQuoteDraftText.value = text
+        _aiWhatsAppQuoteState.value = AiAssistantReplyState.Success(
+            text = text,
+            engineLabel = "Plantilla instantánea offline"
+        )
+    }
+
+    fun updateWhatsAppQuoteDraftText(text: String) {
+        _aiWhatsAppQuoteDraftText.value = text
+    }
+
+    fun resetWhatsAppQuoteState() {
+        _aiWhatsAppQuoteState.value = AiAssistantReplyState.Idle
     }
 
     private val _diagnosticMeta = MutableStateFlow(DiagnosticContextMeta())

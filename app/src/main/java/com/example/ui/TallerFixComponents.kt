@@ -88,8 +88,12 @@ import com.example.BuildConfig
 import com.example.sync.AdminAccessGate
 import com.example.notifications.AlertSettings
 import com.example.data.RestoreMode
+import com.example.model.AiEngineMode
+import com.example.model.AiEngineSettings
 import com.example.model.CheckItemKey
 import com.example.model.CheckStatus
+import com.example.model.OfflineModelDownloadState
+import com.example.model.OllamaTestState
 import com.example.model.OrderStatus
 import com.example.model.RepairOrder
 import com.example.model.SparePart
@@ -456,6 +460,18 @@ fun SettingsDialog(
     onOpenAdminUserReports: (String, String, String) -> Unit = { _, _, _ -> },
     geminiPhotoApiKey: String = "",
     onSaveGeminiPhotoApiKey: (String) -> Unit = {},
+    aiEngineSettings: AiEngineSettings = AiEngineSettings(),
+    offlineDownloadState: OfflineModelDownloadState = OfflineModelDownloadState.Idle,
+    ollamaTestState: OllamaTestState = OllamaTestState.Idle,
+    ollamaInstalledModels: List<String> = emptyList(),
+    onSelectAiEngineMode: (AiEngineMode) -> Unit = {},
+    onSaveOfflineDownloadUrl: (String) -> Unit = {},
+    onStartOfflineModelDownload: (String, String) -> Unit = { _, _ -> },
+    onCancelOfflineModelDownload: () -> Unit = {},
+    onPickOfflineModelFile: () -> Unit = {},
+    onDeleteOfflineModel: () -> Unit = {},
+    onTestOllamaConnection: (String) -> Unit = {},
+    onSelectOllamaModel: (String, String) -> Unit = { _, _ -> },
     onCheckUpdates: () -> Unit
 ) {
     val context = LocalContext.current
@@ -1088,130 +1104,52 @@ fun SettingsDialog(
 
                 HorizontalDivider(color = InkOutline.copy(alpha = 0.6f))
 
-                Surface(
-                    color = SlateNeutralContainer,
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, InkOutline.copy(alpha = 0.6f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("settings_gemini_api_card")
-                ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.AutoAwesome,
-                                contentDescription = null,
-                                tint = CobaltPrimary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "API Key Gemini (Identificador por Foto)",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = InkPrimary
-                                )
-                                Text(
-                                    text = "Opcional: habilita la identificación visual de modelos con IA (Gemini 2.5 Flash).",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = InkSecondary
-                                )
-                            }
+                AiEngineSettingsSection(
+                    settings = aiEngineSettings.copy(
+                        geminiApiKey = aiEngineSettings.geminiApiKey.ifBlank { geminiPhotoApiKey }
+                    ),
+                    offlineDownloadState = offlineDownloadState,
+                    ollamaTestState = ollamaTestState,
+                    ollamaInstalledModels = ollamaInstalledModels,
+                    geminiApiKeyInput = geminiApiKeyInput,
+                    onGeminiApiKeyInputChange = {
+                        geminiApiKeyInput = it
+                        geminiKeySavedFeedback = null
+                    },
+                    geminiKeySavedFeedback = geminiKeySavedFeedback,
+                    onSelectMode = onSelectAiEngineMode,
+                    onSaveOfflineUrl = onSaveOfflineDownloadUrl,
+                    onStartOfflineDownload = onStartOfflineModelDownload,
+                    onCancelOfflineDownload = onCancelOfflineModelDownload,
+                    onPickOfflineModelFile = onPickOfflineModelFile,
+                    onDeleteOfflineModel = onDeleteOfflineModel,
+                    onTestOllamaConnection = onTestOllamaConnection,
+                    onSelectOllamaModel = onSelectOllamaModel,
+                    onSaveGeminiKey = {
+                        onSaveGeminiPhotoApiKey(geminiApiKeyInput.trim())
+                        geminiKeySavedFeedback = if (geminiApiKeyInput.trim().isBlank()) {
+                            "API Key eliminada."
+                        } else {
+                            "API Key guardada en este dispositivo ✓"
                         }
-
-                        OutlinedTextField(
-                            value = geminiApiKeyInput,
-                            onValueChange = {
-                                geminiApiKeyInput = it
-                                geminiKeySavedFeedback = null
-                            },
-                            label = { Text("API Key Gemini (Identificador por Foto)") },
-                            placeholder = { Text("AIzaSy...") },
-                            singleLine = true,
-                            visualTransformation = PasswordVisualTransformation(),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("settings_gemini_api_key_input")
-                        )
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Button(
-                                onClick = {
-                                    onSaveGeminiPhotoApiKey(geminiApiKeyInput.trim())
-                                    geminiKeySavedFeedback = if (geminiApiKeyInput.trim().isBlank()) {
-                                        "API Key eliminada."
-                                    } else {
-                                        "API Key guardada en este dispositivo ✓"
-                                    }
-                                },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = CobaltPrimary,
-                                    contentColor = Color.White
-                                ),
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 48.dp)
-                                    .testTag("settings_save_gemini_key_btn")
-                            ) {
-                                Text("Guardar clave", fontWeight = FontWeight.Bold, color = Color.White)
-                            }
-
-                            OutlinedButton(
-                                onClick = {
-                                    runCatching {
-                                        context.startActivity(
-                                            Intent(
-                                                Intent.ACTION_VIEW,
-                                                Uri.parse(GeminiModelIdentifierPrompt.GOOGLE_AI_STUDIO_APIKEY_URL)
-                                            )
-                                        )
-                                    }.onFailure {
-                                        Toast.makeText(
-                                            context,
-                                            "No se pudo abrir Google AI Studio",
-                                            Toast.LENGTH_SHORT
-                                        ).show()
-                                    }
-                                },
-                                border = BorderStroke(1.dp, CobaltPrimary),
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 48.dp)
-                                    .testTag("settings_open_aistudio_link_btn")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.OpenInBrowser,
-                                    contentDescription = null,
-                                    tint = CobaltPrimary,
-                                    modifier = Modifier.size(16.dp)
+                    },
+                    onOpenGoogleAiStudio = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(
+                                    Intent.ACTION_VIEW,
+                                    Uri.parse(GeminiModelIdentifierPrompt.GOOGLE_AI_STUDIO_APIKEY_URL)
                                 )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Google AI Studio", fontWeight = FontWeight.Bold, color = CobaltPrimary)
-                            }
-                        }
-
-                        if (!geminiKeySavedFeedback.isNullOrBlank()) {
-                            Text(
-                                text = geminiKeySavedFeedback.orEmpty(),
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Bold,
-                                color = EmeraldGreen
                             )
+                        }.onFailure {
+                            Toast.makeText(
+                                context,
+                                "No se pudo abrir Google AI Studio",
+                                Toast.LENGTH_SHORT
+                            ).show()
                         }
                     }
-                }
+                )
 
                 HorizontalDivider(color = InkOutline.copy(alpha = 0.6f))
 

@@ -9,6 +9,9 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.model.AiEngineMode
+import com.example.model.AiEngineSettings
+import com.example.model.OfflineModelCatalog
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
 import kotlinx.coroutines.flow.Flow
@@ -31,6 +34,7 @@ interface CloudSyncStore {
     val testerBetaModeFlow: Flow<Boolean>
     val lastSeenVersionFlow: Flow<String>
     val geminiPhotoApiKeyFlow: Flow<String>
+    val aiEngineSettingsFlow: Flow<AiEngineSettings>
     suspend fun getConfig(): CloudSyncConfig
     suspend fun saveConfig(supabaseUrl: String, supabaseAnonKey: String, tallerId: String)
     suspend fun saveVipPurchaseUrl(vipPurchaseUrl: String)
@@ -50,6 +54,8 @@ interface CloudSyncStore {
     suspend fun saveLastSeenVersion(version: String)
     suspend fun getGeminiPhotoApiKey(): String
     suspend fun saveGeminiPhotoApiKey(apiKey: String)
+    suspend fun getAiEngineSettings(): AiEngineSettings
+    suspend fun saveAiEngineSettings(settings: AiEngineSettings)
     suspend fun getPendingQueue(): PendingSyncQueue
     suspend fun savePendingQueue(queue: PendingSyncQueue)
     suspend fun enqueueOrder(dto: RemoteOrderDto)
@@ -97,6 +103,13 @@ class DataStoreCloudSyncStore(
         val TRIAL_ENDS_AT = longPreferencesKey("trial_ends_at")
         val TRIAL_LAST_CHECKED_AT = longPreferencesKey("trial_last_checked_at")
         val GEMINI_PHOTO_API_KEY = stringPreferencesKey("gemini_photo_api_key")
+        val AI_ENGINE_MODE = stringPreferencesKey("ai_engine_mode")
+        val AI_OFFLINE_MODEL_PATH = stringPreferencesKey("ai_offline_model_path")
+        val AI_OFFLINE_MODEL_NAME = stringPreferencesKey("ai_offline_model_name")
+        val AI_OFFLINE_MODEL_SIZE = longPreferencesKey("ai_offline_model_size")
+        val AI_OFFLINE_DOWNLOAD_URL = stringPreferencesKey("ai_offline_download_url")
+        val AI_OLLAMA_BASE_URL = stringPreferencesKey("ai_ollama_base_url")
+        val AI_OLLAMA_MODEL_NAME = stringPreferencesKey("ai_ollama_model_name")
     }
 
     private val orderListAdapter = moshi.adapter<List<RemoteOrderDto>>(
@@ -154,6 +167,10 @@ class DataStoreCloudSyncStore(
 
     override val geminiPhotoApiKeyFlow: Flow<String> = safePreferences.map { prefs ->
         prefs[Keys.GEMINI_PHOTO_API_KEY].orEmpty()
+    }
+
+    override val aiEngineSettingsFlow: Flow<AiEngineSettings> = safePreferences.map { prefs ->
+        mapPrefsToAiEngineSettings(prefs)
     }
 
     override suspend fun getConfig(): CloudSyncConfig =
@@ -289,6 +306,24 @@ class DataStoreCloudSyncStore(
         }
     }
 
+    override suspend fun getAiEngineSettings(): AiEngineSettings =
+        mapPrefsToAiEngineSettings(safePreferences.first())
+
+    override suspend fun saveAiEngineSettings(settings: AiEngineSettings) {
+        context.cloudSyncDataStore.edit { prefs ->
+            prefs[Keys.AI_ENGINE_MODE] = settings.mode.storageKey
+            prefs[Keys.AI_OFFLINE_MODEL_PATH] = settings.offlineModelPath.trim()
+            prefs[Keys.AI_OFFLINE_MODEL_NAME] = settings.offlineModelName.trim()
+            prefs[Keys.AI_OFFLINE_MODEL_SIZE] = settings.offlineModelSizeBytes.coerceAtLeast(0L)
+            prefs[Keys.AI_OFFLINE_DOWNLOAD_URL] = settings.offlineDownloadUrl.trim()
+                .ifBlank { OfflineModelCatalog.DEFAULT_DOWNLOAD_URL }
+            prefs[Keys.AI_OLLAMA_BASE_URL] = settings.ollamaBaseUrl.trim()
+                .ifBlank { OfflineModelCatalog.DEFAULT_OLLAMA_URL }
+            prefs[Keys.AI_OLLAMA_MODEL_NAME] = settings.ollamaModelName.trim()
+            prefs[Keys.GEMINI_PHOTO_API_KEY] = settings.geminiApiKey.trim()
+        }
+    }
+
     override suspend fun getPendingQueue(): PendingSyncQueue {
         val prefs = safePreferences.first()
         val orders = parseOrderList(prefs[Keys.PENDING_ORDERS_JSON]).associateBy { it.id }
@@ -400,6 +435,22 @@ class DataStoreCloudSyncStore(
             startedAtMillis = prefs[Keys.TRIAL_STARTED_AT] ?: 0L,
             endsAtMillis = prefs[Keys.TRIAL_ENDS_AT] ?: 0L,
             lastCheckedAtMillis = prefs[Keys.TRIAL_LAST_CHECKED_AT] ?: 0L
+        )
+
+    private fun mapPrefsToAiEngineSettings(prefs: Preferences): AiEngineSettings =
+        AiEngineSettings(
+            mode = AiEngineMode.fromStorageKey(prefs[Keys.AI_ENGINE_MODE]),
+            offlineModelPath = prefs[Keys.AI_OFFLINE_MODEL_PATH].orEmpty(),
+            offlineModelName = prefs[Keys.AI_OFFLINE_MODEL_NAME].orEmpty(),
+            offlineModelSizeBytes = prefs[Keys.AI_OFFLINE_MODEL_SIZE] ?: 0L,
+            offlineDownloadUrl = prefs[Keys.AI_OFFLINE_DOWNLOAD_URL]
+                ?.takeIf { it.isNotBlank() }
+                ?: OfflineModelCatalog.DEFAULT_DOWNLOAD_URL,
+            ollamaBaseUrl = prefs[Keys.AI_OLLAMA_BASE_URL]
+                ?.takeIf { it.isNotBlank() }
+                ?: OfflineModelCatalog.DEFAULT_OLLAMA_URL,
+            ollamaModelName = prefs[Keys.AI_OLLAMA_MODEL_NAME].orEmpty(),
+            geminiApiKey = prefs[Keys.GEMINI_PHOTO_API_KEY].orEmpty()
         )
 
     private fun parseOrderList(raw: String?): List<RemoteOrderDto> {

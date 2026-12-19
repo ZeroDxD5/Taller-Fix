@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Pin
 import androidx.compose.material.icons.filled.Print
+import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.AlertDialog
@@ -159,6 +160,7 @@ fun OrderDetailScreen(
     onSaveClientSignature: (orderId: Long, signatureBase64: String, onComplete: () -> Unit) -> Unit = { _, _, onComplete -> onComplete() },
     onDeleteOrder: (Long) -> Unit,
     onOpenDiagnosticGuide: (RepairOrder) -> Unit = {},
+    onOpenAiAssistant: (RepairOrder) -> Unit = {},
     onNewOrderForClient: (RepairOrder) -> Unit = {},
     canCreateNewOrder: Boolean = true,
     onRequireVipForNewOrder: () -> Unit = {},
@@ -644,6 +646,33 @@ fun OrderDetailScreen(
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White
+                                )
+                            }
+
+                            OutlinedButton(
+                                onClick = { onOpenAiAssistant(order) },
+                                border = BorderStroke(1.2.dp, CobaltPrimary),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 6.dp)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("open_ai_assistant_for_order_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Psychology,
+                                    contentDescription = null,
+                                    tint = CobaltPrimary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Asistente Técnico IA y Presupuesto WhatsApp",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = CobaltPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }

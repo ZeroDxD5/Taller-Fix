@@ -28,6 +28,7 @@ enum class SpotlightTargetId {
     DIAGNOSTIC_HARDWARE_TEST_CARD,
     DIAGNOSTIC_CODES_IMEI_SECTION,
     DIAGNOSTIC_MODEL_IDENTIFIER_SECTION,
+    DIAGNOSTIC_AI_ASSISTANT_SECTION,
     REPORTS_CASHFLOW_TAB,
     TOPBAR_ACCOUNT_VIP_PILL,
     TOPBAR_SETTINGS_BUTTON
@@ -173,8 +174,17 @@ object GuidedTourCatalog {
             diagnosticSubTab = "MODEL_IDENTIFIER"
         ),
         SpotlightTourStep(
+            id = "full_ai_assistant",
+            badge = "11 · Asistente IA",
+            title = "Asistente Técnico IA (Offline / Ollama)",
+            description = "Consulta fallas de hardware o microelectrónica y redacta presupuestos listos para WhatsApp usando IA Offline en el celular (MediaPipe), Ollama en tu PC por Wi-Fi o Gemini Nube.",
+            screenTarget = WhatsNewNavigationTarget.DIAGNOSTIC,
+            spotlightTarget = SpotlightTargetId.DIAGNOSTIC_AI_ASSISTANT_SECTION,
+            diagnosticSubTab = "AI_ASSISTANT"
+        ),
+        SpotlightTourStep(
             id = "full_cashflow_reports",
-            badge = "11 · Finanzas",
+            badge = "12 · Finanzas",
             title = "Caja, Gastos y Reportes",
             description = "Registra ingresos extra y gastos del taller en Caja y Gastos para ver tu saldo real, y revisa estadísticas mensuales Top 5 y reportes PDF en Reportes.",
             screenTarget = WhatsNewNavigationTarget.REPORTS,
@@ -183,7 +193,7 @@ object GuidedTourCatalog {
         ),
         SpotlightTourStep(
             id = "full_cloud_vip",
-            badge = "12 · Nube y VIP",
+            badge = "13 · Nube y VIP",
             title = "Respaldo en la Nube y Prueba VIP",
             description = "Desde aquí creas tu cuenta TallerFix para sincronizar órdenes en la nube, activar tu prueba gratuita VIP de 15 días o ingresar tu código de licencia.",
             screenTarget = WhatsNewNavigationTarget.ORDERS,
@@ -191,9 +201,9 @@ object GuidedTourCatalog {
         ),
         SpotlightTourStep(
             id = "full_settings",
-            badge = "13 · Ajustes",
-            title = "Ajustes, API Key Gemini y Soporte",
-            description = "En Ajustes configuras tu API Key gratuita de Gemini para fotos IA, exportas copias .json, reportas fallas y puedes reiniciar este Tour Guiado cuando quieras.",
+            badge = "14 · Ajustes",
+            title = "Ajustes, Motores IA y Soporte",
+            description = "En Ajustes eliges tu motor de IA (Offline MediaPipe, Ollama Local o Gemini), exportas copias .json, reportas fallas y puedes reiniciar este Tour Guiado cuando quieras.",
             screenTarget = WhatsNewNavigationTarget.ORDERS,
             spotlightTarget = SpotlightTargetId.TOPBAR_SETTINGS_BUTTON
         )
@@ -201,10 +211,19 @@ object GuidedTourCatalog {
 
     val whatsNewTourSteps: List<SpotlightTourStep> = listOf(
         SpotlightTourStep(
+            id = "wn_ai_assistant",
+            badge = "Novedad 1 · Asistente IA",
+            title = "Asistente Técnico IA (Offline / Ollama)",
+            description = "Nuevo chat especialista en diagnóstico y redactor de presupuestos para WhatsApp. Funciona 100% offline en la app (MediaPipe .task), con Ollama en tu PC por Wi-Fi o con Gemini.",
+            screenTarget = WhatsNewNavigationTarget.DIAGNOSTIC,
+            spotlightTarget = SpotlightTargetId.DIAGNOSTIC_AI_ASSISTANT_SECTION,
+            diagnosticSubTab = "AI_ASSISTANT"
+        ),
+        SpotlightTourStep(
             id = "wn_model_identifier",
-            badge = "Novedad 1 · Identificador",
+            badge = "Novedad 2 · Identificador",
             title = "Identificador de Modelo (Código y Foto IA)",
-            description = "Nuevo buscador offline por código técnico (SM-A145M, XT2343, 23129, A2633) y análisis visual con foto vía Gemini 2.5 Flash para usar directo al crear órdenes.",
+            description = "Buscador offline por código técnico (SM-A145M, XT2343, 23129, A2633) con esquema de cámaras trasero, foto con Gemini IA y uso directo en órdenes.",
             screenTarget = WhatsNewNavigationTarget.DIAGNOSTIC,
             spotlightTarget = SpotlightTargetId.DIAGNOSTIC_MODEL_IDENTIFIER_SECTION,
             diagnosticSubTab = "MODEL_IDENTIFIER"
@@ -265,6 +284,59 @@ object GuidedTourCatalog {
 
 object WorkshopChangelog {
     val entries: List<WhatsNewVersionNotes> = listOf(
+        WhatsNewVersionNotes(
+            version = "1.9.0",
+            headline = "Nuevo Asistente Técnico IA Multi-Motor (Offline en la App + Ollama PC + Gemini)",
+            fixes = listOf(
+                "Selector unificado de motor IA en Ajustes para operar sin internet ni límites diarios o conectar con tu PC del taller por Wi-Fi.",
+                "Acceso directo desde el detalle de cualquier orden hacia el Asistente Técnico IA con equipo, falla y presupuesto pre-cargados."
+            ),
+            features = listOf(
+                "IA Offline integrada en Android con MediaPipe Tasks GenAI: descarga modelos .task livianos desde la app o elige un archivo .task/.bin del celular.",
+                "Conexión directa a Ollama en tu PC vía Wi-Fi (http://IP:11434) con detector automático de modelos instalados (/api/tags).",
+                "Chat Técnico de Diagnóstico para hardware, consumos de fuente y software + Redactor Profesional de Presupuestos listo para enviar por WhatsApp."
+            ),
+            locationChanges = listOf(
+                WhatsNewLocationChange(
+                    title = "Selector de Motor de Inteligencia Artificial",
+                    fromLocation = "Solo API Key de Gemini en Ajustes",
+                    toLocation = "Ajustes → Inteligencia Artificial (Offline / Ollama / Gemini)",
+                    target = WhatsNewNavigationTarget.SETTINGS_FEEDBACK
+                ),
+                WhatsNewLocationChange(
+                    title = "Asistente Técnico IA y Presupuestos WhatsApp",
+                    fromLocation = "Redacción manual",
+                    toLocation = "Guía de Diagnóstico → ✨ Asistente Técnico IA (y en cada Orden)",
+                    target = WhatsNewNavigationTarget.DIAGNOSTIC
+                )
+            ),
+            tourSteps = listOf(
+                WhatsNewTourStep(
+                    badge = "Novedad 1 · Asistente IA",
+                    title = "Asistente Técnico IA (Offline / Ollama)",
+                    description = "Consulta fallas de placa o software y redacta presupuestos para WhatsApp usando IA Offline en el celular, Ollama en tu PC o Gemini.",
+                    target = WhatsNewNavigationTarget.DIAGNOSTIC,
+                    targetLabel = "Abrir Asistente IA",
+                    spotlightTarget = SpotlightTargetId.DIAGNOSTIC_AI_ASSISTANT_SECTION
+                ),
+                WhatsNewTourStep(
+                    badge = "Novedad 2 · Motores IA",
+                    title = "Selector Multi-Motor en Ajustes",
+                    description = "Descarga modelos .task offline, conecta tu PC con Ollama por Wi-Fi o usa Gemini Nube desde Ajustes → Inteligencia Artificial.",
+                    target = WhatsNewNavigationTarget.SETTINGS_FEEDBACK,
+                    targetLabel = "Abrir Ajustes",
+                    spotlightTarget = SpotlightTargetId.TOPBAR_SETTINGS_BUTTON
+                ),
+                WhatsNewTourStep(
+                    badge = "Novedad 3 · Identificador",
+                    title = "Identificador de Modelo Visual y Foto IA",
+                    description = "Busca por código técnico con vista previa trasera o identifica celulares por foto con Gemini.",
+                    target = WhatsNewNavigationTarget.DIAGNOSTIC,
+                    targetLabel = "Abrir Identificador",
+                    spotlightTarget = SpotlightTargetId.DIAGNOSTIC_MODEL_IDENTIFIER_SECTION
+                )
+            )
+        ),
         WhatsNewVersionNotes(
             version = "1.8.0",
             headline = "Nuevo Identificador de Modelo por Código Técnico offline y Foto con Gemini IA",

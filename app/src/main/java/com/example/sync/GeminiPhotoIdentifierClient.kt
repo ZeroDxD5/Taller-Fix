@@ -25,6 +25,11 @@ sealed interface GeminiPhotoIdentifyResult {
     data class Failure(val message: String, val isAuthOrKeyError: Boolean = false) : GeminiPhotoIdentifyResult
 }
 
+sealed interface GeminiTextGenerateResult {
+    data class Success(val text: String, val modelId: String) : GeminiTextGenerateResult
+    data class Failure(val message: String, val isAuthOrKeyError: Boolean = false) : GeminiTextGenerateResult
+}
+
 @JsonClass(generateAdapter = true)
 internal data class GeminiInlineDataDto(
     val mime_type: String = "image/jpeg",
@@ -269,6 +274,116 @@ class GeminiPhotoIdentifierClient(
 
         GeminiPhotoIdentifyResult.Failure(
             message = "No se encontró un modelo de Gemini con soporte de visión activo para esta clave (Error 404)."
+        )
+    }
+
+    suspend fun generateText(
+        apiKey: String,
+        prompt: String,
+        temperature: Double = 0.4,
+        endpointOverride: String? = null,
+        listModelsEndpointOverride: String? = null
+    ): GeminiTextGenerateResult = withContext(Dispatchers.IO) {
+        val cleanKey = apiKey.trim()
+        if (cleanKey.isBlank()) {
+            return@withContext GeminiTextGenerateResult.Failure(
+                message = "Falta configurar tu API Key de Gemini en Ajustes > Inteligencia Artificial.",
+                isAuthOrKeyError = true
+            )
+        }
+        val cleanPrompt = prompt.trim()
+        if (cleanPrompt.isBlank()) {
+            return@withContext GeminiTextGenerateResult.Failure("La consulta está vacía.")
+        }
+
+        val candidates: List<Pair<String, String>> = if (endpointOverride != null) {
+            listOf("gemini-custom" to endpointOverride)
+        } else {
+            when (val discovery = discoverActiveVisionModels(cleanKey, listModelsEndpointOverride)) {
+                is DiscoveryOutcome.ImmediateFailure -> {
+                    return@withContext GeminiTextGenerateResult.Failure(
+                        message = discovery.failure.message,
+                        isAuthOrKeyError = discovery.failure.isAuthOrKeyError
+                    )
+                }
+                is DiscoveryOutcome.Models -> discovery.orderedModelIds.map { modelId ->
+                    modelId to GeminiModelIdentifierPrompt.buildGenerateContentUrl(
+                        modelId = modelId,
+                        apiKey = cleanKey
+                    )
+                }
+            }
+        }
+
+        val payload = GeminiGenerateRequestDto(
+            contents = listOf(
+                GeminiContentRequestDto(
+                    parts = listOf(GeminiPartRequestDto(text = cleanPrompt))
+                )
+            ),
+            generationConfig = GeminiGenerationConfigDto(
+                responseMimeType = "text/plain",
+                temperature = temperature
+            )
+        )
+        val bodyJson = requestAdapter.toJson(payload)
+
+        for ((index, pair) in candidates.withIndex()) {
+            val (modelId, url) = pair
+            val request = Request.Builder()
+                .url(url)
+                .post(bodyJson.toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+
+            val attemptResult: GeminiTextGenerateResult? = runCatching {
+                client.newCall(request).execute().use { response ->
+                    val rawBody = response.body?.string().orEmpty()
+                    val parsed = runCatching { responseAdapter.fromJson(rawBody) }.getOrNull()
+                    if (!response.isSuccessful) {
+                        if (response.code == 404 && index < candidates.lastIndex) {
+                            return@use null
+                        }
+                        val apiErr = parsed?.error?.message?.takeIf { it.isNotBlank() }
+                            ?: "Error HTTP ${response.code}"
+                        val isKeyErr = response.code == 400 || response.code == 401 || response.code == 403
+                        val friendly = when (response.code) {
+                            400, 401, 403 -> "API Key de Gemini inválida o sin permisos ($apiErr)."
+                            429 -> "Límite temporal gratuito de Gemini alcanzado. Intenta nuevamente en unos segundos."
+                            else -> "No se pudo consultar Gemini ($apiErr)."
+                        }
+                        return@use GeminiTextGenerateResult.Failure(
+                            message = friendly,
+                            isAuthOrKeyError = isKeyErr
+                        )
+                    }
+
+                    val text = parsed?.candidates
+                        ?.firstOrNull()
+                        ?.content
+                        ?.parts
+                        ?.joinToString(separator = "\n") { it.text.orEmpty() }
+                        ?.trim()
+                        .orEmpty()
+
+                    if (text.isBlank()) {
+                        GeminiTextGenerateResult.Failure("Gemini devolvió una respuesta vacía.")
+                    } else {
+                        GeminiTextGenerateResult.Success(text = text, modelId = modelId)
+                    }
+                }
+            }.getOrElse { err ->
+                GeminiTextGenerateResult.Failure(
+                    message = "Error de conexión con Gemini: ${err.localizedMessage ?: "verifica tu internet"}"
+                )
+            }
+
+            if (attemptResult != null) {
+                return@withContext attemptResult
+            }
+        }
+
+        GeminiTextGenerateResult.Failure(
+            message = "No se encontró un modelo de Gemini disponible para esta clave (Error 404)."
         )
     }
 
