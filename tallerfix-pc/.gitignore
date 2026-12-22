@@ -1,0 +1,11 @@
+# Archivos locales generados por TallerFix PC
+config.json
+platform-tools/
+capturas/
+build/
+dist/
+*.spec
+__pycache__/
+*.pyc
+.venv/
+venv/

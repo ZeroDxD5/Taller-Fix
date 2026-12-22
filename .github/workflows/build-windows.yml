@@ -1,0 +1,73 @@
+name: Build TallerFix PC (Windows)
+
+on:
+  push:
+    branches: [ main, master ]
+    paths:
+      - 'tallerfix-pc/**'
+      - '.github/workflows/build-windows.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: tallerfix-pc
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+          cache-dependency-path: tallerfix-pc/requirements.txt
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Syntax check main.py
+        run: python -m py_compile main.py
+
+      - name: Compile TallerFixPC.exe with PyInstaller
+        run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name TallerFixPC main.py
+
+      - name: Upload TallerFixPC.exe workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TallerFixPC-Windows
+          path: tallerfix-pc/dist/TallerFixPC.exe
+          if-no-files-found: error
+
+      - name: Attach TallerFixPC.exe to latest GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $exePath = "dist\TallerFixPC.exe"
+          if (-not (Test-Path $exePath)) {
+            throw "No se encontró $exePath"
+          }
+
+          $latestTag = ""
+          try {
+            $latestTag = (gh release view --json tagName -q .tagName 2>$null).Trim()
+          } catch {
+            $latestTag = ""
+          }
+
+          if ($latestTag) {
+            Write-Host "Subiendo TallerFixPC.exe al último release existente: $latestTag"
+            gh release upload $latestTag $exePath --clobber
+          } else {
+            Write-Host "No existe ningún release previo; creando release tallerfix-pc-latest"
+            gh release create "tallerfix-pc-latest" $exePath --title "TallerFix PC (Windows)" --notes "Compilación automática de TallerFix PC para Windows."
+          }
