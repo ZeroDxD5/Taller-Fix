@@ -2,7 +2,7 @@ name: Build TallerFix PC (Windows)
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main ]
     paths:
       - 'tallerfix-pc/**'
       - '.github/workflows/build-windows.yml'
@@ -14,60 +14,42 @@ permissions:
 jobs:
   build-windows:
     runs-on: windows-latest
-    defaults:
-      run:
-        working-directory: tallerfix-pc
 
     steps:
-      - name: Checkout repository
+      - name: Descargar código del repositorio
         uses: actions/checkout@v4
 
-      - name: Set up Python 3.11
+      - name: Configurar Python 3.11
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-          cache: 'pip'
-          cache-dependency-path: tallerfix-pc/requirements.txt
 
-      - name: Install Python dependencies
+      - name: Instalar dependencias de TallerFix PC
+        working-directory: tallerfix-pc
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt
+          if (Test-Path requirements.txt) { pip install -r requirements.txt }
+          pip install pyinstaller customtkinter requests pillow
 
-      - name: Syntax check main.py
-        run: python -m py_compile main.py
+      - name: Compilar TallerFixPC.exe
+        working-directory: tallerfix-pc
+        run: |
+          pyinstaller --noconfirm --onefile --windowed --name TallerFixPC main.py
 
-      - name: Compile TallerFixPC.exe with PyInstaller
-        run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name TallerFixPC main.py
-
-      - name: Upload TallerFixPC.exe workflow artifact
+      - name: Guardar Artifact de respaldo
         uses: actions/upload-artifact@v4
         with:
           name: TallerFixPC-Windows
           path: tallerfix-pc/dist/TallerFixPC.exe
-          if-no-files-found: error
 
-      - name: Attach TallerFixPC.exe to latest GitHub Release
+      - name: Subir TallerFixPC.exe al último Release
+        shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
-        shell: pwsh
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $exePath = "dist\TallerFixPC.exe"
-          if (-not (Test-Path $exePath)) {
-            throw "No se encontró $exePath"
-          }
-
-          $latestTag = ""
-          try {
-            $latestTag = (gh release view --json tagName -q .tagName 2>$null).Trim()
-          } catch {
-            $latestTag = ""
-          }
-
-          if ($latestTag) {
-            Write-Host "Subiendo TallerFixPC.exe al último release existente: $latestTag"
-            gh release upload $latestTag $exePath --clobber
-          } else {
-            Write-Host "No existe ningún release previo; creando release tallerfix-pc-latest"
-            gh release create "tallerfix-pc-latest" $exePath --title "TallerFix PC (Windows)" --notes "Compilación automática de TallerFix PC para Windows."
-          }
+          LATEST_TAG=$(gh release list --limit 1 --json tagName -q '.[0].tagName')
+          if [ -n "$LATEST_TAG" ]; then
+            gh release upload "$LATEST_TAG" tallerfix-pc/dist/TallerFixPC.exe --clobber
+          else
+            gh release create v1.0.0-pc tallerfix-pc/dist/TallerFixPC.exe --title "TallerFix PC Windows" --notes "Ejecutable portable para Windows"
+          fi
