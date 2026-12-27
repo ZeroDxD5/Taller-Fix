@@ -42,14 +42,16 @@ jobs:
           name: TallerFixPC-Windows
           path: tallerfix-pc/dist/TallerFixPC.exe
 
-      - name: Subir TallerFixPC.exe al último Release
+      - name: Publicar Release exclusivo de TallerFix PC (Windows)
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          LATEST_TAG=$(gh release list --limit 1 --json tagName -q '.[0].tagName')
-          if [ -n "$LATEST_TAG" ]; then
-            gh release upload "$LATEST_TAG" tallerfix-pc/dist/TallerFixPC.exe --clobber
+          if gh release view pc-windows >/dev/null 2>&1; then
+            gh release upload pc-windows tallerfix-pc/dist/TallerFixPC.exe --clobber
           else
-            gh release create v1.0.0-pc tallerfix-pc/dist/TallerFixPC.exe --title "TallerFix PC Windows" --notes "Ejecutable portable para Windows"
+            gh release create pc-windows tallerfix-pc/dist/TallerFixPC.exe \
+              --title "TallerFix PC (Windows)" \
+              --notes "Aplicación de escritorio portable para Windows (ADB, Fastboot, Samsung y Supabase)" \
+              --latest=false
           fi
